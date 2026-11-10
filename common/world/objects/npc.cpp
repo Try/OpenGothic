@@ -3218,12 +3218,15 @@ void Npc::commitSpell() {
     }
 
   if(spellInfo!=0 && transformSpl==nullptr) {
-    transformSpl.reset(new TransformBack(*this));
-    invent.updateView(*this);
+    auto* sym = owner.script().getVm().find_symbol_by_index(uint32_t(spellInfo));
+    if(sym!=nullptr && sym->type()==zenkit::DaedalusDataType::INSTANCE) {
+      transformSpl.reset(new TransformBack(*this));
+      invent.updateView(*this);
 
-    owner.script().initializeInstanceNpc(hnpc, size_t(spellInfo));
-    spellInfo  = 0;
-    hnpc->level = transformSpl->hnpc->level;
+      owner.script().initializeInstanceNpc(hnpc, size_t(spellInfo));
+      spellInfo  = 0;
+      hnpc->level = transformSpl->hnpc->level;
+      }
     }
   }
 
