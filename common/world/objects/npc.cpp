@@ -2969,7 +2969,7 @@ bool Npc::isPlayerEnabledState(const ::AiState& st) const {
     "ZS_DEAD",   "ZS_UNCONSCIOUS", "ZS_MAGICFREEZE",
     "ZS_PYRO",   "ZS_ASSESSMAGIC", "ZS_ASSESSSTOPMAGIC",
     "ZS_ZAPPED", "ZS_SHORTZAPPED", "ZS_MAGICSLEEP",
-    "ZS_MAGICFEAR"
+    "ZS_MAGICFEAR", "ZS_PC_CONTROLLING"
     };
   static const std::array playerEnabledStatesG2 = {
     "ZS_DEAD",   "ZS_UNCONSCIOUS", "ZS_MAGICFREEZE",
@@ -2982,10 +2982,15 @@ bool Npc::isPlayerEnabledState(const ::AiState& st) const {
   if(sym==nullptr)
     return false;
 
-  const auto& playerEnabledStates = (owner.version().game==2 ? playerEnabledStatesG2 : playerEnabledStatesG1);
-  for(auto* pState:playerEnabledStates)
-    if(sym->name()==pState)
-      return true;
+  if(owner.version().game==2) {
+    for(auto* pState:playerEnabledStatesG2)
+      if(sym->name()==pState)
+        return true;
+  } else {
+    for(auto* pState:playerEnabledStatesG1)
+      if(sym->name()==pState)
+        return true;
+  }
   return false;
   }
 
@@ -3958,8 +3963,13 @@ bool Npc::tickCast(uint64_t dt) {
     // final commit
     if(!setAnim(Npc::Anim::Idle))
       return true;
-    if(castLevel!=CS_Finalize)
+    if(castLevel==CS_Finalize) {
+      // Cancelled cast: let the target leave states that wait for the magic to stop.
+      if(currentTarget!=nullptr)
+        currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSSTOPMAGIC);
+    } else {
       commitSpell();
+    }
     castLevel        = CS_NoCast;
     currentSpellCast = size_t(-1);
     castNextTime     = 0;
