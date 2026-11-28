@@ -175,6 +175,8 @@ std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexLightPresets(ProjectItem a
 
     auto& lx = *d->light;
     lx.color = zenkit::Color(255, 255, 255, 255);
+    lx.color_animation_list.push_back(lx.color);
+    lx.color_animation_fps = 0;
     lx.range = 500;
     lx.on    = true;
   }
