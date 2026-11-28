@@ -11,6 +11,7 @@
 #include "graphics/meshobjects.h"
 #include "graphics/mesh/pose.h"
 #include "graphics/objvisual.h"
+#include "world/objects/pfxemitter.h"
 #include "command.h"
 
 class DynamicWorld;
@@ -61,6 +62,8 @@ class WorldEdit {
         MeshObjects::Mesh mesh;
         MdlVisual         mdl;
         LightGroup::Light light;
+        PfxEmitter        pfx;
+        PfxEmitter        pfxCtrl;
 
       friend class WorldEdit;
 

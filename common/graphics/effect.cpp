@@ -69,7 +69,7 @@ void Effect::setupPfx(World& owner) {
   if(pfxDecl==nullptr)
     return;
 
-  pfx = PfxEmitter(owner,pfxDecl);
+  pfx = owner.addPfxView(pfxDecl);
   if(root->isMeshEmmiter())
     pfx.setMesh(meshEmitter,pose);
   pfx.setActive(active);

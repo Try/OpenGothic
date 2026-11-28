@@ -18,6 +18,7 @@
 class World;
 class Camera;
 class ParticleFx;
+class PfxEmitter;
 class PackedMesh;
 class gtime;
 
@@ -72,6 +73,8 @@ class WorldView {
     MeshObjects::Mesh   addStaticView(const ProtoMesh* visual, bool staticDraw = false);
     MeshObjects::Mesh   addStaticView(std::string_view visual);
     MeshObjects::Mesh   addDecalView (const zenkit::VisualDecal& vob);
+    PfxEmitter          addPfxView   (const ParticleFx* effect);
+    PfxEmitter          addPfxView   (const zenkit::VirtualObject& vob);
     LightGroup::Light   addLight     (const zenkit::VLight& vob, const uint64_t timeOffset);
     LightGroup::Light   addLight     (std::string_view preset, const uint64_t timeOffset);
 

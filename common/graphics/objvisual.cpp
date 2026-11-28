@@ -186,7 +186,7 @@ void ObjVisual::setVisual(const zenkit::VirtualObject& vob, World& world, bool s
       // *.TGA
       if(vob.sprite_camera_facing_mode!=zenkit::SpriteAlignment::NONE) {
         setType(M_Pfx);
-        pfx = PfxEmitter(world,vob);
+        pfx = world.addPfxView(vob);
         pfx.setActive(true);
         pfx.setLooped(true);
         }
@@ -199,7 +199,7 @@ void ObjVisual::setVisual(const zenkit::VirtualObject& vob, World& world, bool s
     case zenkit::VisualType::PARTICLE_EFFECT: {
       // *.PFX
       setType(M_Pfx);
-      pfx = PfxEmitter(world,vob);
+      pfx = world.addPfxView(vob);
       pfx.setActive(true);
       pfx.setLooped(true);
       break;

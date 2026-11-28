@@ -289,6 +289,18 @@ LightGroup::Light World::addLight(std::string_view preset) {
   return view()->addLight(preset, tickCount());
   }
 
+PfxEmitter World::addPfxView(std::string_view visual) {
+  return wview->addPfxView(Gothic::inst().loadParticleFx(visual));
+  }
+
+PfxEmitter World::addPfxView(const ParticleFx* effect) {
+  return wview->addPfxView(effect);
+  }
+
+PfxEmitter World::addPfxView(const zenkit::VirtualObject& vob) {
+  return wview->addPfxView(vob);
+  }
+
 void World::updateAnimation(uint64_t dt) {
   wobj.updateAnimation(dt);
   }
@@ -792,7 +804,7 @@ Sound World::addHitEffect(std::string_view src, std::string_view dst, std::strin
   if(Gothic::inst().loadParticleFx(buf,true)==nullptr)
     return ret;
 
-  Effect e(PfxEmitter(*this,buf),"");
+  Effect e(addPfxView(buf), "");
   e.setObjMatrix(pos);
   e.setActive(true);
   runEffect(std::move(e));
