@@ -40,6 +40,9 @@ void RayQuery::proceed(WorldEdit& world) {
   hitVob      = validatePointer(uptr, world.root());
   hitFraction = ret.hitFraction;
 
+  surfacePoint = ret.v;
+  surfaceNorm  = ret.surfaceNormal;
+
   proceedLights(world);
   }
 

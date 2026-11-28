@@ -35,10 +35,9 @@ static DynamicWorld::RayLandResult toResult(btCollisionWorld::ClosestRayResultCa
     }
 
   const auto colCat = DynamicWorld::Category(cb.m_collisionObject->getUserIndex());
+  ret.surfaceNormal = {cb.m_hitNormalWorld.x(), cb.m_hitNormalWorld.y(), cb.m_hitNormalWorld.z()};
   if(colCat==DynamicWorld::C_Landscape) {
-    ret.n.x = cb.m_hitNormalWorld.x();
-    ret.n.y = cb.m_hitNormalWorld.y();
-    ret.n.z = cb.m_hitNormalWorld.z();
+    ret.n = ret.surfaceNormal;
     }
   else if(colCat==DynamicWorld::C_Object) {
     // ignore normal, for sake of sliding

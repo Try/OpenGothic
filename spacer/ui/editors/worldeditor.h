@@ -99,6 +99,7 @@ class WorldEditor: public BaseEditor,
 
     int  gizmoQuery(Tempest::Point mpos) const;
     auto rayQuery(Tempest::Point mpos) -> RayQuery;
+    void placeDecal(const RayQuery& query);
     void dragVob(Tempest::Point mpos, WorldEdit::Vob& vob, State st, bool init = false);
     void rotateVob(Tempest::Point mpos, WorldEdit::Vob& vob, State st, bool init = false);
     void deleteVob();

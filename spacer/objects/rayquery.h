@@ -13,6 +13,8 @@ class RayQuery {
 
     WorldEdit::Vob* vob() const { return hitVob; }
     Tempest::Vec3   hitPos() const;
+    Tempest::Vec3   surfacePos() const { return surfacePoint; }
+    Tempest::Vec3   surfaceNormal() const { return surfaceNorm; }
 
   private:
     void proceedLights(WorldEdit& world);
@@ -27,4 +29,6 @@ class RayQuery {
 
     WorldEdit::Vob* hitVob = nullptr;
     float           hitFraction = {};
+    Tempest::Vec3   surfacePoint = {};
+    Tempest::Vec3   surfaceNorm  = {};
 };

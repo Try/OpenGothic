@@ -102,7 +102,8 @@ void WorldEdit::Vob::initView(WorldEdit& owner) {
     }
 
   auto visualMesh = [](const zenkit::VirtualObject& vob) -> std::tuple<std::string_view,bool,zenkit::VisualType> {
-    if(vob.visual!=nullptr && vob.visual->type==zenkit::VisualType::PARTICLE_EFFECT) {
+    if(vob.visual!=nullptr &&
+       (vob.visual->type==zenkit::VisualType::PARTICLE_EFFECT || vob.visual->type==zenkit::VisualType::DECAL)) {
       return {vob.visual->name, vob.show_visual, vob.visual->type};
       }
     if(vob.type==zenkit::VirtualObjectType::zCVob && vob.visual!=nullptr) {
@@ -186,7 +187,22 @@ void WorldEdit::Vob::initView(WorldEdit& owner) {
       if(visShow)
         pfx = makePfx(visName);
       break;
-    case zenkit::VisualType::DECAL:
+    case zenkit::VisualType::DECAL: {
+      if(!visShow)
+        break;
+      if(vob.sprite_camera_facing_mode!=zenkit::SpriteAlignment::NONE) {
+        mesh = MeshObjects::Mesh();
+        pfx  = owner.wview->addPfxView(vob);
+        pfx.setObjMatrix(pos);
+        pfx.setActive(true);
+        pfx.setLooped(true);
+        } else if(auto decal = dynamic_cast<const zenkit::VisualDecal*>(vob.visual.get())) {
+        pfx  = PfxEmitter();
+        mesh = owner.wview->addDecalView(*decal);
+        mesh.setObjMatrix(pos);
+        }
+      break;
+      }
     case zenkit::VisualType::AI_CAMERA:
     case zenkit::VisualType::UNKNOWN:
       break;

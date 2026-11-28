@@ -710,7 +710,37 @@ void WorldEditor::moveDropOver(DropOverEvent& ev) {
       update();
       }
     if(itm->it.type()==ProjectItem::T_Texture) {
-      // decals?
+      if(insertVob==nullptr) {
+        auto name = std::string(itm->it.name());
+        if(name.ends_with("-C.TEX")) {
+          name.resize(name.size() - 6);
+          name += ".TGA";
+          }
+
+        auto decal = std::make_shared<zenkit::VisualDecal>();
+        decal->name         = name;
+        decal->type         = zenkit::VisualType::DECAL;
+        decal->dimension    = zenkit::Vec2(50.f, 50.f); // half-extents in centimeters
+        decal->two_sided    = true;
+        decal->alpha_func   = zenkit::AlphaFunction::BLEND;
+        decal->alpha_weight = 255;
+
+        auto vob = std::make_shared<zenkit::VirtualObject>();
+        vob->type        = zenkit::VirtualObjectType::zCVob;
+        vob->visual_name = name;
+        vob->visual      = std::move(decal);
+        vob->show_visual = true;
+        vob->cd_static   = false;
+        vob->cd_dynamic  = false;
+
+        insertVob = std::make_unique<WorldEdit::Vob>(std::move(vob));
+        insertVob->setCollision(*level, false);
+        }
+      placeDecal(rayQuery(ev.pos()));
+
+      ev.accept();
+      ev.setUiVisible(false);
+      update();
       }
     }
   }
@@ -724,8 +754,13 @@ void WorldEditor::moveDropLeave(DropOverEvent& ev) {
 void WorldEditor::dropDone(DropOverEvent& ev) {
   const auto query = rayQuery(ev.pos());
 
-  insertVob->setCollision(*level, true);
-  insertVob->setPosition(query.hitPos());
+  const auto& visual = (*insertVob)->visual;
+  if(visual!=nullptr && visual->type==zenkit::VisualType::DECAL) {
+    placeDecal(query);
+    } else {
+    insertVob->setCollision(*level, true);
+    insertVob->setPosition(query.hitPos());
+    }
 
   auto vob = insertVob.get();
   timeline.push(*level, new CmdNewVob(insertVob.release()));
@@ -856,6 +891,33 @@ auto WorldEditor::rayQuery(Tempest::Point mpos) -> RayQuery {
   RayQuery query(camera.view(), camera.viewProj(), mpos, size());
   query.proceed(*level);
   return query;
+  }
+
+void WorldEditor::placeDecal(const RayQuery& query) {
+  const auto normal = query.surfaceNormal();
+  if(normal.quadLength()==0.f) {
+    insertVob->setRotation(zenkit::Mat3::identity());
+    insertVob->setPosition(query.hitPos());
+    return;
+    }
+
+  const auto point = query.surfacePos();
+  auto       pos   = point + Vec3::normalize(normal)*0.2f;
+  auto       z     = Vec3::normalize(normal);
+  if(z.y<0.f) {
+    z = point - camera.originLwc();
+    z.y = 0.f;
+    z = z.quadLength()>0.0001f ? Vec3::normalize(z) : Vec3(0.f, 0.f, 1.f);
+
+    const auto& decal = static_cast<const zenkit::VisualDecal&>(*(*insertVob)->visual);
+    pos.y -= decal.dimension.y;
+    }
+
+  const auto up = std::abs(z.y)<0.99f ? Vec3(0.f, 1.f, 0.f) : Vec3(0.f, 0.f, -1.f);
+  const auto x  = Vec3::normalize(Vec3::crossProduct(up, z));
+  const auto y  = Vec3::crossProduct(z, x);
+  insertVob->setRotation(zenkit::Mat3({x.x, x.y, x.z}, {y.x, y.y, y.z}, {z.x, z.y, z.z}));
+  insertVob->setPosition(pos);
   }
 
 void WorldEditor::dragVob(Tempest::Point mpos, WorldEdit::Vob& vob, State st, bool init) {
