@@ -268,7 +268,7 @@ void VobReflection::register_zCVobLevelCompo() {
 
 void VobReflection::register_oCItem() {
   auto& cls = addClass(Type::oCItem, "oCItem", Type::zCVob);
-  addProperty(cls.fields, "itemInstance", &zenkit::VItem::instance);
+  addProperty(cls.fields, "itemInstance", &zenkit::VItem::instance).slot.type = &Property::Type::Item;
   }
 
 void VobReflection::register_oCNpc() {
@@ -425,7 +425,7 @@ void VobReflection::register_oCMobInter() {
   auto& cls = addClass(Type::oCMobInter, "oCMobInter", Type::oCMOB);
   addProperty(cls.fields, "state count",              &zenkit::VInteractiveObject::state_count, 0, 20);
   addProperty(cls.fields, "target",                   &zenkit::VInteractiveObject::target);
-  addProperty(cls.fields, "item",                     &zenkit::VInteractiveObject::item);
+  addProperty(cls.fields, "item",                     &zenkit::VInteractiveObject::item).slot.type = &Property::Type::Item;
   addProperty(cls.fields, "condition function",       &zenkit::VInteractiveObject::condition_function);
   addProperty(cls.fields, "on state change function", &zenkit::VInteractiveObject::on_state_change_function);
   addProperty(cls.fields, "rewind",                   &zenkit::VInteractiveObject::rewind);
@@ -439,7 +439,6 @@ void VobReflection::register_oCMobFire() {
   auto& cls = addClass(Type::oCMobFire, "oCMobFire", Type::oCMobInter);
   addProperty(cls.fields, "state",                    &zenkit::VFire::state, 0, 10);
   addProperty(cls.fields, "target",                   &zenkit::VFire::target);
-  addProperty(cls.fields, "item",                     &zenkit::VFire::item);
   addProperty(cls.fields, "condition_function",       &zenkit::VFire::condition_function);
   addProperty(cls.fields, "on_state_change_function", &zenkit::VFire::on_state_change_function);
   addProperty(cls.fields, "rewind",                   &zenkit::VFire::rewind);
@@ -460,7 +459,7 @@ void VobReflection::register_oCMobWheel() {
 void VobReflection::register_oCMobContainer() {
   auto& cls = addClass(Type::oCMobContainer, "oCMobContainer", Type::oCMobInter);
   addProperty(cls.fields, "locked",      &zenkit::VContainer::locked);
-  addProperty(cls.fields, "key",         &zenkit::VContainer::key);
+  addProperty(cls.fields, "key",         &zenkit::VContainer::key).slot.type = &Property::Type::Item;
   addProperty(cls.fields, "pick string", &zenkit::VContainer::pick_string);
   addProperty(cls.fields, "contents",    &zenkit::VContainer::contents); //FIXME: list of items
   }
@@ -468,7 +467,7 @@ void VobReflection::register_oCMobContainer() {
 void VobReflection::register_oCMobDoor() {
   auto& cls = addClass(Type::oCMobDoor, "oCMobDoor", Type::oCMobInter);
   addProperty(cls.fields, "locked",      &zenkit::VDoor::locked);
-  addProperty(cls.fields, "key",         &zenkit::VDoor::key);
+  addProperty(cls.fields, "key",         &zenkit::VDoor::key).slot.type = &Property::Type::Item;
   addProperty(cls.fields, "pick string", &zenkit::VDoor::pick_string);
   }
 
@@ -523,14 +522,14 @@ void VobReflection::register_zCMover() {
   addProperty(cls.fields, "lerp mode",            &zenkit::VMover::lerp_mode);
   addProperty(cls.fields, "speed mode",           &zenkit::VMover::speed_mode);
   addProperty(cls.fields, "keyframes",            &zenkit::VMover::keyframes, std::false_type());
-  addProperty(cls.fields, "sfx open start",       &zenkit::VMover::sfx_open_start);
-  addProperty(cls.fields, "sfx open end",         &zenkit::VMover::sfx_open_end);
-  addProperty(cls.fields, "sfx transitioning",    &zenkit::VMover::sfx_transitioning);
-  addProperty(cls.fields, "sfx close start",      &zenkit::VMover::sfx_close_start);
-  addProperty(cls.fields, "sfx close end",        &zenkit::VMover::sfx_close_end);
-  addProperty(cls.fields, "sfx lock",             &zenkit::VMover::sfx_lock);
-  addProperty(cls.fields, "sfx unlock",           &zenkit::VMover::sfx_unlock);
-  addProperty(cls.fields, "sfx use locked",       &zenkit::VMover::sfx_use_locked);
+  addProperty(cls.fields, "sfx open start",       &zenkit::VMover::sfx_open_start).slot.type = &Property::Type::Sound;
+  addProperty(cls.fields, "sfx open end",         &zenkit::VMover::sfx_open_end).slot.type = &Property::Type::Sound;
+  addProperty(cls.fields, "sfx transitioning",    &zenkit::VMover::sfx_transitioning).slot.type = &Property::Type::Sound;
+  addProperty(cls.fields, "sfx close start",      &zenkit::VMover::sfx_close_start).slot.type = &Property::Type::Sound;
+  addProperty(cls.fields, "sfx close end",        &zenkit::VMover::sfx_close_end).slot.type = &Property::Type::Sound;
+  addProperty(cls.fields, "sfx lock",             &zenkit::VMover::sfx_lock).slot.type = &Property::Type::Sound;
+  addProperty(cls.fields, "sfx unlock",           &zenkit::VMover::sfx_unlock).slot.type = &Property::Type::Sound;
+  addProperty(cls.fields, "sfx use locked",       &zenkit::VMover::sfx_use_locked).slot.type = &Property::Type::Sound;
   }
 
 void VobReflection::register_zCVobSound() {
@@ -545,14 +544,14 @@ void VobReflection::register_zCVobSound() {
   addProperty(cls.fields, "cone angle",             &zenkit::VSound::cone_angle);
   addProperty(cls.fields, "volume type",            &zenkit::VSound::volume_type);
   addProperty(cls.fields, "radius",                 &zenkit::VSound::radius, 0.f, 5000.f);
-  addProperty(cls.fields, "sound name",             &zenkit::VSound::sound_name);
+  addProperty(cls.fields, "sound name",             &zenkit::VSound::sound_name).slot.type = &Property::Type::Sound;
   }
 
 void VobReflection::register_zCVobSoundDaytime() {
   auto& cls = addClass(Type::zCVobSoundDaytime, "zCVobSoundDaytime", Type::zCVobSound);
   addProperty(cls.fields, "start_time",  &zenkit::VSoundDaytime::start_time, 0.f, 24.f);
   addProperty(cls.fields, "end_time",    &zenkit::VSoundDaytime::end_time,   0.f, 24.f);
-  addProperty(cls.fields, "sound_name2", &zenkit::VSoundDaytime::sound_name2);
+  addProperty(cls.fields, "sound_name2", &zenkit::VSoundDaytime::sound_name2).slot.type = &Property::Type::Sound;
   }
 
 void VobReflection::register_oCZoneMusic() {

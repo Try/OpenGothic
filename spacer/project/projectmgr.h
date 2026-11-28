@@ -32,6 +32,7 @@ class ProjectMgr {
     ProjectItem  cItemRoot();
     ProjectItem  lightsRoot();
     ProjectItem  scriptRoot();
+    const std::vector<std::string>& soundFiles() const;
 
     ProjectItem  find(std::string_view name);
     ProjectItem  findCItem(std::string_view name);
@@ -48,6 +49,7 @@ class ProjectMgr {
 
     zenkit::DaedalusScript loadScript(std::string_view name);
 
+    std::vector<std::string>          wavFiles;
     std::shared_ptr<Gothic>            gothic;
     std::shared_ptr<ProjectItem::Data> rootItem;
     std::shared_ptr<ProjectItem::Data> itemRoot;

@@ -15,8 +15,12 @@
 #include "colorwidget.h"
 #include "colorlistwidget.h"
 #include "rangescalewidget.h"
+#include "editablecombobox.h"
 #include "stringwidget.h"
 
+#include "project/projectmgr.h"
+#include "ui/dragdrop.h"
+#include "ui/projectitemview.h"
 #include "ui/uihelper.h"
 #include "assets.h"
 
@@ -224,6 +228,89 @@ struct ParameterWidget::EditString : Base<StringWidget> {
     }
   };
 
+struct ParameterWidget::EditCombo : Base<EditableComboBox> {
+  EditCombo(size_t pos, std::string_view name) : Base(pos, name) {
+    edit->onCommit.bind(this, &EditCombo::commit);
+    }
+
+  void commit(std::string_view value) {
+    onChanged(pos, Variant(std::string(value)), true);
+    }
+
+  Variant argv() const override {
+    return Variant(std::string(edit->value()));
+    }
+
+  void setArgv(const Variant& value) override {
+    edit->setValue(toString(value));
+    }
+  };
+
+struct ParameterWidget::EditItemInstance : EditCombo, DropReciver {
+  EditItemInstance(size_t pos, std::string_view name) : EditCombo(pos, name) {
+    edit->setDelegate(std::make_unique<Items>(ProjectMgr::inst().cItemRoot()));
+    }
+
+  private:
+    const ProjectItemView* itemUnderDrop(DropOverEvent& e) const {
+      const auto* item = dynamic_cast<const ProjectItemView*>(&e.drop());
+      if(item==nullptr || item->it.type()!=ProjectItem::T_ScriptItem || !edit->rect().contains(e.pos()))
+        return nullptr;
+      return item;
+      }
+
+    void moveDropOver(DropOverEvent& e) override {
+      if(itemUnderDrop(e)!=nullptr)
+        e.accept();
+      }
+
+    void dropDone(DropOverEvent& e) override {
+      const auto* item = itemUnderDrop(e);
+      if(item==nullptr || item->it.name()==edit->value())
+        return;
+      edit->setValue(item->it.name());
+      // Leave the drop unaccepted so DragDrop returns the source tile to the shelf.
+      commit(edit->value());
+      }
+
+    struct Items final : EditableComboBox::DataDelegate {
+      explicit Items(ProjectItem root) : root(std::move(root)) {}
+
+      size_t size() const override {
+        return root.itemsCount();
+        }
+
+      EditableComboBox::Entry at(size_t index) const override {
+        const auto entry = root.item(index);
+        const auto item  = entry.get<zenkit::IItem>();
+        return {entry.name(), item ? std::string_view(item->description) : std::string_view()};
+        }
+
+      const ProjectItem root;
+      };
+  };
+
+struct ParameterWidget::EditSound : EditCombo {
+  EditSound(size_t pos, std::string_view name) : EditCombo(pos, name) {
+    edit->setDelegate(std::make_unique<Sounds>(ProjectMgr::inst().soundFiles()));
+    }
+
+  private:
+    struct Sounds final : EditableComboBox::DataDelegate {
+      explicit Sounds(const std::vector<std::string>& files) : files(files) {}
+
+      size_t size() const override {
+        return files.size();
+        }
+
+      EditableComboBox::Entry at(size_t index) const override {
+        return {files[index], {}};
+        }
+
+      const std::vector<std::string>& files;
+      };
+  };
+
 struct ParameterWidget::EditMesh : Base<MeshWidget> {
   EditMesh(size_t pos, std::string_view name):Base(pos, name) {
     edit->onValueModifyed.bind(this, &EditMesh::commit);
@@ -355,6 +442,10 @@ ParameterWidget* ParameterWidget::implCreateEditor(const Property::Type& type, s
     auto ret = new EditBool(pos,name);
     return ret;
     }
+  if(&type==&Property::Type::Item)
+    return new EditItemInstance(pos, name);
+  if(&type==&Property::Type::Sound)
+    return new EditSound(pos, name);
   if(&type==&Property::Type::String) {
     auto ret = new EditString(pos, name);
     return ret;

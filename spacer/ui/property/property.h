@@ -30,7 +30,9 @@ enum class InputType : uint8_t {
   Bool,
   Percentage,
   Enum,
-  EnumSegmented
+  EnumSegmented,
+  Item,
+  Sound
   };
 
 class Type final {
@@ -50,6 +52,8 @@ class Type final {
     static const Type Texture;
     static const Type Mesh;
     static const Type String;
+    static const Type Item;
+    static const Type Sound;
 
     static const Type Bool1;
     static const Type Int1;

@@ -2,9 +2,11 @@
 
 using namespace Property;
 
-const Type Type::Template   = CoreType::Template;
-const Type Type::Mesh       = CoreType::Mesh;
-const Type Type::String     = CoreType::String;
+const Type Type::Template  = CoreType::Template;
+const Type Type::Mesh      = CoreType::Mesh;
+const Type Type::String    = CoreType::String;
+const Type Type::Item      = {CoreType::String,InputType::Item};
+const Type Type::Sound     = {CoreType::String,InputType::Sound};
 
 const Type Type::Texture    = CoreType::Texture;
 const Type Type::Bool1      = {CoreType::Vec1,InputType::Bool};

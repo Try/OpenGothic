@@ -2,7 +2,9 @@
 
 #include <Tempest/TextCodec>
 #include <Tempest/Log>
+#include <algorithm>
 #include <cassert>
+#include <cctype>
 
 #include "workers/dataworker.h"
 #include "utils/fileext.h"
@@ -31,6 +33,9 @@ ProjectItem::Type fileTypeByName(std::string_view name) {
     return ProjectItem::T_Texture;
   if(FileExt::hasExt(name,"TGA"))
     return ProjectItem::T_Texture;
+
+  if(FileExt::hasExt(name,"WAV"))
+    return ProjectItem::T_Sound;
 
   if(FileExt::hasExt(name,"ZEN"))
     return ProjectItem::T_World;
@@ -61,6 +66,7 @@ void ProjectMgr::unloadAll() {
   DataWorker::unloadAll();
   Resources::unloadAll();
   rootItem.reset();
+  wavFiles.clear();
   gothic.reset();
   }
 
@@ -84,6 +90,8 @@ bool ProjectMgr::addProject(const std::filesystem::path& proj) {
   itemRoot         = mkIndexItems(gothic->defaultGameDatFile());
   rootItem         = mkIndex(Resources::vdfsIndex().root(), size_t(-1), "");
   lightPresetsRoot = mkIndexLightPresets(find("LIGHTPRESETS.ZEN"));
+  std::sort(wavFiles.begin(), wavFiles.end());
+  wavFiles.erase(std::unique(wavFiles.begin(), wavFiles.end()), wavFiles.end());
 
   return true;
   }
@@ -104,6 +112,11 @@ std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndex(const zenkit::VfsNode& no
       }
     } else {
     d->type = fileTypeByName(d->name);
+    if(d->type==ProjectItem::T_Sound) {
+      auto& wav = wavFiles.emplace_back(d->name);
+      for(auto& ch : wav)
+        ch = char(std::toupper(static_cast<unsigned char>(ch)));
+      }
     }
 
   return d;
@@ -293,6 +306,10 @@ ProjectItem ProjectMgr::cItemRoot() {
   ProjectItem itm;
   itm.data = itemRoot;
   return itm;
+  }
+
+const std::vector<std::string>& ProjectMgr::soundFiles() const {
+  return wavFiles;
   }
 
 ProjectItem ProjectMgr::lightsRoot() {

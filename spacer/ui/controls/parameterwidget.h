@@ -26,6 +26,9 @@ class ParameterWidget : virtual public Tempest::Widget {
     struct EditTexture;
     struct EditMesh;
     struct EditString;
+    struct EditCombo;
+    struct EditItemInstance;
+    struct EditSound;
     struct EditBool;
     struct EditEnum;
     struct EditColorWidget;
