@@ -7,6 +7,7 @@
 #include <Tempest/Application>
 #include <Tempest/Layout>
 #include <Tempest/Panel>
+#include <Tempest/Platform>
 
 #include <algorithm>
 #include <cmath>
@@ -431,7 +432,11 @@ WorldEditor::WorldEditor() {
   side.setVisible(false);
   setLayout(new ViewportLayout());
 
+#ifdef __OSX__
+  onDelete = Shortcut(*this, Event::M_NoModifier, Event::K_Back);
+#else
   onDelete = Shortcut(*this, Event::M_NoModifier, Event::K_Delete);
+#endif
   onDelete.onActivated.bind(this, &WorldEditor::deleteVob);
 
   timer.timeout.bind(this, &WorldEditor::tick);
