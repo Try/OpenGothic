@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 project(OpenGothic LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_OBJCXX_STANDARD ${CMAKE_CXX_STANDARD})
 set(BUILD_SHARED_LIBS OFF)
 
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/opengothic)
@@ -67,6 +68,7 @@ if(IOS)
 elseif(APPLE)
   target_link_libraries(${PROJECT_NAME} "-framework AppKit")
   file(GLOB_RECURSE ObjCSOURCES "common/*.mm")
+  file(GLOB_RECURSE SPACER_OBJCXX_SOURCES "spacer/*.mm")
 endif()
 
 ## OpenGothic
@@ -211,7 +213,7 @@ endif()
 target_link_libraries(Gothic2Notr PRIVATE OpenGothic)
 
 # editor
-target_sources(Spacer PRIVATE ${SPACER_SOURCES} spacer/main.cpp)
+target_sources(Spacer PRIVATE ${SPACER_SOURCES} ${SPACER_OBJCXX_SOURCES} spacer/main.cpp)
 target_include_directories(Spacer PRIVATE "spacer")
 target_link_libraries(Spacer PRIVATE OpenGothic SpacerAssets)
 
