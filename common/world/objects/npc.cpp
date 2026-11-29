@@ -22,6 +22,7 @@
 using namespace Tempest;
 
 static std::string_view humansTorchOverlay = "_TORCH.MDS";
+static constexpr int32_t SPL_CONTROL = 15; // Gothic 1 spell id
 
 std::string_view Npc::Routine::wayPointName() const {
   return point!=nullptr ? point->name : fallbackName;
@@ -582,6 +583,14 @@ void Npc::checkHealth(bool allowUnconscious, HitSound sndMask) {
   }
 
 void Npc::onNoHealth(bool death, HitSound sndMask) {
+  if(death)
+    visual.stopPersistentEffects();
+  auto* player = owner.player();
+  if(owner.isControlCaster(*this))
+    owner.endControl();
+  else if(death && owner.isControlling() && player==this)
+    owner.endControl(true);
+
   invent.switchActiveWeapon(*this,Item::NSLOT);
   visual.dropWeapon(*this);
   visual.dropShield(*this);
@@ -2098,6 +2107,8 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
     }
 
   if(hitResult.value>0) {
+    if(owner.isControlCaster(*this))
+      owner.endControl();
     currentOther = &other;
     changeHitpoints(-hitResult.value,dontKill);
 
@@ -3160,6 +3171,75 @@ bool Npc::isTargetableBySpell(TargetType t) const {
   return false;
   }
 
+void Npc::startSpellTargetEffect() {
+  // Gothic 1 Control: separate the target burst from its caster-to-target bridge.
+  if(spellEffectTarget!=nullptr || currentTarget==nullptr)
+    return;
+
+  auto active = invent.getItem(currentSpellCast);
+  if(active==nullptr || !active->isSpellOrRune())
+    return;
+
+  if(owner.version().game!=1 || active->spellId()!=SPL_CONTROL)
+    return;
+
+  const VisualFx* spellFx = owner.script().spellVfx(active->spellId());
+  if(spellFx==nullptr)
+    return;
+
+  const VisualFx* originFx = Gothic::inst().loadVisualFx(spellFx->emFXInvestOrigin);
+  const VisualFx* targetFx = Gothic::inst().loadVisualFx(spellFx->emFXInvestTarget);
+  if(targetFx==nullptr)
+    return;
+
+  spellEffectTarget   = currentTarget;
+  spellEffectTargetFx = targetFx;
+
+  visual.setMagicWeaponActive(false);
+  spellVisualHidden   = true;
+  spellEffectBridgeFx = nullptr;
+
+  Effect targetEffect(*targetFx,owner,*spellEffectTarget,SpellFxKey::Invest);
+  targetEffect.setActive(true);
+  targetEffect.setLooped(true);
+  spellEffectTarget->visual.startEffect(owner,std::move(targetEffect),-1,true,true);
+
+  // The investment-origin effect is separate from the target burst.
+  if(originFx!=nullptr) {
+    spellEffectBridgeFx = originFx;
+
+    Effect bridgeEffect(*originFx,owner,*this,SpellFxKey::Invest);
+    bridgeEffect.setOrigin(this);
+    bridgeEffect.setParticleTarget(spellEffectTarget);
+    bridgeEffect.setActive(true);
+    bridgeEffect.setLooped(true);
+    visual.startEffect(owner,std::move(bridgeEffect),-2,true,true);
+    }
+  }
+
+void Npc::stopSpellTargetEffect() {
+  if(spellEffectTarget==nullptr)
+    return;
+
+  if(spellEffectTargetFx!=nullptr)
+    spellEffectTarget->visual.stopEffect(*spellEffectTargetFx);
+  if(spellEffectBridgeFx!=nullptr)
+    visual.stopEffect(*spellEffectBridgeFx);
+
+  spellEffectTarget   = nullptr;
+  spellEffectTargetFx = nullptr;
+  spellEffectBridgeFx = nullptr;
+  }
+
+void Npc::restoreSpellVisual() {
+  // the caster's own spell visual is hidden while Control is invested; bring it back when the cast is over
+  if(!spellVisualHidden)
+    return;
+  spellVisualHidden = false;
+  visual.setMagicWeaponKey(owner,SpellFxKey::Init);
+  visual.setMagicWeaponActive(true);
+  }
+
 void Npc::commitSpell() {
   auto active = invent.getItem(currentSpellCast);
   if(active==nullptr || !active->isSpellOrRune())
@@ -3167,6 +3247,13 @@ void Npc::commitSpell() {
 
   const int32_t splId = active->spellId();
   const auto&   spl   = owner.script().spellDesc(splId);
+
+  const bool g1Control = owner.version().game==1 &&
+                         splId==SPL_CONTROL &&
+                         spellInfo==1 &&
+                         currentTarget!=nullptr &&
+                         transformSpl==nullptr;
+  bool controlTargetStarted = false;
 
   if(owner.version().game==2)
     owner.script().invokeSpell(*this,currentTarget,*active);
@@ -3222,6 +3309,10 @@ void Npc::commitSpell() {
       }
     }
 
+  if(g1Control)
+    controlTargetStarted = currentTarget->startState(
+        ScriptFn(owner.script().findSymbolIndex("ZS_Controlled")),"");
+
   if(spellInfo!=0 && transformSpl==nullptr) {
     auto* sym = owner.script().getVm().find_symbol_by_index(uint32_t(spellInfo));
     if(sym!=nullptr && sym->type()==zenkit::DaedalusDataType::INSTANCE) {
@@ -3233,6 +3324,9 @@ void Npc::commitSpell() {
       hnpc->level = transformSpl->hnpc->level;
       }
     }
+
+  if(controlTargetStarted)
+    owner.beginControl(*currentTarget);
   }
 
 const Npc::Routine& Npc::currentRoutine(bool assertWp) const {
@@ -3663,6 +3757,8 @@ bool Npc::closeWeapon(bool noAnim) {
     }
   hnpc->weapon      = 0;
   // clear spell-cast state
+  stopSpellTargetEffect();
+  restoreSpellVisual();
   castLevel        = CS_NoCast;
   currentSpellCast = size_t(-1);
   castNextTime     = 0;
@@ -3906,6 +4002,7 @@ Npc::BeginCastResult Npc::beginCastSpell() {
     case SPL_RECEIVEINVEST:
     case SPL_NEXTLEVEL: {
       ++manaInvested;
+      startSpellTargetEffect();
       auto ani = owner.script().spellCastAnim(*this,*active);
       if(!visual.startAnimSpell(*this,ani,true))
         Log::d("Couldn't start animation for spell '",currentSpellCast,"'");
@@ -3934,6 +4031,8 @@ bool Npc::tickCast(uint64_t dt) {
   if(currentSpellCast!=size_t(-1)) {
     if(active==nullptr || !active->isSpellOrRune() || isDown()) {
       // canot cast spell
+      stopSpellTargetEffect();
+      restoreSpellVisual();
       castLevel        = CS_NoCast;
       currentSpellCast = size_t(-1);
       castNextTime     = 0;
@@ -3974,6 +4073,7 @@ bool Npc::tickCast(uint64_t dt) {
     currentSpellCast = size_t(-1);
     castNextTime     = 0;
     spellInfo        = 0;
+    restoreSpellVisual();
     return false;
     }
 
@@ -4032,6 +4132,7 @@ bool Npc::tickCast(uint64_t dt) {
 void Npc::endCastSpell(bool playerCtrl) {
   if(castLevel<CS_Invest_0 || castLevel>CS_Invest_Last)
     return;
+  stopSpellTargetEffect();
   int32_t castLvl = int(castLevel)-int(CS_Invest_0);
   if(!playerCtrl) {
     castLevel = CastState(castLvl+CS_Cast_0);

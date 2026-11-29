@@ -408,6 +408,9 @@ class Npc final {
 
     bool      doAttack(Anim anim, BodyState bs);
     void      commitSpell();
+    void      startSpellTargetEffect();
+    void      stopSpellTargetEffect();
+    void      restoreSpellVisual();
     void      takeDamage(Npc& other, const Bullet* b);
     void      takeDamage(Npc& other, const Bullet* b, const VisualFx* vfx, int32_t splId);
     bool      isTargetableBySpell(TargetType t) const;
@@ -588,6 +591,10 @@ class Npc final {
     int32_t                        manaInvested     = 0;
     int32_t                        aiExpectedInvest = 1;
     size_t                         currentSpellCast = size_t(-1);
+    Npc*                           spellEffectTarget   = nullptr;
+    const VisualFx*                spellEffectTargetFx = nullptr;
+    const VisualFx*                spellEffectBridgeFx = nullptr;
+    bool                           spellVisualHidden = false;
     uint64_t                       castNextTime     = 0;
     int32_t                        spellInfo        = 0;
 

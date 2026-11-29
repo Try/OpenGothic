@@ -1398,6 +1398,13 @@ Attitude GameScript::guildAttitude(const Npc &p0, const Npc &p1) const {
   }
 
 Attitude GameScript::personAttitude(const Npc &p0, const Npc &p1) const {
+  // Control changes the target's process policy, not its guild relationships.
+  if(world().isControlling()) {
+    const auto* controlled = world().player();
+    if(controlled==&p0 || controlled==&p1)
+      return guildAttitude(p0,p1);
+  }
+
   if(!p0.isPlayer() && !p1.isPlayer())
     return guildAttitude(p0,p1);
 

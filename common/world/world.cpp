@@ -18,6 +18,7 @@
 #include "game/globaleffects.h"
 #include "game/serialize.h"
 #include "utils/string_frm.h"
+#include "camera.h"
 #include "gothic.h"
 #include "focus.h"
 #include "resources.h"
@@ -159,6 +160,48 @@ void World::setPlayer(Npc* npc) {
     npc->setPerceptionDisable(PercType(i));
   
   npcPlayer = npc;
+  }
+
+void World::beginControl(Npc& target) {
+  if(npcPlayer==nullptr || ctrlCaster!=nullptr || &target==npcPlayer)
+    return;
+
+  ctrlCaster = npcPlayer;
+  ctrlTarget = &target;
+
+  ctrlCaster->setProcessPolicy(NpcProcessPolicy::AiNormal);
+  ctrlTarget->setProcessPolicy(NpcProcessPolicy::Player);
+  npcPlayer = ctrlTarget;
+
+  game.script()->setInstanceNPC("HERO",*npcPlayer);
+  if(auto camera = Gothic::inst().camera())
+    camera->reset(npcPlayer);
+  }
+
+void World::endControl(bool preserveTargetState) {
+  if(ctrlCaster==nullptr || ctrlTarget==nullptr)
+    return;
+
+  auto* caster = ctrlCaster;
+  auto* target = ctrlTarget;
+  ctrlCaster = nullptr;
+  ctrlTarget = nullptr;
+
+  target->setProcessPolicy(NpcProcessPolicy::AiNormal);
+  caster->setProcessPolicy(NpcProcessPolicy::Player);
+  npcPlayer = caster;
+
+  // Restore the mage before either control-state end callback runs.
+  caster->transformBack();
+  game.script()->setInstanceNPC("HERO",*npcPlayer);
+  if(auto camera = Gothic::inst().camera())
+    camera->reset(npcPlayer);
+
+  if(!preserveTargetState)
+    target->clearState(false);
+
+  if(caster->isInState(ScriptFn(script().findSymbolIndex("ZS_PC_Controlling"))))
+    caster->clearState(false);
   }
 
 void World::postInit() {
