@@ -35,6 +35,8 @@ class ParameterWidget : virtual public Tempest::Widget {
     struct EditBool;
     struct EditEnum;
     struct EditColorWidget;
+    struct ViewTriggerList;
+    struct TriggerListToggle;
     template<class Editor, class Value>
     struct EditAnimationList;
     struct EditInt1;

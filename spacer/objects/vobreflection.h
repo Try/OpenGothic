@@ -54,6 +54,8 @@ class VobReflection final {
     template<class T, class F>
     static Field& addProperty(std::vector<Field>& fields, std::string_view name, F T::* field);
     template<class T, class F>
+    static Field& addProperty(std::vector<Field>& fields, std::string_view name, F T::* field, const Property::Type& type);
+    template<class T, class F>
     static Field& addProperty(std::vector<Field>& fields, std::string_view name, F T::* field, F min, F max);
     template<class T, class F>
     static Field& addProperty(std::vector<Field>& fields, std::string_view name, F T::*, std::false_type);

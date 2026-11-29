@@ -2,8 +2,11 @@
 
 #include <zenkit/Misc.hh>
 
+#include <Tempest/Button>
 #include <Tempest/CheckBox>
+#include <Tempest/Label>
 #include <Tempest/Log>
+#include <Tempest/Painter>
 
 #include "enumwidget.h"
 #include "floatwidget.h"
@@ -22,10 +25,12 @@
 #include "ui/dragdrop.h"
 #include "ui/projectitemview.h"
 #include "ui/uihelper.h"
+#include "utils/string_frm.h"
 #include "assets.h"
 
 #include <zenkit/vobs/VirtualObject.hh>
 
+#include <algorithm>
 #include <type_traits>
 
 using namespace Tempest;
@@ -207,6 +212,107 @@ struct ParameterWidget::EditAnimationList : Base<Editor> {
     this->onChanged(this->pos, argv(), commit);
     }
   };
+
+struct ParameterWidget::TriggerListToggle : Button {
+  explicit TriggerListToggle(const ViewTriggerList& owner) : owner(owner) {
+    setButtonType(T_FlatButton);
+    setSizeHint(0, UiStyle::propertyRowHeight);
+    setSizePolicy(Preferred, Fixed);
+    }
+
+  void paintEvent(PaintEvent& event) override;
+
+  const ViewTriggerList& owner;
+  };
+
+struct ParameterWidget::ViewTriggerList : Base<Widget> {
+  ViewTriggerList(size_t pos, std::string_view name) : Base(pos) {
+    edit->setLayout(Vertical);
+    edit->setSpacing(0);
+    edit->setSizePolicy(Preferred, Fixed);
+
+    auto& heading = edit->addWidget(new Widget());
+    heading.setLayout(Horizontal);
+    heading.setSizePolicy(Preferred, Fixed);
+    heading.setMinimumSize(0, UiStyle::propertyRowHeight);
+    heading.addWidget(new Label()).setText(name);
+    toggle = &heading.addWidget(new TriggerListToggle(*this));
+    toggle->onClick.bind(this, &ViewTriggerList::toggleExpanded);
+
+    list = &edit->addWidget(new Widget());
+    list->setLayout(Vertical);
+    list->setSpacing(0);
+    list->setSizePolicy(Preferred, Fixed);
+    list->setVisible(false);
+    syncSize();
+    }
+
+  Variant argv() const override {
+    return Variant(names);
+    }
+
+  void setArgv(const Variant& value) override {
+    const auto* entries = value.get<std::vector<std::string>>();
+    names               = entries != nullptr ? *entries : std::vector<std::string>();
+    list->removeAllWidgets();
+    for(const auto& name : names) {
+      auto& label = list->addWidget(new Label());
+      label.setMinimumSize(0, UiStyle::propertyRowHeight);
+      label.setText(name);
+      }
+    if(names.empty())
+      list->setVisible(false);
+    toggle->setEnabled(!names.empty());
+    toggle->update();
+    list->setMinimumSize(0, UiHelper::wrapContent(*list).h);
+    syncSize();
+    }
+
+  void toggleExpanded() {
+    list->setVisible(!list->isVisible());
+    toggle->update();
+    syncSize();
+    }
+
+  void syncSize() {
+    edit->setMinimumSize(0, UiHelper::wrapContent(*edit).h);
+    adjustSize();
+    alignList();
+    }
+
+  void resizeEvent(SizeEvent&) override {
+    alignList();
+    }
+
+  void alignList() {
+    if(list==nullptr || !list->isVisible())
+      return;
+    const int left  = std::max(0, edit->widget(0).x() + toggle->x() - list->x());
+    const int right = std::max(0, list->w() - left - toggle->w());
+    list->setMargins(Margin(left, right, 0, 0));
+    }
+
+  Button*                  toggle = nullptr;
+  Widget*                  list   = nullptr;
+  std::vector<std::string> names;
+  };
+
+void ParameterWidget::TriggerListToggle::paintEvent(PaintEvent& event) {
+  Button::paintEvent(event);
+  Painter p(event);
+  const auto& assets = Assets::inst();
+  const auto  icon   = (owner.list->isVisible() ? assets.ic.up : assets.ic.down).sprite(w(), h(), Icon::ST_Normal);
+  const int   x      = std::max(0, w() - icon.w() - 4);
+  p.setBrush(icon);
+  p.drawRect(x, (h() - icon.h()) / 2, icon.w(), icon.h());
+  if(x <= 8)
+    return;
+
+  string_frm count("[trigger count: ", owner.names.size(), ']');
+  p.setFont(assets.fntApp);
+  p.setBrush(style().colors().text);
+  p.drawText(4, 0, x - 8, h(), count, AlignVCenter);
+  }
 
 struct ParameterWidget::EditString : Base<StringWidget> {
   EditString(size_t pos, std::string_view name):Base(pos,name) {
@@ -453,7 +559,7 @@ ParameterWidget* ParameterWidget::implCreateEditor(const Property::Type& type, s
     return new EditSound(pos, name);
   if(&type==&Property::Type::Function)
     return new EditScriptFunction(pos, name);
-  if(&type==&Property::Type::String) {
+  if(type.coreType==Property::CoreType::String) {
     auto ret = new EditString(pos, name);
     return ret;
     }
@@ -468,6 +574,8 @@ ParameterWidget* ParameterWidget::implCreateEditor(const Property::Type& type, s
       return new EditAnimationList<ColorListWidget,zenkit::Color>(pos, name);
     case Property::CoreType::RangeScale:
       return new EditAnimationList<RangeScaleWidget,float>(pos, name);
+    case Property::CoreType::TriggerList:
+      return new ViewTriggerList(pos, name);
     case Property::CoreType::Texture:
       return new ParameterWidget(); //TODO: edit texture
     case Property::CoreType::Vec1:
