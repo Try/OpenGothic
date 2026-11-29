@@ -183,7 +183,7 @@ class EditableComboBox::Popup final : public UiOverlay {
       }
 
     void position() {
-      const auto  anchor = owner.field.mapToRoot(Point(owner.field.w()));
+      const auto  anchor = owner.field.mapToRoot(Point(owner.field.w(), 0));
       const int   width  = std::min(w(), std::max(owner.field.w(), 320));
       const int   count  = int(std::clamp<size_t>(rowCount(), 1, 8));
       const int   height = std::min(h(), panel.margins().yMargin() + count*UiStyle::propertyRowHeight);

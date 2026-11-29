@@ -66,7 +66,7 @@ void ProjectMgr::unloadAll() {
   DataWorker::unloadAll();
   Resources::unloadAll();
   rootItem.reset();
-  wavFiles.clear();
+  soundItemRoot.reset();
   gothic.reset();
   }
 
@@ -87,11 +87,20 @@ bool ProjectMgr::addProject(const std::filesystem::path& proj) {
   gothic = std::make_shared<Gothic>(std::move(desc));
   gothic->setupGlobalScripts();
 
-  itemRoot         = mkIndexItems(gothic->defaultGameDatFile());
-  rootItem         = mkIndex(Resources::vdfsIndex().root(), size_t(-1), "");
-  lightPresetsRoot = mkIndexLightPresets(find("LIGHTPRESETS.ZEN"));
-  std::sort(wavFiles.begin(), wavFiles.end());
-  wavFiles.erase(std::unique(wavFiles.begin(), wavFiles.end()), wavFiles.end());
+  itemRoot            = mkIndexItems(gothic->defaultGameDatFile());
+  soundItemRoot       = std::make_shared<ProjectItem::Data>();
+  soundItemRoot->name = "Sounds";
+  rootItem            = mkIndex(Resources::vdfsIndex().root(), size_t(-1), "");
+  lightPresetsRoot    = mkIndexLightPresets(find("LIGHTPRESETS.ZEN"));
+  auto& sounds = soundItemRoot->files;
+  auto lessByName = [](const auto& a, const auto& b) {
+    return std::lexicographical_compare(a->name.begin(), a->name.end(), b->name.begin(), b->name.end(),
+      [](unsigned char lhs, unsigned char rhs) { return std::toupper(lhs)<std::toupper(rhs); });
+    };
+  std::stable_sort(sounds.begin(), sounds.end(), lessByName);
+  sounds.erase(std::unique(sounds.begin(), sounds.end(), [&](const auto& a, const auto& b) {
+    return !lessByName(a, b) && !lessByName(b, a);
+    }), sounds.end());
 
   return true;
   }
@@ -112,11 +121,8 @@ std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndex(const zenkit::VfsNode& no
       }
     } else {
     d->type = fileTypeByName(d->name);
-    if(d->type==ProjectItem::T_Sound) {
-      auto& wav = wavFiles.emplace_back(d->name);
-      for(auto& ch : wav)
-        ch = char(std::toupper(static_cast<unsigned char>(ch)));
-      }
+    if(d->type==ProjectItem::T_Sound)
+      soundItemRoot->files.push_back(d);
     }
 
   return d;
@@ -308,8 +314,11 @@ ProjectItem ProjectMgr::cItemRoot() {
   return itm;
   }
 
-const std::vector<std::string>& ProjectMgr::soundFiles() const {
-  return wavFiles;
+ProjectItem ProjectMgr::soundRoot() {
+  ProjectItem itm;
+  itm.data = soundItemRoot;
+  return itm;
+  }
   }
 
 ProjectItem ProjectMgr::lightsRoot() {
