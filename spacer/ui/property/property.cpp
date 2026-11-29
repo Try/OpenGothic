@@ -8,6 +8,8 @@ const Type Type::String    = CoreType::String;
 const Type Type::Item      = {CoreType::String,InputType::Item};
 const Type Type::Sound     = {CoreType::String,InputType::Sound};
 
+const Type Type::Function  = {CoreType::String,InputType::Function};
+
 const Type Type::Texture    = CoreType::Texture;
 const Type Type::Bool1      = {CoreType::Vec1,InputType::Bool};
 const Type Type::Int1       = {CoreType::Vec1,InputType::Int};

@@ -246,9 +246,25 @@ struct ParameterWidget::EditCombo : Base<EditableComboBox> {
     }
   };
 
+struct ParameterWidget::ProjectItems final : EditableComboBox::DataDelegate {
+  explicit ProjectItems(ProjectItem root) : root(std::move(root)) {}
+
+  size_t size() const override {
+    return root.itemsCount();
+    }
+
+  EditableComboBox::Entry at(size_t index) const override {
+    const auto entry = root.item(index);
+    const auto item  = entry.type()==ProjectItem::T_ScriptItem ? entry.get<zenkit::IItem>() : nullptr;
+    return {entry.name(), item ? std::string_view(item->description) : std::string_view()};
+    }
+
+  const ProjectItem root;
+  };
+
 struct ParameterWidget::EditItemInstance : EditCombo, DropReciver {
   EditItemInstance(size_t pos, std::string_view name) : EditCombo(pos, name) {
-    edit->setDelegate(std::make_unique<Items>(ProjectMgr::inst().cItemRoot()));
+    edit->setDelegate(std::make_unique<ProjectItems>(ProjectMgr::inst().cItemRoot()));
     }
 
   private:
@@ -272,43 +288,32 @@ struct ParameterWidget::EditItemInstance : EditCombo, DropReciver {
       // Leave the drop unaccepted so DragDrop returns the source tile to the shelf.
       commit(edit->value());
       }
+  };
 
-    struct Items final : EditableComboBox::DataDelegate {
-      explicit Items(ProjectItem root) : root(std::move(root)) {}
+struct ParameterWidget::StringList final : EditableComboBox::DataDelegate {
+  explicit StringList(const std::vector<std::string>& names) : names(names) {}
 
-      size_t size() const override {
-        return root.itemsCount();
-        }
+  size_t size() const override {
+    return names.size();
+    }
 
-      EditableComboBox::Entry at(size_t index) const override {
-        const auto entry = root.item(index);
-        const auto item  = entry.get<zenkit::IItem>();
-        return {entry.name(), item ? std::string_view(item->description) : std::string_view()};
-        }
+  EditableComboBox::Entry at(size_t index) const override {
+    return {names[index], {}};
+    }
 
-      const ProjectItem root;
-      };
+  const std::vector<std::string>& names;
   };
 
 struct ParameterWidget::EditSound : EditCombo {
   EditSound(size_t pos, std::string_view name) : EditCombo(pos, name) {
-    edit->setDelegate(std::make_unique<Sounds>(ProjectMgr::inst().soundFiles()));
+    edit->setDelegate(std::make_unique<ProjectItems>(ProjectMgr::inst().soundRoot()));
     }
+  };
 
-  private:
-    struct Sounds final : EditableComboBox::DataDelegate {
-      explicit Sounds(const std::vector<std::string>& files) : files(files) {}
-
-      size_t size() const override {
-        return files.size();
-        }
-
-      EditableComboBox::Entry at(size_t index) const override {
-        return {files[index], {}};
-        }
-
-      const std::vector<std::string>& files;
-      };
+struct ParameterWidget::EditScriptFunction : EditCombo {
+  EditScriptFunction(size_t pos, std::string_view name) : EditCombo(pos, name) {
+    edit->setDelegate(std::make_unique<StringList>(ProjectMgr::inst().scriptFunctions()));
+    }
   };
 
 struct ParameterWidget::EditMesh : Base<MeshWidget> {
@@ -446,6 +451,8 @@ ParameterWidget* ParameterWidget::implCreateEditor(const Property::Type& type, s
     return new EditItemInstance(pos, name);
   if(&type==&Property::Type::Sound)
     return new EditSound(pos, name);
+  if(&type==&Property::Type::Function)
+    return new EditScriptFunction(pos, name);
   if(&type==&Property::Type::String) {
     auto ret = new EditString(pos, name);
     return ret;

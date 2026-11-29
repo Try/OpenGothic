@@ -202,8 +202,19 @@ class EditableComboBox::Popup final : public UiOverlay {
         e.accept();
         return;
         }
-      const auto anchor = owner.field.mapToRoot(Point());
-      if(isOpen() && !Rect(anchor.x, anchor.y, owner.field.w(), owner.field.h()).contains(e.pos()))
+
+      const auto arrow = owner.arrow.mapToRoot(Point());
+      if(isOpen() && !Rect(arrow.x, arrow.y, owner.arrow.w(), owner.arrow.h()).contains(e.pos()))
+        owner.cancel();
+      e.ignore();
+      }
+
+    void mouseWheelEvent(MouseEvent& e) override {
+      if(isOpen() && panel.rect().contains(e.pos())) {
+        e.accept();
+        return;
+        }
+      if(isOpen())
         owner.cancel();
       e.ignore();
       }
@@ -330,6 +341,7 @@ EditableComboBox::EditableComboBox(std::string_view name) {
   arrow.setButtonType(Button::T_FlatButton);
   arrow.setFocusPolicy(NoFocus);
   arrow.onClick.bind(this, &EditableComboBox::toggle);
+  popupCleanup.timeout.bind(this, &EditableComboBox::releasePopup);
 
   edit.setUndoRedoEnabled(false);
   edit.onTextEdited.bind(this, &EditableComboBox::filter);
@@ -364,6 +376,7 @@ void EditableComboBox::filter(const TextModel&) {
   }
 
 void EditableComboBox::show(bool filtering) {
+  popupCleanup.stop();
   if(!popup) {
     popup = std::make_unique<Popup>(*this);
     SystemApi::addOverlay(popup.get());
@@ -373,9 +386,17 @@ void EditableComboBox::show(bool filtering) {
   }
 
 void EditableComboBox::close() {
-  if(popup)
+  if(popup && popup->isOpen()) {
     popup->hide();
+    // The event dispatcher may still be iterating its overlay list.
+    popupCleanup.start(0);
+    }
   arrow.setOpen(false);
+  }
+
+void EditableComboBox::releasePopup() {
+  popupCleanup.stop();
+  popup.reset();
   }
 
 void EditableComboBox::cancel() {

@@ -7,6 +7,7 @@
 - Prefer private nested types for helper classes used by a single parent class.
 - Avoid nesting a struct inside an already nested type. Declare the helper alongside that type in the enclosing class.
 - Declare translation-unit-private functions at file scope with `static`.
+- Avoid recursive lambdas. Use a named function for recursive traversal.
 - Use existing constants directly at the point of use. Avoid local `constexpr` aliases that only rename them.
 - In UI code, include the headers for the UI controls you use directly.
 - Write compact, readable code. Reserve comments for deliberate quirks and workarounds, such as reproducing an original game bug for compatibility or handling a graphics driver issue. Explain why the code is needed.

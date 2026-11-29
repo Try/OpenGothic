@@ -32,7 +32,8 @@ enum class InputType : uint8_t {
   Enum,
   EnumSegmented,
   Item,
-  Sound
+  Sound,
+  Function
   };
 
 class Type final {
@@ -54,6 +55,7 @@ class Type final {
     static const Type String;
     static const Type Item;
     static const Type Sound;
+    static const Type Function;
 
     static const Type Bool1;
     static const Type Int1;

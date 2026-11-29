@@ -18,7 +18,7 @@ using namespace Tempest;
 
 static ProjectMgr* instance = nullptr;
 
-ProjectItem::Type fileTypeByName(std::string_view name) {
+static ProjectItem::Type fileTypeByName(std::string_view name) {
   if(FileExt::hasExt(name,"3DS"))
     return ProjectItem::T_StaticMesh;
   if(FileExt::hasExt(name,"MRM"))
@@ -41,6 +41,18 @@ ProjectItem::Type fileTypeByName(std::string_view name) {
     return ProjectItem::T_World;
 
   return ProjectItem::T_File;
+  }
+
+static std::vector<std::string> mkIndexScriptFunctions(const zenkit::DaedalusScript& script) {
+  std::vector<std::string> result;
+  for(const auto& symbol : script.symbols()) {
+    if(symbol.type()==zenkit::DaedalusDataType::FUNCTION && symbol.is_const() &&
+       !symbol.is_member() && !symbol.is_external()) {
+      result.push_back(symbol.name());
+      }
+    }
+  std::sort(result.begin(), result.end());
+  return result;
   }
 
 ProjectMgr::ProjectMgr() {
@@ -67,6 +79,7 @@ void ProjectMgr::unloadAll() {
   Resources::unloadAll();
   rootItem.reset();
   soundItemRoot.reset();
+  functions.clear();
   gothic.reset();
   }
 
@@ -87,20 +100,12 @@ bool ProjectMgr::addProject(const std::filesystem::path& proj) {
   gothic = std::make_shared<Gothic>(std::move(desc));
   gothic->setupGlobalScripts();
 
-  itemRoot            = mkIndexItems(gothic->defaultGameDatFile());
-  soundItemRoot       = std::make_shared<ProjectItem::Data>();
-  soundItemRoot->name = "Sounds";
+  zenkit::DaedalusScript script = loadScript(gothic->defaultGameDatFile());
+  functions           = mkIndexScriptFunctions(script);
+  itemRoot            = mkIndexItems(script);
   rootItem            = mkIndex(Resources::vdfsIndex().root(), size_t(-1), "");
   lightPresetsRoot    = mkIndexLightPresets(find("LIGHTPRESETS.ZEN"));
-  auto& sounds = soundItemRoot->files;
-  auto lessByName = [](const auto& a, const auto& b) {
-    return std::lexicographical_compare(a->name.begin(), a->name.end(), b->name.begin(), b->name.end(),
-      [](unsigned char lhs, unsigned char rhs) { return std::toupper(lhs)<std::toupper(rhs); });
-    };
-  std::stable_sort(sounds.begin(), sounds.end(), lessByName);
-  sounds.erase(std::unique(sounds.begin(), sounds.end(), [&](const auto& a, const auto& b) {
-    return !lessByName(a, b) && !lessByName(b, a);
-    }), sounds.end());
+  soundItemRoot       = mkIndexSounds(*rootItem);
 
   return true;
   }
@@ -121,15 +126,12 @@ std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndex(const zenkit::VfsNode& no
       }
     } else {
     d->type = fileTypeByName(d->name);
-    if(d->type==ProjectItem::T_Sound)
-      soundItemRoot->files.push_back(d);
     }
 
   return d;
   }
 
-std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexItems(std::string_view datFile) {
-  zenkit::DaedalusScript script = loadScript(datFile);
+std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexItems(zenkit::DaedalusScript& script) {
   if(script.size()==0)
     return nullptr;
 
@@ -171,6 +173,34 @@ std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexItems(std::string_view dat
     }
 
   return items;
+  }
+
+std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexSounds(const ProjectItem::Data& root) {
+  auto items  = std::make_shared<ProjectItem::Data>();
+  items->name = "Sounds";
+
+  mkIndexSounds(root, *items);
+
+  auto& sounds = items->files;
+
+  auto lessByName = [](const auto& a, const auto& b) {
+    return std::lexicographical_compare(a->name.begin(), a->name.end(), b->name.begin(), b->name.end(),
+      [](unsigned char lhs, unsigned char rhs) { return std::toupper(lhs)<std::toupper(rhs); });
+    };
+  std::stable_sort(sounds.begin(), sounds.end(), lessByName);
+  sounds.erase(std::unique(sounds.begin(), sounds.end(), [&](const auto& a, const auto& b) {
+                 return !lessByName(a, b) && !lessByName(b, a);
+               }), sounds.end());
+  return items;
+  }
+
+void ProjectMgr::mkIndexSounds(const ProjectItem::Data& node, ProjectItem::Data& index) {
+  for(const auto& child : node.files) {
+    if(child->type==ProjectItem::T_Sound)
+      index.files.push_back(child);
+    else if(child->type==ProjectItem::T_Dir)
+      mkIndexSounds(*child, index);
+    }
   }
 
 std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexLightPresets(ProjectItem asset) {
@@ -319,6 +349,9 @@ ProjectItem ProjectMgr::soundRoot() {
   itm.data = soundItemRoot;
   return itm;
   }
+
+const std::vector<std::string>& ProjectMgr::scriptFunctions() const {
+  return functions;
   }
 
 ProjectItem ProjectMgr::lightsRoot() {

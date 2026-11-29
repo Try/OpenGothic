@@ -426,7 +426,7 @@ void VobReflection::register_oCMobInter() {
   addProperty(cls.fields, "state count",              &zenkit::VInteractiveObject::state_count, 0, 20);
   addProperty(cls.fields, "target",                   &zenkit::VInteractiveObject::target);
   addProperty(cls.fields, "item",                     &zenkit::VInteractiveObject::item).slot.type = &Property::Type::Item;
-  addProperty(cls.fields, "condition function",       &zenkit::VInteractiveObject::condition_function);
+  addProperty(cls.fields, "condition function",       &zenkit::VInteractiveObject::condition_function).slot.type = &Property::Type::Function;
   addProperty(cls.fields, "on state change function", &zenkit::VInteractiveObject::on_state_change_function);
   addProperty(cls.fields, "rewind",                   &zenkit::VInteractiveObject::rewind);
   }
@@ -439,8 +439,6 @@ void VobReflection::register_oCMobFire() {
   auto& cls = addClass(Type::oCMobFire, "oCMobFire", Type::oCMobInter);
   addProperty(cls.fields, "state",                    &zenkit::VFire::state, 0, 10);
   addProperty(cls.fields, "target",                   &zenkit::VFire::target);
-  addProperty(cls.fields, "condition_function",       &zenkit::VFire::condition_function);
-  addProperty(cls.fields, "on_state_change_function", &zenkit::VFire::on_state_change_function);
   addProperty(cls.fields, "rewind",                   &zenkit::VFire::rewind);
   }
 
@@ -497,7 +495,7 @@ void VobReflection::register_zCTriggerList() {
 
 void VobReflection::register_oCTriggerScript() {
   auto& cls = addClass(Type::oCTriggerScript, "oCTriggerScript", Type::zCTrigger);
-  addProperty(cls.fields, "function", &zenkit::VTriggerScript::function);
+  addProperty(cls.fields, "function", &zenkit::VTriggerScript::function).slot.type = &Property::Type::Function;
   }
 
 void VobReflection::register_oCTriggerChangeLevel() {

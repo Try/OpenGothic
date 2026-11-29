@@ -3,6 +3,7 @@
 #include <Tempest/Button>
 #include <Tempest/Label>
 #include <Tempest/LineEdit>
+#include <Tempest/Timer>
 
 #include <memory>
 #include <string>
@@ -55,6 +56,7 @@ class EditableComboBox : public Tempest::Widget {
     void filter(const Tempest::TextModel& text);
     void show(bool filtering);
     void close();
+    void releasePopup();
     void cancel();
     void commit(std::string value);
 
@@ -65,4 +67,5 @@ class EditableComboBox : public Tempest::Widget {
     std::unique_ptr<DataDelegate> data = std::make_unique<DataDelegate>();
     std::string                   assigned;
     std::unique_ptr<Popup>        popup;
+    Tempest::Timer                popupCleanup;
     };
