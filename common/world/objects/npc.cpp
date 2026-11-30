@@ -1548,10 +1548,30 @@ bool Npc::implGoTo(uint64_t dt, float destDist) {
 
   if(!go2.empty()) {
     setAnim(AnimationSolver::Move);
+    const auto pos0 = position();
     mvAlgo.tick(dt);
+    implSkipBlockedWayPoint(pos0);
     return true;
     }
   return false;
+  }
+
+void Npc::implSkipBlockedWayPoint(const Tempest::Vec3& pos0) {
+  // Original game doesn't simulate npc's far away from player, but places them at the routine point.
+  // Skip ahead, so obstacles like a gate closed by a routine change don't block the npc forever.
+  static const uint64_t stuckTimeout = 3000;
+  if(aiPolicy!=NpcProcessPolicy::AiFar2 || go2.flag!=GT_Way || go2.wp==nullptr || position()!=pos0) {
+    wayStuckTime = 0;
+    return;
+    }
+  if(wayStuckTime==0) {
+    wayStuckTime = owner.tickCount();
+    return;
+    }
+  if(wayStuckTime+stuckTimeout>owner.tickCount())
+    return;
+  wayStuckTime = 0;
+  setPosition(go2.wp->position());
   }
 
 bool Npc::implAttack(uint64_t dt) {
