@@ -21,6 +21,7 @@ enum class CoreType : uint8_t {
   Vec4,
   ColorList,
   RangeScale,
+  TriggerList,
   };
 
 enum class InputType : uint8_t {
@@ -30,7 +31,11 @@ enum class InputType : uint8_t {
   Bool,
   Percentage,
   Enum,
-  EnumSegmented
+  EnumSegmented,
+  Item,
+  Sound,
+  Function,
+  Trigger
   };
 
 class Type final {
@@ -50,6 +55,10 @@ class Type final {
     static const Type Texture;
     static const Type Mesh;
     static const Type String;
+    static const Type Item;
+    static const Type Sound;
+    static const Type Function;
+    static const Type Trigger;
 
     static const Type Bool1;
     static const Type Int1;
@@ -70,6 +79,7 @@ class Type final {
     static const Type Color;
     static const Type ColorList;
     static const Type RangeScale;
+    static const Type TriggerList;
     static const Type Percentage;
   };
 

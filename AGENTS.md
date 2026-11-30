@@ -5,13 +5,20 @@
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before editing, including the [C++ formatting rules and example](CONTRIBUTING.md#c-formatting).
 - Keep patches small and focused on a single bug or feature.
 - Prefer private nested types for helper classes used by a single parent class.
+- Avoid nesting a struct inside an already nested type. Declare the helper alongside that type in the enclosing class.
+- Declare translation-unit-private functions at file scope with `static`.
+- Avoid recursive lambdas. Use a named function for recursive traversal.
+- Use existing constants directly at the point of use. Avoid local `constexpr` aliases that only rename them.
 - In UI code, include the headers for the UI controls you use directly.
+- Use `string_frm` from `utils/string_frm.h` instead of calling `std::snprintf` directly.
 - Write compact, readable code. Reserve comments for deliberate quirks and workarounds, such as reproducing an original game bug for compatibility or handling a graphics driver issue. Explain why the code is needed.
 - Do not reverse-engineer the original Gothic executable or its dynamically loaded libraries. Do not inspect the binary data of the executable or those libraries.
 - Testing and instrumenting the original game through mods is welcome, including using zSpy and adding `PrintDebug` calls to Daedalus scripts.
 
 ## Using clang-format
 
+- Use a trailing return type (`auto f() -> T`) when the written return type exceeds 25 characters.
+- Use `auto` for a variable when its explicit type would exceed 25 characters and the initializer can deduce the intended type. Preserve any required `const` and reference qualifiers.
 - Use clang-format 21 or newer on new and edited C++ code. From the repository root, preview the affected lines with `clang-format --style=file --lines=<start>:<end> path/to/file.cpp`. The root [`.clang-format`](.clang-format) aligns related declarations and uses Whitesmiths to indent closing braces. It skips lines containing an opening brace to preserve its placement.
 - Review the preview before applying it. Keep formatting changes within the code you edit, since a line range can affect surrounding lines. Check access labels, class members, and method bodies against the [C++ formatting rules](CONTRIBUTING.md#c-formatting), and correct any indentation drift by hand.
 - Use braces when an `if` condition spans multiple lines. If any branch of an `if`/`else if`/`else` chain uses braces, use braces on every branch.

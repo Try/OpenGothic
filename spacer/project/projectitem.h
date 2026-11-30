@@ -30,6 +30,7 @@ class ProjectItem {
       T_StaticMesh,
       T_AnimMesh,
       T_Texture,
+      T_Sound,
       T_World,
       T_ScriptItem,
       T_LightPreset,

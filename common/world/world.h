@@ -103,6 +103,9 @@ class World final {
     MeshObjects::Mesh    addDecalView (const zenkit::VisualDecal& decal);
     LightGroup::Light    addLight(const zenkit::VLight& vob);
     LightGroup::Light    addLight(std::string_view preset);
+    PfxEmitter           addPfxView(std::string_view visual);
+    PfxEmitter           addPfxView(const ParticleFx* effect);
+    PfxEmitter           addPfxView(const zenkit::VirtualObject& vob);
 
     void                 updateAnimation(uint64_t dt);
     void                 resetPositionToTA();

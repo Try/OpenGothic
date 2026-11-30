@@ -10,7 +10,7 @@ PfxController::PfxController(Vob* parent, World& world, const zenkit::VParticleE
   killWhenDone = ctrl.kill_when_done;
 
   if(const ParticleFx* view = Gothic::inst().loadParticleFx(ctrl.visual->name)) {
-    visual = PfxEmitter(world,view);
+    visual = world.addPfxView(view);
     visual.setActive(true);
     visual.setLooped(true);
     visual.setObjMatrix(transform());
@@ -18,7 +18,7 @@ PfxController::PfxController(Vob* parent, World& world, const zenkit::VParticleE
 
   if(const ParticleFx* view = Gothic::inst().loadParticleFx(ctrl.pfx_name)) {
     lifeTime = view->maxLifetime();
-    pfx = PfxEmitter(world,view);
+    pfx = world.addPfxView(view);
     pfx.setActive(ctrl.initially_running);
     pfx.setLooped(true);
     pfx.setObjMatrix(transform());

@@ -402,6 +402,7 @@ void EditorArea::load(const ProjectItem& itm) {
     case ProjectItem::T_StaticMesh:
     case ProjectItem::T_AnimMesh:
     case ProjectItem::T_Texture:
+    case ProjectItem::T_Sound:
     case ProjectItem::T_ScriptItem:
     case ProjectItem::T_LightPreset:
       break;

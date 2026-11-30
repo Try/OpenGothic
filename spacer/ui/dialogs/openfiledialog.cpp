@@ -124,6 +124,8 @@ OpenFileDialog::getOpenFileName(std::string_view /*path*/,
 
   return ret;
   }
+#elif defined(__OSX__)
+// implemented in openfiledialog.mm
 #else
 std::vector<std::filesystem::path>
   OpenFileDialog::getOpenFileName(std::string_view /*path*/,

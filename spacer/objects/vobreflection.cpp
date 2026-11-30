@@ -63,6 +63,9 @@ VobReflection::Field& VobReflection::addProperty(std::vector<Field>& fields, std
 
 template<class T, class F>
 VobReflection::Field& VobReflection::addProperty(std::vector<Field>& fields, std::string_view name, F T::* field) {
+  constexpr bool triggerTargets = std::is_same_v<F,std::vector<zenkit::VTriggerList::Target>>;
+  constexpr bool triggerNames   = std::is_same_v<F,std::vector<std::string>>;
+
   Field id;
   id.slot.name = name;
   if constexpr(std::is_same_v<F,bool>) {
@@ -94,6 +97,9 @@ VobReflection::Field& VobReflection::addProperty(std::vector<Field>& fields, std
     }
   else if constexpr(std::is_same_v<F,std::vector<zenkit::Color>>) {
     id.slot.type = &Property::Type::ColorList;
+    }
+  else if constexpr(triggerTargets || triggerNames) {
+    id.slot.type = &Property::Type::TriggerList;
     }
   else if constexpr(std::is_same_v<F,zenkit::SpriteAlignment>) {
     id.slot.type = &Property::Type::EnumSegmented;
@@ -168,22 +174,41 @@ VobReflection::Field& VobReflection::addProperty(std::vector<Field>& fields, std
 
   id.get = [field](const zenkit::VirtualObject& vob) -> Variant {
     if(auto d = dynamic_cast<const T*>(&vob)) {
-      return Variant(d->*field);
+      if constexpr(triggerTargets) {
+        const auto&              targets = d->*field;
+        std::vector<std::string> names;
+        names.reserve(targets.size());
+        for(const auto& target : targets)
+          names.push_back(target.name);
+        return Variant(std::move(names));
+        } else {
+        return Variant(d->*field);
+        }
       }
     return Variant();
     };
 
-  id.exchange = [field](zenkit::VirtualObject& vob, Variant& value) {
-    auto* obj = dynamic_cast<T*>(&vob);
-    if(obj==nullptr)
-      return false;
+  if constexpr(!triggerTargets && !triggerNames) {
+    id.exchange = [field](zenkit::VirtualObject& vob, Variant& value) {
+      auto* obj = dynamic_cast<T*>(&vob);
+      if(obj==nullptr)
+        return false;
 
-    auto next = variantCast<F>(value);
-    value.set(obj->*field);
-    obj->*field = std::move(next);
-    return true;
-    };
+      auto next = variantCast<F>(value);
+      value.set(obj->*field);
+      obj->*field = std::move(next);
+      return true;
+      };
+    }
   return fields.emplace_back(std::move(id));
+  }
+
+template <class T, class F>
+VobReflection::Field& VobReflection::addProperty(std::vector<Field>& fields, std::string_view name, F T::* field,
+                                                 const Property::Type& type) {
+  auto& ret = addProperty(fields, name, field);
+  ret.slot.type = &type;
+  return ret;
   }
 
 template<class T, class F>
@@ -268,7 +293,7 @@ void VobReflection::register_zCVobLevelCompo() {
 
 void VobReflection::register_oCItem() {
   auto& cls = addClass(Type::oCItem, "oCItem", Type::zCVob);
-  addProperty(cls.fields, "itemInstance", &zenkit::VItem::instance);
+  addProperty(cls.fields, "itemInstance", &zenkit::VItem::instance, Property::Type::Item);
   }
 
 void VobReflection::register_oCNpc() {
@@ -277,7 +302,7 @@ void VobReflection::register_oCNpc() {
 
 void VobReflection::register_zCMoverController() {
   auto& cls = addClass(Type::zCMoverController, "zCMoverController", Type::zCVob);
-  addProperty(cls.fields, "target",  &zenkit::VMoverController::target);
+  addProperty(cls.fields, "target",  &zenkit::VMoverController::target, Property::Type::Trigger);
   addProperty(cls.fields, "message", &zenkit::VMoverController::message);
   addProperty(cls.fields, "key",     &zenkit::VMoverController::key);
   }
@@ -337,24 +362,24 @@ void VobReflection::register_zCVobStartpoint() {
 
 void VobReflection::register_zCMessageFilter() {
   auto& cls = addClass(Type::zCMessageFilter, "zCMessageFilter", Type::zCVob);
-  addProperty(cls.fields, "target",       &zenkit::VMessageFilter::target);
+  addProperty(cls.fields, "target",       &zenkit::VMessageFilter::target, Property::Type::Trigger);
   addProperty(cls.fields, "on trigger",   &zenkit::VMessageFilter::on_trigger);
   addProperty(cls.fields, "on untrigger", &zenkit::VMessageFilter::on_untrigger);
   }
 
 void VobReflection::register_zCCodeMaster() {
   auto& cls = addClass(Type::zCCodeMaster, "zCCodeMaster", Type::zCVob);
-  addProperty(cls.fields, "target",                 &zenkit::VCodeMaster::target);
+  addProperty(cls.fields, "target",                 &zenkit::VCodeMaster::target, Property::Type::Trigger);
   addProperty(cls.fields, "ordered",                &zenkit::VCodeMaster::ordered);
   addProperty(cls.fields, "first false is failure", &zenkit::VCodeMaster::first_false_is_failure);
-  addProperty(cls.fields, "failure target",         &zenkit::VCodeMaster::failure_target);
+  addProperty(cls.fields, "failure target",         &zenkit::VCodeMaster::failure_target, Property::Type::Trigger);
   addProperty(cls.fields, "untriggered cancels",    &zenkit::VCodeMaster::untriggered_cancels);
-  addProperty(cls.fields, "slaves",                 &zenkit::VCodeMaster::slaves, std::false_type());
+  addProperty(cls.fields, "slaves",                 &zenkit::VCodeMaster::slaves);
   }
 
 void VobReflection::register_zCTriggerWorldStart() {
   auto& cls = addClass(Type::zCTriggerWorldStart, "zCTriggerWorldStart", Type::zCVob);
-  addProperty(cls.fields, "target",    &zenkit::VTriggerWorldStart::target);
+  addProperty(cls.fields, "target",    &zenkit::VTriggerWorldStart::target, Property::Type::Trigger);
   addProperty(cls.fields, "fire once", &zenkit::VTriggerWorldStart::fire_once);
   }
 
@@ -396,7 +421,7 @@ void VobReflection::register_oCTouchDamage() {
 
 void VobReflection::register_zCTriggerUntouch() {
   auto& cls = addClass(Type::zCTriggerUntouch, "zCTriggerUntouch", Type::zCVob);
-  addProperty(cls.fields, "target", &zenkit::VTriggerUntouch::target);
+  addProperty(cls.fields, "target", &zenkit::VTriggerUntouch::target, Property::Type::Trigger);
   }
 
 void VobReflection::register_zCEarthquake() {
@@ -424,9 +449,9 @@ void VobReflection::register_oCMOB() {
 void VobReflection::register_oCMobInter() {
   auto& cls = addClass(Type::oCMobInter, "oCMobInter", Type::oCMOB);
   addProperty(cls.fields, "state count",              &zenkit::VInteractiveObject::state_count, 0, 20);
-  addProperty(cls.fields, "target",                   &zenkit::VInteractiveObject::target);
-  addProperty(cls.fields, "item",                     &zenkit::VInteractiveObject::item);
-  addProperty(cls.fields, "condition function",       &zenkit::VInteractiveObject::condition_function);
+  addProperty(cls.fields, "target",                   &zenkit::VInteractiveObject::target, Property::Type::Trigger);
+  addProperty(cls.fields, "item",                     &zenkit::VInteractiveObject::item, Property::Type::Item);
+  addProperty(cls.fields, "condition function",       &zenkit::VInteractiveObject::condition_function, Property::Type::Function);
   addProperty(cls.fields, "on state change function", &zenkit::VInteractiveObject::on_state_change_function);
   addProperty(cls.fields, "rewind",                   &zenkit::VInteractiveObject::rewind);
   }
@@ -438,10 +463,7 @@ void VobReflection::register_oCMobBed() {
 void VobReflection::register_oCMobFire() {
   auto& cls = addClass(Type::oCMobFire, "oCMobFire", Type::oCMobInter);
   addProperty(cls.fields, "state",                    &zenkit::VFire::state, 0, 10);
-  addProperty(cls.fields, "target",                   &zenkit::VFire::target);
-  addProperty(cls.fields, "item",                     &zenkit::VFire::item);
-  addProperty(cls.fields, "condition_function",       &zenkit::VFire::condition_function);
-  addProperty(cls.fields, "on_state_change_function", &zenkit::VFire::on_state_change_function);
+  addProperty(cls.fields, "target",                   &zenkit::VFire::target, Property::Type::Trigger);
   addProperty(cls.fields, "rewind",                   &zenkit::VFire::rewind);
   }
 
@@ -460,7 +482,7 @@ void VobReflection::register_oCMobWheel() {
 void VobReflection::register_oCMobContainer() {
   auto& cls = addClass(Type::oCMobContainer, "oCMobContainer", Type::oCMobInter);
   addProperty(cls.fields, "locked",      &zenkit::VContainer::locked);
-  addProperty(cls.fields, "key",         &zenkit::VContainer::key);
+  addProperty(cls.fields, "key",         &zenkit::VContainer::key, Property::Type::Item);
   addProperty(cls.fields, "pick string", &zenkit::VContainer::pick_string);
   addProperty(cls.fields, "contents",    &zenkit::VContainer::contents); //FIXME: list of items
   }
@@ -468,13 +490,13 @@ void VobReflection::register_oCMobContainer() {
 void VobReflection::register_oCMobDoor() {
   auto& cls = addClass(Type::oCMobDoor, "oCMobDoor", Type::oCMobInter);
   addProperty(cls.fields, "locked",      &zenkit::VDoor::locked);
-  addProperty(cls.fields, "key",         &zenkit::VDoor::key);
+  addProperty(cls.fields, "key",         &zenkit::VDoor::key, Property::Type::Item);
   addProperty(cls.fields, "pick string", &zenkit::VDoor::pick_string);
   }
 
 void VobReflection::register_zCTrigger() {
   auto& cls = addClass(Type::zCTrigger, "zCTrigger", Type::zCVob);
-  addProperty(cls.fields, "target",               &zenkit::VTrigger::target);
+  addProperty(cls.fields, "target",               &zenkit::VTrigger::target, Property::Type::Trigger);
   addProperty(cls.fields, "start enabled",        &zenkit::VTrigger::start_enabled);
   addProperty(cls.fields, "send untrigger",       &zenkit::VTrigger::send_untrigger);
   addProperty(cls.fields, "react to on trigger",  &zenkit::VTrigger::react_to_on_trigger);
@@ -483,7 +505,7 @@ void VobReflection::register_zCTrigger() {
   addProperty(cls.fields, "respond to object",    &zenkit::VTrigger::respond_to_object);
   addProperty(cls.fields, "respond to pc",        &zenkit::VTrigger::respond_to_pc);
   addProperty(cls.fields, "respond to npc",       &zenkit::VTrigger::respond_to_npc);
-  addProperty(cls.fields, "vob target",           &zenkit::VTrigger::vob_target);
+  addProperty(cls.fields, "vob target",           &zenkit::VTrigger::vob_target, Property::Type::Trigger);
   addProperty(cls.fields, "max activation count", &zenkit::VTrigger::max_activation_count, -1, 10);
   addProperty(cls.fields, "retrigger delay sec",  &zenkit::VTrigger::retrigger_delay_sec, 0.f, 10.f);
   addProperty(cls.fields, "damage threshold",     &zenkit::VTrigger::damage_threshold, 0.f, 10.f);
@@ -493,12 +515,12 @@ void VobReflection::register_zCTrigger() {
 void VobReflection::register_zCTriggerList() {
   auto& cls = addClass(Type::zCTriggerList, "zCTriggerList", Type::zCTrigger);
   addProperty(cls.fields, "mode",   &zenkit::VTriggerList::mode);
-  addProperty(cls.fields, "target", &zenkit::VTriggerList::targets, std::false_type());
+  addProperty(cls.fields, "target", &zenkit::VTriggerList::targets);
   }
 
 void VobReflection::register_oCTriggerScript() {
   auto& cls = addClass(Type::oCTriggerScript, "oCTriggerScript", Type::zCTrigger);
-  addProperty(cls.fields, "function", &zenkit::VTriggerScript::function);
+  addProperty(cls.fields, "function", &zenkit::VTriggerScript::function, Property::Type::Function);
   }
 
 void VobReflection::register_oCTriggerChangeLevel() {
@@ -523,14 +545,14 @@ void VobReflection::register_zCMover() {
   addProperty(cls.fields, "lerp mode",            &zenkit::VMover::lerp_mode);
   addProperty(cls.fields, "speed mode",           &zenkit::VMover::speed_mode);
   addProperty(cls.fields, "keyframes",            &zenkit::VMover::keyframes, std::false_type());
-  addProperty(cls.fields, "sfx open start",       &zenkit::VMover::sfx_open_start);
-  addProperty(cls.fields, "sfx open end",         &zenkit::VMover::sfx_open_end);
-  addProperty(cls.fields, "sfx transitioning",    &zenkit::VMover::sfx_transitioning);
-  addProperty(cls.fields, "sfx close start",      &zenkit::VMover::sfx_close_start);
-  addProperty(cls.fields, "sfx close end",        &zenkit::VMover::sfx_close_end);
-  addProperty(cls.fields, "sfx lock",             &zenkit::VMover::sfx_lock);
-  addProperty(cls.fields, "sfx unlock",           &zenkit::VMover::sfx_unlock);
-  addProperty(cls.fields, "sfx use locked",       &zenkit::VMover::sfx_use_locked);
+  addProperty(cls.fields, "sfx open start",       &zenkit::VMover::sfx_open_start, Property::Type::Sound);
+  addProperty(cls.fields, "sfx open end",         &zenkit::VMover::sfx_open_end, Property::Type::Sound);
+  addProperty(cls.fields, "sfx transitioning",    &zenkit::VMover::sfx_transitioning, Property::Type::Sound);
+  addProperty(cls.fields, "sfx close start",      &zenkit::VMover::sfx_close_start, Property::Type::Sound);
+  addProperty(cls.fields, "sfx close end",        &zenkit::VMover::sfx_close_end, Property::Type::Sound);
+  addProperty(cls.fields, "sfx lock",             &zenkit::VMover::sfx_lock, Property::Type::Sound);
+  addProperty(cls.fields, "sfx unlock",           &zenkit::VMover::sfx_unlock, Property::Type::Sound);
+  addProperty(cls.fields, "sfx use locked",       &zenkit::VMover::sfx_use_locked, Property::Type::Sound);
   }
 
 void VobReflection::register_zCVobSound() {
@@ -545,14 +567,14 @@ void VobReflection::register_zCVobSound() {
   addProperty(cls.fields, "cone angle",             &zenkit::VSound::cone_angle);
   addProperty(cls.fields, "volume type",            &zenkit::VSound::volume_type);
   addProperty(cls.fields, "radius",                 &zenkit::VSound::radius, 0.f, 5000.f);
-  addProperty(cls.fields, "sound name",             &zenkit::VSound::sound_name);
+  addProperty(cls.fields, "sound name",             &zenkit::VSound::sound_name, Property::Type::Sound);
   }
 
 void VobReflection::register_zCVobSoundDaytime() {
   auto& cls = addClass(Type::zCVobSoundDaytime, "zCVobSoundDaytime", Type::zCVobSound);
   addProperty(cls.fields, "start_time",  &zenkit::VSoundDaytime::start_time, 0.f, 24.f);
   addProperty(cls.fields, "end_time",    &zenkit::VSoundDaytime::end_time,   0.f, 24.f);
-  addProperty(cls.fields, "sound_name2", &zenkit::VSoundDaytime::sound_name2);
+  addProperty(cls.fields, "sound_name2", &zenkit::VSoundDaytime::sound_name2, Property::Type::Sound);
   }
 
 void VobReflection::register_oCZoneMusic() {

@@ -409,9 +409,9 @@ void Animation::Sequence::processPfx(const MdsParticleEffect& p, MdlVisual& visu
     visual.stopEffect(p.index);
     }
   else if(!p.name.empty()) {
-    Effect e(PfxEmitter(world,p.name),p.position);
+    Effect e(world.addPfxView(p.name), p.position);
     e.setActive(true);
-    visual.startEffect(world,std::move(e),p.index,false);
+    visual.startEffect(world, std::move(e), p.index, false);
     }
   }
 

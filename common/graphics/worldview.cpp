@@ -4,6 +4,7 @@
 
 #include "graphics/mesh/submesh/packedmesh.h"
 #include "game/gametime.h"
+#include "world/objects/pfxemitter.h"
 #include "camera.h"
 #include "shaders.h"
 
@@ -150,6 +151,14 @@ void WorldView::drawWater(Tempest::Encoder<Tempest::CommandBuffer>& cmd) {
 void WorldView::drawTranslucent(Tempest::Encoder<CommandBuffer>& cmd, uint8_t fId) {
   visuals.drawTranslucent(cmd);
   pfxGroup.drawTranslucent(cmd, fId);
+  }
+
+PfxEmitter WorldView::addPfxView(const ParticleFx* effect) {
+  return PfxEmitter(pfxGroup, effect);
+  }
+
+PfxEmitter WorldView::addPfxView(const zenkit::VirtualObject& vob) {
+  return PfxEmitter(pfxGroup, vob);
   }
 
 MeshObjects::Mesh WorldView::addView(std::string_view visual, int32_t headTex, int32_t teethTex, int32_t bodyColor) {

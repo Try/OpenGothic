@@ -155,6 +155,7 @@ class DynamicWorld final {
     struct RayLandResult {
       Tempest::Vec3           v={};
       Tempest::Vec3           n={};
+      Tempest::Vec3           surfaceNormal={};
       zenkit::MaterialGroup   mat    = zenkit::MaterialGroup::UNDEFINED;
       bool                    hasCol = false;
       float                   hitFraction = 0;
