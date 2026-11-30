@@ -675,7 +675,7 @@ void MoveAlgo::emitWaterSplash(float y) {
   at.identity();
   at.translate(pos);
 
-  Effect e(PfxEmitter(world,"PFX_WATERSPLASH"),"");
+  Effect e(world.addPfxView("PFX_WATERSPLASH"),"");
   e.setObjMatrix(at);
   e.setActive(true);
   world.runEffect(std::move(e));
