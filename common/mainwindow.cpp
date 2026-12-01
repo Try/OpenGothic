@@ -1244,12 +1244,11 @@ void MainWindow::setFullscreen(bool fs) {
 
 void MainWindow::setRunInBackground(bool run) {
   if(run)
-    updateTimer.start(updateInterval);
-  else
+    updateTimer.start(updateInterval); else
     updateTimer.stop();
   }
 
-void MainWindow::runUpdate() {
+void MainWindow::tickUpdate() {
   /*
     Note: game update goes first
     once player position is updated, animation bones(cameraBone in particular) can be updated
@@ -1262,9 +1261,8 @@ void MainWindow::runUpdate() {
   }
 
 void MainWindow::onUpdateTimer() {
-  if(!renderedSinceTimer)
-    runUpdate();
-  renderedSinceTimer = false;
+  tickUpdate();
+  isGameStateUpdated = true;
   }
 
 void MainWindow::render(){
@@ -1285,8 +1283,10 @@ void MainWindow::render(){
         }
       }
 
-    runUpdate();
-    renderedSinceTimer = true;
+    if(!isGameStateUpdated) {
+      // multiplayer: game might be alowed to also execute ticks in background
+      tickUpdate();
+      }
 
     auto& sync = fence[cmdId];
     if(!sync.wait(0)) {
@@ -1294,6 +1294,7 @@ void MainWindow::render(){
       std::this_thread::yield();
       return;
       }
+    Resources::resetRecycled(cmdId);
 
     const uint64_t now = Application::tickCount();
     // the wait returns late, counting from the late update would drop below 30 updates per second
@@ -1301,10 +1302,8 @@ void MainWindow::render(){
     updateDue           = next >= lastTick ? next : lastTick + updateInterval;
     auto& backbuf       = swapchain.acquire(updateDue > now ? updateDue - now : 0);
     imageMissed         = backbuf.isEmpty();
-    // the last submitted frame may still use the recycled resources
     if(imageMissed)
       return;
-    Resources::resetRecycled(cmdId);
 
     if(video.isActive()) {
       video.paint(device,cmdId);
@@ -1346,7 +1345,8 @@ void MainWindow::render(){
     fps.push(t-time);
     if(Gothic::inst().isBenchmarkMode() && Gothic::inst().world()!=nullptr && Gothic::inst().world()->currentCs()!=nullptr)
       benchmark.push(t-time);
-    time = t;
+    time               = t;
+    isGameStateUpdated = false;
     }
   catch(const Tempest::SwapchainSuboptimal&) {
     Log::e("swapchain is outdated - reset renderer");
