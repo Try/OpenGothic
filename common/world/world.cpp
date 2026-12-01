@@ -186,6 +186,8 @@ void World::endControl(bool preserveTargetState) {
   auto* target = ctrlTarget;
   ctrlCaster = nullptr;
   ctrlTarget = nullptr;
+  ctrlWarn.reset();
+  ctrlWarnUntil = 0;
 
   target->setProcessPolicy(NpcProcessPolicy::AiNormal);
   caster->setProcessPolicy(NpcProcessPolicy::Player);
@@ -206,6 +208,33 @@ void World::endControl(bool preserveTargetState) {
     caster->clearState(false);
     caster->clearAiQueue();
     }
+  }
+
+void World::tickControl() {
+  if(ctrlCaster==nullptr || ctrlTarget==nullptr)
+    return;
+
+  // Control works only up to a distance: warn with a green screen pulse, then end it instantly.
+  static const float warnDist = 3500.f;
+  static const float endDist  = 4000.f;
+  const float        qDist    = ctrlCaster->qDistTo(*ctrlTarget);
+
+  if(qDist>endDist*endDist) {
+    endControl();
+    return;
+    }
+
+  if(qDist>warnDist*warnDist) {
+    const uint64_t now = tickCount();
+    if(ctrlWarn==nullptr || now>=ctrlWarnUntil) {
+      static const std::string argv[] = {"1","0 255 0 110","0.5"};
+      ctrlWarn.reset(new GlobalFx(addGlobalEffect("screenblend.scx",1000,argv,3)));
+      ctrlWarnUntil = now+1000;
+      }
+    return;
+    }
+
+  ctrlWarn.reset();
   }
 
 void World::postInit() {
@@ -437,6 +466,7 @@ void World::tick(uint64_t dt) {
   if(!doTicks)
     return;
   wobj.tick(dt,dt);
+  tickControl();
   wdynamic->tick(dt);
   if(auto pl = player())
     wsound.tick(*pl);

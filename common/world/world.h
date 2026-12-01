@@ -220,6 +220,9 @@ class World final {
     Npc*                                  npcPlayer=nullptr;
     Npc*                                  ctrlCaster=nullptr; // Original player during G1 Control
     Npc*                                  ctrlTarget=nullptr; // Currently controlled NPC
+    std::unique_ptr<GlobalFx>             ctrlWarn;           // Green screen pulse, while the target is far away
+    uint64_t                              ctrlWarnUntil=0;
+    void                                  tickControl();
 
     std::unique_ptr<DynamicWorld>         wdynamic;
     std::unique_ptr<WorldView>            wview;
