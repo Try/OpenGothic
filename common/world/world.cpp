@@ -200,8 +200,12 @@ void World::endControl(bool preserveTargetState) {
   if(!preserveTargetState)
     target->clearState(false);
 
-  if(caster->isInState(ScriptFn(script().findSymbolIndex("ZS_PC_Controlling"))))
+  // The caster may have left ZS_PC_Controlling (e.g. reacting to damage),
+  // the player must not stay in a script state: it blocks all input.
+  if(!caster->isInState(ScriptFn())) {
     caster->clearState(false);
+    caster->clearAiQueue();
+    }
   }
 
 void World::postInit() {
