@@ -168,6 +168,7 @@ void Resources::mountWork(const std::filesystem::path& path) {
 void Resources::unloadAll() {
   device().waitIdle();
 
+  std::lock_guard musicGuard(inst->musicSync);
   std::lock_guard<std::recursive_mutex> g(inst->sync);
   inst->gothicAssets = zenkit::Vfs();
   inst->texCache.clear();
@@ -920,12 +921,12 @@ Tempest::Sound Resources::loadSoundBuffer(std::string_view name) {
   }
 
 Dx8::PatternList Resources::loadDxMusic(std::string_view name) {
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard guard(inst->musicSync);
   return inst->implLoadDxMusic(name);
   }
 
 DmSegment* Resources::loadMusicSegment(char const* name) {
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
+  std::lock_guard guard(inst->musicSync);
   return inst->implLoadMusicSegment(name);
   }
 

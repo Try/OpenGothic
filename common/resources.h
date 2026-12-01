@@ -230,6 +230,7 @@ class Resources final {
     Tempest::SoundDevice              sound;
 
     std::recursive_mutex              sync;
+    std::mutex                        musicSync;
     std::unique_ptr<Dx8::DirectMusic> dxMusic;
     DmLoader*                         dmLoader = nullptr;
     zenkit::Vfs                       gothicAssets;
