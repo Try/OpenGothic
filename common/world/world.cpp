@@ -193,8 +193,6 @@ void World::endControl(bool preserveTargetState) {
   caster->setProcessPolicy(NpcProcessPolicy::Player);
   npcPlayer = caster;
 
-  // Restore the mage before either control-state end callback runs.
-  caster->transformBack();
   game.script()->setInstanceNPC("HERO",*npcPlayer);
   if(auto camera = Gothic::inst().camera())
     camera->reset(npcPlayer);
@@ -214,7 +212,6 @@ void World::tickControl() {
   if(ctrlCaster==nullptr || ctrlTarget==nullptr)
     return;
 
-  // Control works only up to a distance: warn with a green screen pulse, then end it instantly.
   static const float warnDist = 3500.f;
   static const float endDist  = 4000.f;
   const float        qDist    = ctrlCaster->qDistTo(*ctrlTarget);

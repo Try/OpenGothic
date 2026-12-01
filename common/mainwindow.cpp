@@ -566,7 +566,6 @@ void MainWindow::keyUpEvent(KeyEvent &event) {
       } else {
       auto pl = Gothic::inst().player();
       auto w  = Gothic::inst().world();
-      // Control: the inventory of the controlled NPC is not accessible
       if(pl!=nullptr && !(w!=nullptr && w->isControlling()))
         inventory.open(*pl);
       }

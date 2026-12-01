@@ -201,6 +201,7 @@ class World final {
 
   private:
     const zenkit::IFocus& searchPolicy(const Npc& pl, TargetCollect& collAlgo, TargetType& collType, WorldObjects::SearchFlg& opt) const;
+    void                 tickControl();
     std::string                           wname;
     GameSession&                          game;
 
@@ -222,7 +223,6 @@ class World final {
     Npc*                                  ctrlTarget=nullptr; // Currently controlled NPC
     std::unique_ptr<GlobalFx>             ctrlWarn;           // Green screen pulse, while the target is far away
     uint64_t                              ctrlWarnUntil=0;
-    void                                  tickControl();
 
     std::unique_ptr<DynamicWorld>         wdynamic;
     std::unique_ptr<WorldView>            wview;

@@ -2997,11 +2997,11 @@ bool Npc::isPlayerEnabledState(const ::AiState& st) const {
     for(auto* pState:playerEnabledStatesG2)
       if(sym->name()==pState)
         return true;
-  } else {
+    } else {
     for(auto* pState:playerEnabledStatesG1)
       if(sym->name()==pState)
         return true;
-  }
+    }
   return false;
   }
 
@@ -3204,7 +3204,6 @@ void Npc::startSpellTargetEffect() {
   targetEffect.setLooped(true);
   spellEffectTarget->visual.startEffect(owner,std::move(targetEffect),-1,true,true);
 
-  // The investment-origin effect is separate from the target burst.
   if(originFx!=nullptr) {
     spellEffectBridgeFx = originFx;
 
@@ -3253,6 +3252,7 @@ void Npc::commitSpell() {
                          spellInfo==1 &&
                          currentTarget!=nullptr &&
                          transformSpl==nullptr;
+
   bool controlTargetStarted = false;
 
   if(owner.version().game==2)
@@ -4066,9 +4066,9 @@ bool Npc::tickCast(uint64_t dt) {
       // Cancelled cast: let the target leave states that wait for the magic to stop.
       if(currentTarget!=nullptr)
         currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSSTOPMAGIC);
-    } else {
+      } else {
       commitSpell();
-    }
+      }
     castLevel        = CS_NoCast;
     currentSpellCast = size_t(-1);
     castNextTime     = 0;
