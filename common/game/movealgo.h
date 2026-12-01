@@ -139,6 +139,15 @@ class MoveAlgo final {
       float x=0, y=0, z=std::numeric_limits<float>::infinity();
       };
 
+    struct VelocityEstimate {
+      void add(const Tempest::Vec3& dp, float dt);
+      void set(const Tempest::Vec3& dp);
+      auto resolve() -> Tempest::Vec3;
+
+      Tempest::Vec3 speed = {};
+      float         count = 0;
+      };
+
     Npc&                npc;
     mutable CacheLand   cache;
     mutable CacheWater  cacheW;
@@ -147,9 +156,8 @@ class MoveAlgo final {
     std::string_view    formerPortal;
     State               flags = Run;
 
-    float               mulSpeed  =1.f;
-    Tempest::Vec3       fallSpeed ={};
-    float               fallCount=0.f;
+    float               mulSpeed  = 1.f;
+    VelocityEstimate    fall;
 
     uint64_t            climbStart=0;
     Tempest::Vec3       climbPos0={};
