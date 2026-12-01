@@ -3,9 +3,13 @@
 #include <Tempest/ListView>
 #include <Tempest/Painter>
 #include <Tempest/ScrollBar>
+#include <algorithm>
+#include <cctype>
 #include <functional>
 
 #include "project/projectmgr.h"
+#include "ui/controls/breadcrumb.h"
+#include "ui/controls/searchline.h"
 #include "ui/projectitemview.h"
 #include "ui/rootview.h"
 #include "resources.h"
@@ -13,6 +17,17 @@
 #include "assets.h"
 
 using namespace Tempest;
+
+template<class Control>
+struct Shelf::LeftClickControl : Control {
+  void mouseDownEvent(MouseEvent& e) override {
+    if(e.button != Event::ButtonLeft) {
+      e.ignore();
+      return;
+      }
+    Control::mouseDownEvent(e);
+    }
+  };
 
 struct Shelf::Item : ProjectItemView {
   enum {
@@ -31,7 +46,7 @@ struct Shelf::Item : ProjectItemView {
     resize(DefSize+Marg*2,Height);
     }
 
-  void paintEvent(Tempest::PaintEvent& e) {
+  void paintEvent(Tempest::PaintEvent& e) override {
     if(isDedicatedPaint())
       return;
     Painter p(e);
@@ -40,6 +55,14 @@ struct Shelf::Item : ProjectItemView {
 
   bool isDedicatedPaint() {
     return state().moveOver && !isDrag();
+    }
+
+  void mouseDownEvent(MouseEvent& e) override {
+    if(e.button != Event::ButtonLeft) {
+      e.ignore();
+      return;
+      }
+    ProjectItemView::mouseDownEvent(e);
     }
 
   void paint(Painter& p) {
@@ -151,6 +174,12 @@ struct Shelf::Central : Widget {
       index();
       }
 
+    void setSearch(const TextModel& text) {
+      query.assign(text.c_str(), text.size());
+      owner.scroll->setValue(0);
+      index();
+      }
+
     void clear() {
       for(auto i:items)
         delete i;
@@ -175,7 +204,8 @@ struct Shelf::Central : Widget {
         }
       if(owner.subdir.size()==0)
         owner.subdir.push_back(ProjectMgr::inst().vdf(0));
-      owner.path->invalidateView();
+      owner.scroll->setValue(0);
+      owner.updatePath();
       index();
       }
 
@@ -266,12 +296,22 @@ struct Shelf::Central : Widget {
         if(itm.type()==ProjectItem::T_Dir) {
           indexType(itm);
           }
-        else if(filterFn(itm)) {
+        else if(filterFn(itm) && matchesSearch(itm.displayName())) {
           auto& w = addWidget(new Item(itm,owner.showByType));
           w.onClick.bind(&owner,&Shelf::onItem);
           items.push_back(&w);
           }
         }
+      }
+
+    bool matchesSearch(std::string_view name) const {
+      if(query.empty())
+        return true;
+      const auto match = std::search(name.begin(), name.end(), query.begin(), query.end(),
+                                     [](unsigned char a, unsigned char b) {
+        return std::tolower(a)==std::tolower(b);
+        });
+      return match!=name.end();
       }
 
     void resizeEvent(Tempest::SizeEvent&) override {
@@ -284,6 +324,7 @@ struct Shelf::Central : Widget {
     bool                lockLayout = false;
 
     std::function<bool(const ProjectItem& it)> filterFn;
+    std::string                               query;
   };
 
 struct Shelf::Box : Widget {
@@ -294,7 +335,7 @@ struct Shelf::Box : Widget {
     }
   };
 
-struct Shelf::Row : Tempest::Button {
+struct Shelf::Row : LeftClickControl<Button> {
   Row(Shelf& owner, std::string_view title, size_t pos) : owner(owner), pos(pos) {
     setFont(Assets::inst().fntSmall);
     setText(title);
@@ -322,21 +363,6 @@ struct Shelf::Row : Tempest::Button {
   size_t pos = 0;
   };
 
-struct Shelf::PathItem : Tempest::Button {
-  PathItem(Shelf& owner, size_t pos):owner(owner), pos(pos) {
-    setFont(Assets::inst().fntSmall);
-    setButtonType(Button::T_FlatButton);
-    setSizePolicy(Fixed,Fixed);
-    }
-
-  void emitClick() override {
-    owner.setSubdir(pos);
-    }
-
-  Shelf& owner;
-  size_t pos = 0;
-  };
-
 struct Shelf::Delegate : Tempest::ListDelegate {
   constexpr static std::string_view txt[7] = {
     "Files",
@@ -358,21 +384,6 @@ struct Shelf::Delegate : Tempest::ListDelegate {
   Shelf& owner;
   };
 
-struct Shelf::PathDelegate : Tempest::ListDelegate {
-  PathDelegate(Shelf& owner):owner(owner){}
-  size_t size() const override {
-    return owner.subdir.size();
-    }
-  Widget* createView(size_t i) override {
-    auto&  itm =  owner.subdir[i];
-
-    auto b = new PathItem(owner,i);
-    b->setText(itm.name());
-    return b;
-    }
-  Shelf& owner;
-  };
-
 Shelf::Shelf() {
   category    = &addWidget(new ListView());
   auto& right =  addWidget(new Widget());
@@ -381,23 +392,28 @@ Shelf::Shelf() {
   auto  fnt = Assets::inst().fntSmall;
   fnt.setBold(true);
 
-  addItm = &top.addWidget(new Button());
+  addItm = &top.addWidget(new LeftClickControl<Button>());
   addItm->setFont(fnt);
   addItm->setText("Add new");
   addItm->setSizePolicy(Fixed,Fixed);
   addItm->onClick.bind(&RootView::inst(), &RootView::onNewFile);
 
-  path = &top.addWidget(new ListView(Horizontal));
-  path->setDelegate(new PathDelegate(*this));
+  path = &top.addWidget(new Breadcrumb());
+  path->onItemSelected.bind(this,&Shelf::setSubdir);
+
+  search = &top.addWidget(new SearchLine("Search assets"));
+  search->setSizePolicy(Preferred,Preferred);
 
   top.setMinimumSize(0,27);
   top.setSizePolicy(Preferred,Fixed);
   top.setLayout(Horizontal);
+  top.setSpacing(8);
 
   box      = &right.addWidget(new Box());
   cen      = &box->addWidget(new Central(*this));
-  scroll   = &box->addWidget(new ScrollBar());
+  scroll   = &box->addWidget(new LeftClickControl<ScrollBar>());
 
+  search->onTextChanged.bind(cen, &Central::setSearch);
   category->setDelegate(new Delegate(*this));
   scroll->onValueChanged.bind(this,&Shelf::onScroll);
 
@@ -410,30 +426,32 @@ Shelf::Shelf() {
   }
 
 void Shelf::clear() {
+  backHistory.clear();
+  forwardHistory.clear();
   subdir.clear();
   subdir.push_back(ProjectItem());
   setCategory(0);
   // cen->clear();
   cen->refreshFileTree();
-  path->invalidateView();
   doLayout();
   }
 
 void Shelf::invalidate() {
+  backHistory.clear();
+  forwardHistory.clear();
   subdir.clear();
   subdir.push_back(ProjectMgr::inst().vdf(0));
   setCategory(0);
 
   cen->refreshFileTree();
-  path->invalidateView();
   doLayout();
   }
 
 void Shelf::onItem(Widget*, const ProjectItem& itm) {
   if(itm.type()==ProjectItem::T_Dir) {
+    rememberFolder();
     subdir.push_back(itm);
     cen->refreshFileTree();
-    path->invalidateView();
     doLayout();
     } else {
     onItemSelected(itm);
@@ -449,10 +467,12 @@ void Shelf::mouseDownEvent(MouseEvent& e) {
   }
 
 void Shelf::mouseUpEvent(MouseEvent& e) {
-  if(e.button==Event::ButtonBack) {
-    if(subdir.size()>1)
-      setSubdir(subdir.size()-2);
-    }
+  if(showByType)
+    return;
+  if(e.button == Event::ButtonBack)
+    navigateHistory(backHistory, forwardHistory);
+  else if(e.button == Event::ButtonForward)
+    navigateHistory(forwardHistory, backHistory);
   }
 
 void Shelf::mouseWheelEvent(MouseEvent& e) {
@@ -469,20 +489,44 @@ void Shelf::setCategory(size_t id) {
   categoryId   = id;
   showByType = (categoryId!=0);
 
-  addItm ->setVisible(id==0);
+  addItm->setVisible(!showByType);
+  path  ->setVisible(!showByType);
+  search->setVisible(showByType);
 
-  subdir.resize(1);
   cen->setCategory(id);
   cen->refreshFileTree();
-  path->invalidateView();
   }
 
 void Shelf::setSubdir(size_t id) {
-  if(subdir.size()==id+1)
+  if(id+1>=subdir.size())
     return;
+  rememberFolder();
   subdir.resize(id+1);
   cen->refreshFileTree();
-  path->invalidateView();
+  }
+
+void Shelf::rememberFolder() {
+  backHistory.push_back(subdir);
+  forwardHistory.clear();
+  }
+
+void Shelf::navigateHistory(std::vector<FolderPath>& from, std::vector<FolderPath>& to) {
+  if(from.empty())
+    return;
+  to.push_back(std::move(subdir));
+  subdir = std::move(from.back());
+  from.pop_back();
+  cen->refreshFileTree();
+  }
+
+void Shelf::updatePath() {
+  std::vector<std::string> segments;
+  segments.reserve(subdir.size());
+  for(const auto& item : subdir)
+    segments.emplace_back(item.name());
+  if(!segments.empty())
+    segments.front() = "All";
+  path->setPath(std::move(segments));
   }
 
 void Shelf::doLayout() {
@@ -497,16 +541,14 @@ void Shelf::doLayout() {
     category->setLayout(Vertical);
     setLayout(Horizontal);
     }
-  scroll->setVisible(true);
+  scroll->setVisible(false);
   cen->doLayout();
-  if(cen->h()<box->h()) {
-    scroll->setVisible(false);
+  if(cen->h()>box->h()) {
+    scroll->setVisible(true);
     cen->doLayout();
-    scroll->setValue(0);
-    scroll->setRange(0,0);
-    return;
     }
-  scroll->setRange(0,cen->h()-Item::Height);
+  scroll->setRange(0,std::max(0,cen->h()-box->h()));
+  onScroll(scroll->value());
   }
 
 size_t Shelf::findRootItem() const {
