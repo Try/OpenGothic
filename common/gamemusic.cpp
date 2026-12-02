@@ -129,13 +129,13 @@ struct GameMusic::OpenGothicMusicProvider : GameMusic::MusicProvider {
 
         Dx8::Music m;
         m.addPattern(p);
+        m.setVolume(theme.vol);
 
         auto effect = computeTransitionEffect(tags, currentTags, theme.transtype);
         Dx8::DMUS_EMBELLISHT_TYPES em = computeEmbellishment(effect);
         mix.setMusic(m, em);
         currentTags = tags;
         }
-      mix.setMusicVolume(theme.vol);
       }
     catch (std::runtime_error &) {
       Log::e("unable to load sound: \"", theme.file, "\"");
