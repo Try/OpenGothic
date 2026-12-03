@@ -1909,6 +1909,11 @@ void Npc::implSetFightMode(const Animation::EvCount& ev) {
   if(!visual.setFightMode(ev.weaponCh))
     return;
 
+  if(ev.weaponCh==zenkit::MdsFightMode::NONE && isPlayer()) {
+    // the player counts as armed until here: npcs that react during the animation would miss an earlier signal
+    owner.sendPassivePerc(*this, *this, PERC_ASSESSREMOVEWEAPON);
+    }
+
   if(ev.weaponCh==zenkit::MdsFightMode::NONE && (ws==WeaponState::W1H || ws==WeaponState::W2H)) {
     if(auto melee = invent.currentMeleeWeapon()) {
       auto at = centerPosition();
@@ -3658,8 +3663,8 @@ bool Npc::closeWeapon(bool noAnim) {
   castLevel        = CS_NoCast;
   currentSpellCast = size_t(-1);
   castNextTime     = 0;
-  if(isPlayer())
-    owner.sendPassivePerc(*this,*this,PERC_ASSESSREMOVEWEAPON);
+  if(noAnim && isPlayer())
+    owner.sendPassivePerc(*this, *this, PERC_ASSESSREMOVEWEAPON);
   return true;
   }
 
