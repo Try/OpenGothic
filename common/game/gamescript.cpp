@@ -13,6 +13,7 @@
 #include "world/objects/item.h"
 #include "world/objects/interactive.h"
 #include "world/triggers/abstracttrigger.h"
+#include "world/bullet.h"
 #include "graphics/visualfx.h"
 #include "utils/fileutil.h"
 #include "commandline.h"
@@ -1652,7 +1653,7 @@ void GameScript::wld_playeffect(std::string_view visual, std::shared_ptr<zenkit:
   if(aiProcessPolicy>=NpcProcessPolicy::AiFar2)
     return;
 
-  if(isProjectile!=0 || damageType!=0 || damage!=0 || effectLevel!=0) {
+  if(isProjectile==0 && (damageType!=0 || damage!=0 || effectLevel!=0)) {
     // TODO
     Log::i("effect not implemented [",visual.data(),"]");
     return;
@@ -1665,6 +1666,21 @@ void GameScript::wld_playeffect(std::string_view visual, std::shared_ptr<zenkit:
 
   auto dstNpc = findNpcById(targetId);
   auto srcNpc = findNpcById(sourceId);
+
+  if(isProjectile!=0) {
+    // G1: the Sleeper's fireball (ZS_Sleeper_Loop)
+    if(srcNpc == nullptr)
+      return;
+    DamageCalculator::Damage dmg = {};
+    for(size_t i = 0; i < zenkit::DamageType::NUM; ++i)
+      if((damageType & (1 << i)) != 0)
+        dmg[i] = damage;
+    auto& b = world().shootEffect(*vfx, *srcNpc, dstNpc);
+    b.setDamage(dmg);
+    b.setOrigin(srcNpc);
+    b.setTarget(nullptr);
+    return;
+    }
 
   auto dstItm = findItemById(targetId);
   auto srcItm = findItemById(sourceId);

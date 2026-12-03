@@ -11,11 +11,13 @@
 class World;
 class Item;
 class Npc;
+class VisualFx;
 
 class Bullet final : public DynamicWorld::BulletCallback {
   public:
     Bullet()=default;
     Bullet(World &owner, const Item &itm, const Tempest::Vec3& pos);
+    Bullet(World& owner, const VisualFx& vfx, const Tempest::Vec3& pos);
     Bullet(Bullet&&)=default;
     ~Bullet() override;
     Bullet& operator=(Bullet&&)=default;
@@ -35,6 +37,7 @@ class Bullet final : public DynamicWorld::BulletCallback {
     void     setView      (Effect&& p);
 
     bool     isSpell() const;
+    bool     isEffect() const;
     int32_t  spellId() const;
 
     void     setOrigin(Npc* n);
@@ -46,6 +49,7 @@ class Bullet final : public DynamicWorld::BulletCallback {
     ItemMaterial itemMaterial() const;
 
     auto     damage() const -> const DamageCalculator::Damage& { return dmg; }
+    int32_t      damageType() const;
     void     setDamage(DamageCalculator::Damage d) { dmg=d; }
 
     float    critChance() const { return critCh; }

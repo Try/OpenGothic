@@ -633,15 +633,22 @@ void WorldObjects::onItemRemoved(const Item& itm) {
   owner.script().onWldItemRemoved(itm);
   }
 
-Bullet& WorldObjects::shootBullet(const Item& itmId, const Vec3& pos, const Vec3& dir, float tgRange, float speed) {
-  bullets.emplace_back(owner,itmId,pos);
-  auto& b = bullets.back();
-
+static Bullet& launchBullet(Bullet& b, const Vec3& dir, float tgRange, float speed) {
   const float rgnBias = 0.f;
   const float l = dir.length();
   b.setDirection(dir*speed/l);
   b.setTargetRange(tgRange + rgnBias);
   return b;
+  }
+
+Bullet& WorldObjects::shootBullet(const Item& itmId, const Vec3& pos, const Vec3& dir, float tgRange, float speed) {
+  bullets.emplace_back(owner, itmId, pos);
+  return launchBullet(bullets.back(), dir, tgRange, speed);
+  }
+
+Bullet& WorldObjects::shootEffect(const VisualFx& vfx, const Vec3& pos, const Vec3& dir, float tgRange, float speed) {
+  bullets.emplace_back(owner, vfx, pos);
+  return launchBullet(bullets.back(), dir, tgRange, speed);
   }
 
 Item *WorldObjects::addItem(size_t itemInstance, std::string_view at) {
