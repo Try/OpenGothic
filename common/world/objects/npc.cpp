@@ -590,6 +590,8 @@ void Npc::onNoHealth(bool death, HitSound sndMask) {
     owner.endControl();
   else if(death && owner.isControlling() && player==this)
     owner.endControl(true);
+  else if(death && owner.isControlling() && player!=nullptr && lastHit==player)
+    owner.endControlDelayed();
 
   invent.switchActiveWeapon(*this,Item::NSLOT);
   visual.dropWeapon(*this);

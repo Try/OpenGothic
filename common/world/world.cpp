@@ -188,6 +188,7 @@ void World::endControl(bool preserveTargetState) {
   ctrlTarget = nullptr;
   ctrlWarn.reset();
   ctrlWarnUntil = 0;
+  ctrlEndDelay  = 0;
 
   target->setProcessPolicy(NpcProcessPolicy::AiNormal);
   caster->setProcessPolicy(NpcProcessPolicy::Player);
@@ -211,6 +212,10 @@ void World::endControl(bool preserveTargetState) {
 void World::tickControl() {
   if(ctrlCaster==nullptr || ctrlTarget==nullptr)
     return;
+  if(ctrlEndDelay>0 && --ctrlEndDelay==0) {
+    endControl();
+    return;
+    }
 
   static const float warnDist = 3500.f;
   static const float endDist  = 4000.f;

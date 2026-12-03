@@ -40,6 +40,7 @@ class World final {
     void                 setPlayer(Npc* npc);
     void                 beginControl(Npc& target);
     void                 endControl(bool preserveTargetState = false);
+    void                 endControlDelayed() { ctrlEndDelay = 2; }
     bool                 isControlling() const { return ctrlCaster!=nullptr; }
     bool                 isControlCaster(const Npc& npc) const { return ctrlCaster==&npc; }
     void                 postInit();
@@ -223,6 +224,7 @@ class World final {
     Npc*                                  ctrlTarget=nullptr; // Currently controlled NPC
     std::unique_ptr<GlobalFx>             ctrlWarn;           // Green screen pulse, while the target is far away
     uint64_t                              ctrlWarnUntil=0;
+    int                                   ctrlEndDelay=0;     // Ticks until Control ends, lets the victim's ZS_Dead credit the controlled NPC
 
     std::unique_ptr<DynamicWorld>         wdynamic;
     std::unique_ptr<WorldView>            wview;
