@@ -51,6 +51,7 @@ static DynamicWorld::RayLandResult toResult(btCollisionWorld::ClosestRayResultCa
   else if(colCat==DynamicWorld::C_Object) {
     ret.vob = reinterpret_cast<Interactive*>(cb.m_collisionObject->getUserPointer());
     }
+  ret.movable = (colCat == DynamicWorld::C_Object && cb.m_collisionObject->getUserIndex3() == DynamicWorld::IT_Movable);
   return ret;
   }
 
@@ -897,6 +898,7 @@ DynamicWorld::Item DynamicWorld::createObj(btCollisionShape* shape, bool ownShap
     case IT_Static:
       obj = world->addCollisionBody(*shape,m,friction);
       obj->setUserIndex(C_Object);
+      obj->setUserIndex3(type);
       break;
     case IT_Dynamic:
       obj = world->addDynamicBody(*shape,m,friction,mass);

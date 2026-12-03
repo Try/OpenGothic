@@ -61,6 +61,12 @@ class DynamicWorld final {
       P_Editor
       };
 
+    enum ItemType : uint8_t {
+      IT_Static,
+      IT_Movable,
+      IT_Dynamic,
+      };
+
     enum MoveCode : uint8_t {
       MC_Fail,
       MC_OK,
@@ -158,6 +164,7 @@ class DynamicWorld final {
       Tempest::Vec3           surfaceNormal={};
       zenkit::MaterialGroup   mat    = zenkit::MaterialGroup::UNDEFINED;
       bool                    hasCol = false;
+      bool                    movable     = false; // hit a mover: ground may change while npc stands still
       float                   hitFraction = 0;
 
       const char*             sector = nullptr;
@@ -290,11 +297,6 @@ class DynamicWorld final {
     std::string_view validateSectorName(std::string_view name) const;
 
   private:
-    enum ItemType : uint8_t {
-      IT_Static,
-      IT_Movable,
-      IT_Dynamic,
-      };
     Item           createObj(btCollisionShape* shape, bool ownShape, const Tempest::Matrix4x4& m,
                              float mass, float friction, ItemType type);
 
