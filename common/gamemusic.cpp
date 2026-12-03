@@ -9,9 +9,36 @@
 #include "resources.h"
 #include "dmusic.h"
 
+#include <future>
+#include <utility>
+
 using namespace Tempest;
 
 static constexpr uint16_t SAMPLE_RATE = 44100;
+
+struct GameMusic::MusicSegment {
+  MusicSegment() = default;
+
+  MusicSegment(MusicSegment&& other)
+    : theme(std::move(other.theme)), pat(std::move(other.pat)), sgt(std::exchange(other.sgt, nullptr)), tags(other.tags) {
+    }
+  MusicSegment& operator =(MusicSegment&& other) {
+    std::swap(theme, other.theme);
+    std::swap(sgt, other.sgt);
+    std::swap(pat, other.pat);
+    std::swap(tags, other.tags);
+    return *this;
+    }
+  ~MusicSegment() {
+    if(sgt != nullptr)
+      DmSegment_release(sgt);
+    }
+
+  zenkit::IMusicTheme theme;
+  Dx8::PatternList    pat;
+  DmSegment*          sgt  = nullptr;
+  Tags                tags = {};
+  };
 
 struct GameMusic::MusicProvider : Tempest::SoundProducer {
   using Tempest::SoundProducer::SoundProducer;
@@ -28,8 +55,7 @@ struct GameMusic::MusicProvider : Tempest::SoundProducer {
 
       std::lock_guard<std::recursive_mutex> guard(pendingSync);
       if(b) {
-        hasPending = true;
-        reloadTheme = true;
+        changeId.fetch_add(1);
         enable.store(true);
         } else {
         enable.store(false);
@@ -43,33 +69,20 @@ struct GameMusic::MusicProvider : Tempest::SoundProducer {
 
     void playTheme(const zenkit::IMusicTheme &theme, GameMusic::Tags tags) {
       std::lock_guard<std::recursive_mutex> guard(pendingSync);
-      reloadTheme  = !pendingMusic || pendingMusic->file != theme.file;
+      if(pendingMusic && pendingMusic->file == theme.file && pendingMusic->vol == theme.vol && pendingTags == tags)
+        return;
+      changeId.fetch_add(1);
+
       pendingMusic = theme;
       pendingTags  = tags;
-      hasPending   = true;
       }
 
   protected:
-    bool updateTheme(zenkit::IMusicTheme& theme, Tags& tags) {
-      bool reloadTheme = false;
-
-      std::lock_guard<std::recursive_mutex> guard(pendingSync);
-      if(hasPending && pendingMusic && enable.load()) {
-        hasPending  = false;
-        reloadTheme = this->reloadTheme;
-        theme       = this->pendingMusic.value();
-        tags        = this->pendingTags;
-        }
-
-      this->reloadTheme = false;
-      return reloadTheme;
-      }
-
     static zenkit::MusicTransitionEffect computeTransitionEffect(Tags nextTags, Tags currTags, zenkit::MusicTransitionEffect transtype) {
       const int cur  = currTags & (Tags::Std | Tags::Fgt | Tags::Thr);
       const int next = nextTags & (Tags::Std | Tags::Fgt | Tags::Thr);
 
-      //zenkit::MusicTransitionEffect embellishment = transtype;
+             //zenkit::MusicTransitionEffect embellishment = transtype;
       zenkit::MusicTransitionEffect embellishment = zenkit::MusicTransitionEffect::NONE;
       if(next == Tags::Std) {
         if(cur != Tags::Std)
@@ -87,21 +100,86 @@ struct GameMusic::MusicProvider : Tempest::SoundProducer {
       return embellishment;
       }
 
-  private:
-    std::atomic_bool     enable{true};
+    virtual void         playSegment(MusicSegment sgt, Tags currentTags) = 0;
+    virtual MusicSegment loadSegment(zenkit::IMusicTheme theme, Tags tags) = 0;
 
-    std::recursive_mutex pendingSync;
-    bool                 hasPending  = false;
-    bool                 reloadTheme = false;
-    Tags                 pendingTags = Tags::Day;
+    void updateTheme() {
+      pullPendingMusic();
+
+      if(!loadFut.valid() || loadFut.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)
+        return;
+
+      try {
+        auto mus  = loadFut.get();
+        auto tags = mus.tags;
+        playSegment(std::move(mus), currentTags);
+        currentTags = tags;
+        }
+      catch (std::runtime_error &) {
+        Log::e("unable to load sound: \"", futureMusic, "\"");
+        stopTheme();
+        }
+      catch (std::bad_alloc &) {
+        Log::e("out of memory for sound: \"", futureMusic, "\"");
+        stopTheme();
+        }
+
+      futureMusic.clear();
+      }
+
+    void destroyLoader() {
+      try {
+        loadFut = {};
+        }
+      catch(...) {
+        }
+      }
+
+  private:
+    void pullPendingMusic() {
+      if(changeId.load(std::memory_order_relaxed)==currentChgId)
+        return;
+
+      std::future<MusicSegment> prevFut;
+      std::lock_guard<std::recursive_mutex> guard(pendingSync);
+      currentChgId = changeId.load();
+      if(!pendingMusic)
+        return;
+
+      auto theme = this->pendingMusic.value();
+      auto tags  = this->pendingTags;
+
+      if(theme.file.empty()) {
+        stopTheme();
+        return;
+        }
+
+      prevFut     = std::move(loadFut);
+      futureMusic = theme.file;
+      loadFut     = std::async(std::launch::async, [this, t = std::move(theme), tags]() {
+        return this->loadSegment(t, tags);
+        });
+      }
+
+    std::atomic_bool     enable{true};
+    std::atomic_uint32_t changeId  = {};
+
+    std::recursive_mutex               pendingSync;
+    Tags                               pendingTags = Tags::Day;
     std::optional<zenkit::IMusicTheme> pendingMusic;
 
-  protected:
-    Tags                 currentTags = Tags::Day;
-  };
+    uint32_t                           currentChgId = {};
+    Tags                               currentTags = Tags::Day;
+    std::future<MusicSegment>          loadFut;
+    std::string                        futureMusic;
+    };
 
 struct GameMusic::OpenGothicMusicProvider : GameMusic::MusicProvider {
   using GameMusic::MusicProvider::MusicProvider;
+
+  ~OpenGothicMusicProvider(){
+    destroyLoader();
+    }
 
   void renderSound(int16_t *out, size_t n) override {
     if(!isEnabled()) {
@@ -112,39 +190,22 @@ struct GameMusic::OpenGothicMusicProvider : GameMusic::MusicProvider {
     mix.mix(out, n);
     }
 
-  void updateTheme() {
-    zenkit::IMusicTheme theme;
-    Tags                tags;
-    if(!GameMusic::MusicProvider::updateTheme(theme, tags))
-      return;
+  MusicSegment loadSegment(zenkit::IMusicTheme theme, Tags tags) override {
+    MusicSegment ret = {};
+    ret.theme = std::move(theme);
+    ret.pat   = Resources::loadDxMusic(ret.theme.file.c_str());
+    ret.tags  = tags;
+    return ret;
+    }
 
-    if(theme.file.empty()) {
-      stopTheme();
-      return;
-      }
+  void playSegment(MusicSegment sgt, Tags currentTags) override {
+    Dx8::Music m;
+    m.addPattern(sgt.pat);
+    m.setVolume(sgt.theme.vol);
 
-    try {
-      if(/*reloadTheme*/true) {
-        Dx8::PatternList p = Resources::loadDxMusic(theme.file);
-
-        Dx8::Music m;
-        m.addPattern(p);
-        m.setVolume(theme.vol);
-
-        auto effect = computeTransitionEffect(tags, currentTags, theme.transtype);
-        Dx8::DMUS_EMBELLISHT_TYPES em = computeEmbellishment(effect);
-        mix.setMusic(m, em);
-        currentTags = tags;
-        }
-      }
-    catch (std::runtime_error &) {
-      Log::e("unable to load sound: \"", theme.file, "\"");
-      stopTheme();
-      }
-    catch (std::bad_alloc &) {
-      Log::e("out of memory for sound: \"", theme.file, "\"");
-      stopTheme();
-      }
+    auto effect = computeTransitionEffect(sgt.tags, currentTags, sgt.theme.transtype);
+    Dx8::DMUS_EMBELLISHT_TYPES em = computeEmbellishment(effect);
+    mix.setMusic(m, em);
     }
 
   void stopTheme() override {
@@ -234,6 +295,7 @@ struct GameMusic::GothicKitMusicProvider : GameMusic::MusicProvider {
     }
 
   ~GothicKitMusicProvider() override {
+    destroyLoader();
     DmPerformance_release(performance);
     }
 
@@ -246,30 +308,23 @@ struct GameMusic::GothicKitMusicProvider : GameMusic::MusicProvider {
     DmPerformance_renderPcm(performance, out, n * 2, DmRenderOptions(DmRender_SHORT | DmRender_STEREO));
     }
 
-  void updateTheme() {
-    zenkit::IMusicTheme theme;
-    Tags                tags;
-    if(!GameMusic::MusicProvider::updateTheme(theme, tags))
-      return;
+  MusicSegment loadSegment(zenkit::IMusicTheme theme, Tags tags) override {
+    MusicSegment ret = {};
+    ret.theme = std::move(theme);
+    ret.sgt   = Resources::loadMusicSegment(ret.theme.file.c_str());
+    ret.tags  = tags;
+    return ret;
+    }
 
-    if(theme.file.empty()) {
-      stopTheme();
-      return;
-      }
-
-    auto effect = computeTransitionEffect(tags, currentTags, theme.transtype);
-    auto [timing, embellishment] = computeEmbellishmentAndTiming(effect, theme.transsubtype);
-
-    DmSegment* sgt = Resources::loadMusicSegment(theme.file.c_str());
-    DmResult rv = DmPerformance_playTransition(performance, sgt, embellishment, timing);
+  void playSegment(MusicSegment sgt, Tags currentTags) override {
+    auto effect = computeTransitionEffect(sgt.tags, currentTags, sgt.theme.transtype);
+    auto [timing, embellishment] = computeEmbellishmentAndTiming(effect, sgt.theme.transsubtype);
+    DmResult rv = DmPerformance_playTransition(performance, sgt.sgt, embellishment, timing);
     if(rv != DmResult_SUCCESS) {
-      Log::e("Failed to play theme: ", theme.file);
+      Log::e("Failed to play theme: ", sgt.theme.file);
       stopTheme();
       }
-
-    DmPerformance_setVolume(performance, theme.vol);
-    DmSegment_release(sgt);
-    currentTags = tags;
+    DmPerformance_setVolume(performance, sgt.theme.vol);
     }
 
   void stopTheme() override {
@@ -324,7 +379,7 @@ struct GameMusic::GothicKitMusicProvider : GameMusic::MusicProvider {
     }
 
   private:
-    DmPerformance *performance = nullptr;
+    DmPerformance* performance = nullptr;
   };
 
 static constexpr int PROVIDER_UNINITIALIZED = -1;

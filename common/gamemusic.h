@@ -35,6 +35,7 @@ class GameMusic final {
     void      stopMusic();
 
   private:
+    struct MusicSegment;
     struct MusicProvider;
     struct OpenGothicMusicProvider;
     struct GothicKitMusicProvider;
