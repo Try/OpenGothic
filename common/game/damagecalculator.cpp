@@ -63,7 +63,7 @@ DamageCalculator::Val DamageCalculator::rangeDamage(Npc& nsrc, Npc& nother, cons
   bool  invincible = !checkDamageMask(nsrc,nother,&b);
   auto  dmg        = b.damage();
 
-  if(!b.isSpell()) {
+  if(!b.isSpell() && !b.isEffect()) {
     auto& script    = nsrc.world().script();
     float hitChance = float(script.rand(100))/100.f;
     float hitCh     = 0;
