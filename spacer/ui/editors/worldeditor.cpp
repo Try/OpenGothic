@@ -442,7 +442,8 @@ WorldEditor::WorldEditor() {
   timer.timeout.bind(this, &WorldEditor::tick);
   lastTimerTick = Application::tickCount();
   timer.start(16);
-  renderer.setLightsHud(&Assets::inst().im.pointLight);
+  renderer.setHudCallback(Renderer::HudStage::AfterWater, [this](auto& cmd) { drawLightsHud(cmd); });
+  renderer.setHudCallback(Renderer::HudStage::AfterReflections, [this](auto& cmd) { drawGizmo(cmd); });
   EditorWindow::onUpdate3D.bind(this, &WorldEditor::update3d);
   }
 
@@ -801,7 +802,6 @@ void WorldEditor::update3d(Tempest::Encoder<Tempest::CommandBuffer>& cmd, uint8_
   if(!hasFocus() && !needToUpdate())
     return;
 
-  updateGizmo();
   const auto minutes  = int32_t(std::round(std::clamp(viewportSettings.timeOfDay, 0.f, 24.f) * 60.f)) % (24 * 60);
   const auto gameTime = gtime(minutes / 60, minutes % 60);
   renderer.draw(sceneImage, cmd, cmdId, level->view(), camera, gameTime, viewportTicks);
@@ -1076,11 +1076,34 @@ void WorldEditor::setVobProperty(std::unique_ptr<Command::Action<WorldEdit>>& cm
   update();
   }
 
-void WorldEditor::updateGizmo() {
-  if(selVob==nullptr || selVob->get()==nullptr) {
-    renderer.setGizmo(false, Vec3(), 0);
+void WorldEditor::drawGizmo(Encoder<CommandBuffer>& cmd) const {
+  if(selVob==nullptr || selVob->get()==nullptr || gizmoMode==GizmoMode::Scale)
     return;
-    }
-  const auto pos = selVob->get()->position;
-  renderer.setGizmo(true, Vec3(pos.x,pos.y,pos.z), int(gizmoMode));
+
+  const auto pos  = selVob->get()->position;
+  const bool drag = gizmoMode==GizmoMode::Drag;
+  struct Push {
+    Vec3     center;
+    uint32_t axisBits;
+    } push = {Vec3(pos.x, pos.y, pos.z), drag ? 0xFu : 0x70u};
+
+  const auto& wview = level->view();
+  cmd.setDebugMarker("Hud-Gizmo");
+  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(1, renderer.depthBuffer());
+  cmd.setPipeline(Assets::inst().gizmoPipeline);
+  cmd.setPushData(push);
+  cmd.draw(nullptr, 0, 36, drag ? 0 : 4, drag ? 4 : 3);
+  }
+
+void WorldEditor::drawLightsHud(Encoder<CommandBuffer>& cmd) const {
+  const auto& wview  = level->view();
+  const auto& lights = wview.lights();
+  const auto& assets = Assets::inst();
+  cmd.setDebugMarker("Hud-Lights");
+  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(1, lights.lightsSsbo());
+  cmd.setBinding(2, assets.im.pointLight);
+  cmd.setPipeline(assets.lightImposter);
+  cmd.draw(nullptr, 0, 6, 0, lights.size());
   }

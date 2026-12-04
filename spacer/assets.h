@@ -3,6 +3,7 @@
 #include <Tempest/Color>
 #include <Tempest/Font>
 #include <Tempest/Icon>
+#include <Tempest/RenderPipeline>
 
 class Assets {
   public:
@@ -46,4 +47,6 @@ class Assets {
       } im;
 
     Tempest::Font fntSmall, fntApp;
+    const Tempest::RenderPipeline gizmoPipeline;
+    const Tempest::RenderPipeline lightImposter;
   };

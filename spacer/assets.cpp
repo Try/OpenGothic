@@ -5,12 +5,37 @@
 #include <Tempest/MemReader>
 
 #include "assetfile.h"
+#include "shader.h"
 
 using namespace Tempest;
 
 static Assets* instance = nullptr;
 
-Assets::Assets(Device& device, TextureAtlas& atlas) {
+static RenderPipeline createGizmoPipeline(Device& device) {
+  auto vert = GothicShader::get("gizmo.vert.sprv");
+  auto frag = GothicShader::get("gizmo.frag.sprv");
+  auto vs   = device.shader(vert.data, vert.len);
+  auto fs   = device.shader(frag.data, frag.len);
+  return device.pipeline(Triangles, RenderState(), vs, fs);
+  }
+
+static RenderPipeline createLightImposter(Device& device) {
+  RenderState state;
+  state.setZTestMode    (RenderState::ZTestMode::Less);
+  state.setZWriteEnabled(true);
+  state.setBlendSource  (RenderState::BlendMode::SrcAlpha);
+  state.setBlendDest    (RenderState::BlendMode::OneMinusSrcAlpha);
+  state.setCullFaceMode (RenderState::CullMode::Front);
+
+  auto vert = GothicShader::get("light_imposter.vert.sprv");
+  auto frag = GothicShader::get("light_imposter.frag.sprv");
+  auto vs   = device.shader(vert.data, vert.len);
+  auto fs   = device.shader(frag.data, frag.len);
+  return device.pipeline(Triangles, state, vs, fs);
+  }
+
+Assets::Assets(Device& device, TextureAtlas& atlas)
+  : gizmoPipeline(createGizmoPipeline(device)), lightImposter(createLightImposter(device)) {
   instance = this;
 
   fntSmall = Application::font();

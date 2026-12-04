@@ -105,7 +105,8 @@ class WorldEditor: public BaseEditor,
     void deleteVob();
     void selectVob(WorldEdit::Vob* vob);
     void setVobProperty(std::unique_ptr<Command::Action<WorldEdit>>& cmd, bool commit);
-    void updateGizmo();
+    void drawGizmo    (Tempest::Encoder<Tempest::CommandBuffer>& cmd) const;
+    void drawLightsHud(Tempest::Encoder<Tempest::CommandBuffer>& cmd) const;
 
     Tempest::Shortcut          onDelete;
     struct GizmoState {
