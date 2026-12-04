@@ -247,6 +247,7 @@ class Resources final {
       std::vector<Tempest::DescriptorArray> arr;
       std::vector<Tempest::AccelerationStructure> rtas;
       };
+    std::mutex  recycledSync;
     DeleteQueue recycled[MaxFramesInFlight];
     uint8_t     recycledId = 0;
 
