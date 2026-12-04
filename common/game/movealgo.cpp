@@ -863,7 +863,7 @@ void MoveAlgo::assertStateChange(State f) {
       assert(f==Run);
       break;
     case InWater:
-      assert(f==Run || f==Slide || f==Jump || f==JumpUp || f==Swim || f==Dive);
+      assert(f==Run || f==Slide || f==Jump || f==JumpUp || f==ClimbUp || f==Swim || f==Dive);
       break;
     case Swim:
       assert(f==Run || f==InAir || f==InWater || f==Dive);
