@@ -164,7 +164,7 @@ bool CollisionWorld::hasCollision(btRigidBody& it, Tempest::Vec3& normal, Intera
       norm.z += p.m_normalWorldOnB.z();
       ++count;
       auto obj = proxy1->getCollisionObject();
-      if(obj->getUserIndex()==DynamicWorld::C_Object) {
+      if(obj->getUserIndex()==DynamicWorld::C_Object || obj->getUserIndex()==DynamicWorld::C_Movable) {
         vob = reinterpret_cast<Interactive*>(obj->getUserPointer());
         }
       return 0;

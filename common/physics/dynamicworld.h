@@ -52,6 +52,7 @@ class DynamicWorld final {
       C_Object    = 4,
       C_Ghost     = 5,
       C_Item      = 6,
+      C_Movable   = 7,
       };
 
     enum PtrType {
@@ -59,12 +60,6 @@ class DynamicWorld final {
       P_Item,
       P_Interactive,
       P_Editor
-      };
-
-    enum ItemType : uint8_t {
-      IT_Static,
-      IT_Movable,
-      IT_Dynamic,
       };
 
     enum MoveCode : uint8_t {
@@ -297,6 +292,11 @@ class DynamicWorld final {
     std::string_view validateSectorName(std::string_view name) const;
 
   private:
+    enum ItemType : uint8_t {
+      IT_Static,
+      IT_Movable,
+      IT_Dynamic,
+      };
     Item           createObj(btCollisionShape* shape, bool ownShape, const Tempest::Matrix4x4& m,
                              float mass, float friction, ItemType type);
 
