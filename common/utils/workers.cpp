@@ -69,7 +69,7 @@ void Workers::setThreadName(const char* threadName) { (void)threadName; }
 using namespace Tempest;
 
 const size_t Workers::taskPerThread = 128;
-const size_t Workers::taskPerStep   = 16;
+const size_t Workers::taskPerStep   = 1;
 
 Workers::Workers() {
   size_t id=0;
