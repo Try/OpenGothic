@@ -213,6 +213,7 @@ add_shader(main_pfx_v_at.frag  materials/main.frag  "-DMESH_TYPE=4" -DDEPTH_ONLY
 
 
 add_shader(item.vert                 inventory/item.vert)
+add_shader(item_skinned.vert         inventory/item.vert -DSKINNED)
 add_shader(item.frag                 inventory/item.frag)
 
 add_shader(stash.frag                stash.frag)

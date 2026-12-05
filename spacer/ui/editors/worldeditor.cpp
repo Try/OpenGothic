@@ -27,6 +27,7 @@
 #include "utils/fileext.h"
 
 #include <zenkit/vobs/Misc.hh>
+#include <zenkit/vobs/MovableObject.hh>
 
 using namespace Tempest;
 
@@ -684,13 +685,20 @@ void WorldEditor::mouseDragEvent(Tempest::MouseEvent& e) {
 
 void WorldEditor::moveDropOver(DropOverEvent& ev) {
   if(auto itm = dynamic_cast<ProjectItemView*>(&ev.drop())) {
-    if(itm->it.type()==ProjectItem::T_StaticMesh) {
+    const auto type = itm->it.type();
+    if(type==ProjectItem::T_StaticMesh || type==ProjectItem::T_AnimMesh) {
       auto name = std::string(itm->it.name());
-      FileExt::exchangeExt(name,"MRM","3DS");
+      FileExt::exchangeExt(name, "MRM", "3DS");
 
       const auto query = rayQuery(ev.pos());
 
-      insertVob.reset(new WorldEdit::Vob());
+      if(type==ProjectItem::T_AnimMesh) {
+        auto vob  = std::make_shared<zenkit::VInteractiveObject>();
+        vob->type = zenkit::VirtualObjectType::oCMobInter;
+        insertVob = std::make_unique<WorldEdit::Vob>(std::move(vob));
+        } else {
+        insertVob = std::make_unique<WorldEdit::Vob>();
+        }
       insertVob->setVisual(*level, name);
       insertVob->setCollision(*level, false);
       insertVob->setPosition(query.hitPos());

@@ -4,6 +4,7 @@
 #include <Tempest/Fence>
 
 #include "graphics/inventoryrenderer.h"
+#include "graphics/mesh/pose.h"
 #include "objects/worldedit.h"
 #include "project/projectitem.h"
 #include "graphics/shaders.h"
@@ -80,32 +81,17 @@ void DataWorker::exec() {
 
     const auto type = it.type();
     //TODO: loader by full name?! Doesn't seem to apply to how gothic game is structured...
-    if(type==ProjectItem::T_StaticMesh) {
+    if(type==ProjectItem::T_StaticMesh || type==ProjectItem::T_AnimMesh) {
       auto name = std::string(it.name());
-      FileExt::exchangeExt(name,"MRM","3DS");
-      if(auto proto = Resources::loadMesh(name)) {
-        auto mesh = MeshObjects::Mesh(render.itmGroup,*proto,0,0,0,false);
-        mesh.setObjMatrix(Matrix4x4::mkIdentity());
-
-        auto ret = createPreview(mesh, proto->bbox());
-        commit(it, [&](){
-          it.setPreview(ret);
-          it.setPayload(proto);
-          });
-        } else {
-        Log::d(it.name()," - unable to load mesh");
-        it.setError();
+      FileExt::exchangeExt(name, "MRM", "3DS");
+      if(FileExt::hasExt(name,"ASC")) {
+        auto mdl = name;
+        FileExt::exchangeExt(mdl, "ASC", "MDL");
+        if(Resources::vdfsIndex().find(mdl) != nullptr)
+          name = std::move(mdl);
         }
-      }
-    else if(type==ProjectItem::T_AnimMesh) {
-      // not quite working
-      auto name = std::string(it.name());
-      FileExt::exchangeExt(name,"MDL","ASC");
       if(auto proto = Resources::loadMesh(name)) {
-        auto mesh = MeshObjects::Mesh(render.itmGroup,*proto,0,0,0,false);
-        mesh.setObjMatrix(Matrix4x4::mkIdentity());
-
-        auto ret = createPreview(mesh, proto->bbox());
+        auto ret = createPreview(*proto);
         commit(it, [&](){
           it.setPreview(ret);
           it.setPayload(proto);
@@ -119,10 +105,7 @@ void DataWorker::exec() {
       bool valid = (it.data!=nullptr && it.data->item!=nullptr);
       auto name  = valid ? it.data->item->visual.c_str() : "";
       if(auto proto = Resources::loadMesh(name)) {
-        auto mesh = MeshObjects::Mesh(render.itmGroup,*proto,0,0,0,false);
-        mesh.setObjMatrix(Matrix4x4::mkIdentity());
-
-        auto ret = createPreview(InventoryRenderer::itemRotation(*it.data->item), mesh, proto->bbox());
+        auto ret = createPreview(InventoryRenderer::itemRotation(*it.data->item), *proto);
         commit(it, [&](){
           it.setPreview(ret);
           });
@@ -209,14 +192,34 @@ void DataWorker::commit(ProjectItem& out, std::function<void()> func) {
   updateHint.fetch_add(1);
   }
 
-auto DataWorker::createPreview(const MeshObjects::Mesh& mesh, const Tempest::Vec3* bbox) -> std::shared_ptr<Texture2d> {
+auto DataWorker::createPreview(const ProtoMesh& proto) -> std::shared_ptr<Texture2d> {
   static const float invX = 180;
   static const float invY = 0;
   static const float invZ = 45;
-  return createPreview(Vec3(invX, invY, invZ), mesh, bbox);
+  return createPreview(Vec3(invX, invY, invZ), proto);
   }
 
-auto DataWorker::createPreview(const Vec3& rot, const MeshObjects::Mesh& mesh, const Vec3* bbox) -> std::shared_ptr<Tempest::Texture2d> {
+auto DataWorker::createPreview(const Vec3& rot, const ProtoMesh& proto) -> std::shared_ptr<Texture2d> {
+  auto       mesh     = MeshObjects::Mesh(render.itmGroup, proto, 0, 0, 0, false);
+  const auto identity = Matrix4x4::mkIdentity();
+  const bool skinned  = proto.skeleton != nullptr && !proto.skined.empty();
+  Pose       pose;
+  if(proto.skeleton!=nullptr) {
+    pose.setFlags(Pose::NoTranslation);
+    pose.setSkeleton(proto.skeleton.get());
+    mesh.setSkeleton(proto.skeleton.get());
+    mesh.setPose(identity, pose);
+    } else {
+    mesh.setObjMatrix(identity);
+    }
+
+  auto   bbox = proto.bbox();
+  Bounds fallback;
+  if(skinned && (bbox[1]-bbox[0]).length()==0) {
+    fallback = mesh.bounds();
+    bbox     = fallback.bbox;
+    }
+
   Tempest::Matrix4x4 viewMat;
   // inventory-like view
   {
@@ -244,17 +247,28 @@ auto DataWorker::createPreview(const Vec3& rot, const MeshObjects::Mesh& mesh, c
   viewMat = mat;
   }
 
-  auto& pso    = Shaders::inst().inventory;
-  auto& device = Resources::device();
-  auto  cmd    = device.commandBuffer();
-  auto  img    = device.attachment(TextureFormat::RGBA8, 128, 128, false);
+  auto&         shaders = Shaders::inst();
+  auto&         device  = Resources::device();
+  auto          cmd     = device.commandBuffer();
+  auto          img     = device.attachment(TextureFormat::RGBA8, 128, 128, false);
+  if(render.depth.isEmpty())
+    render.depth = device.zbuffer(TextureFormat::Depth16, img.w(), img.h());
+
+  if(skinned) {
+    const size_t boneBytes = Resources::MAX_NUM_SKELETAL_NODES * sizeof(Matrix4x4);
+    if(render.bones.isEmpty())
+      render.bones = Resources::ssbo(nullptr, boneBytes);
+    render.bones.update(pose.transform(), 0, boneBytes);
+    }
+
   {
     auto enc = cmd.startEncoding(device);
-    enc.setFramebuffer({{img, Vec4(0), Tempest::Preserve}}); //TODO: zbuffer
+    enc.setFramebuffer({{img, Vec4(0), Tempest::Preserve}}, {render.depth, 1.f, Tempest::Discard});
 
     Tempest::Matrix4x4 mv = Tempest::Matrix4x4::mkIdentity();
     mv.translate(0, 0, 0.5f);
-    mv.scale(0.8f,1.f,1.f);
+    mv.scale(0.8f, 1.f, 0.25f);
+    mv.mul(viewMat);
 
     for(size_t i=0; i<mesh.nodesCount(); ++i) {
       auto  n = mesh.node(i);
@@ -263,15 +277,26 @@ auto DataWorker::createPreview(const Vec3& rot, const MeshObjects::Mesh& mesh, c
       if(auto s = n.mesh()) {
         auto sl = n.meshSlice();
         auto p  = mv;
-        p.scale(1, 1, 0.25f);
-
         p.mul(n.position());
-        p.mul(viewMat);
 
         enc.setBinding(0, *m.tex);
         enc.setPushData(p);
-        enc.setPipeline(pso);
+        enc.setPipeline(shaders.inventory);
         enc.draw(s->vbo, s->ibo, sl.first, sl.second);
+        }
+      }
+
+    if(skinned) {
+      enc.setPipeline(shaders.inventorySkinned);
+      enc.setBinding(1, render.bones);
+      enc.setPushData(mv);
+      for(auto& skin : proto.skined) {
+        for(auto& sub : skin.sub) {
+          if(sub.material.tex == nullptr)
+            continue;
+          enc.setBinding(0, *sub.material.tex);
+          enc.draw(skin.vbo, skin.ibo, sub.iboOffset, sub.iboSize);
+          }
         }
       }
   }

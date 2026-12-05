@@ -400,6 +400,10 @@ void Shaders::compileShaders() noexcept {
     sh = GothicShader::get("item.frag.sprv");
     auto fs = device.shader(sh.data,sh.len);
     inventory = device.pipeline(Triangles,state,vs,fs);
+
+    sh = GothicShader::get("item_skinned.vert.sprv");
+    vs = device.shader(sh.data,sh.len);
+    inventorySkinned = device.pipeline(Triangles,state,vs,fs);
   }
   }
 
