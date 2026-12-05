@@ -4,11 +4,10 @@
 
 layout(location = 0) out flat uint  axis;
 layout(location = 1) out flat float scale;
-layout(location = 2) out vec3       baseColor;
+layout(location = 2) out flat vec4  baseColor;
 
 layout(std140, push_constant) uniform Push {
   vec3 origin;
-  uint axisBits;
   };
 
 layout(binding = 0, std140) uniform UboScene {
@@ -36,6 +35,12 @@ const uint index[36] = {
   4, 5, 0, 0, 5, 1
   };
 
+const vec4 axisColor[3] = {
+  {1.00, 0.02, 0.02, 1.0},
+  {0.02, 1.00, 0.02, 1.0},
+  {0.02, 0.02, 1.00, 1.0},
+  };
+
 void main() {
   const vec3 vert = v[index[gl_VertexIndex]];
 
@@ -45,45 +50,46 @@ void main() {
   vec3  pos   = vert * size;
   pos.x = max(pos.x, 10 * scale);
 
-  baseColor = vec3(1);
+  baseColor = vec4(1);
   if(gl_InstanceIndex==0) {
     pos       = pos.xyz;
     axis      = 0;
-    baseColor = vec3(1,0,0);
+    baseColor = axisColor[0];
     }
   else if(gl_InstanceIndex==1) {
     pos       = pos.yxz;
     axis      = 1;
-    baseColor = vec3(0,1,0);
+    baseColor = axisColor[1];
     }
   else if(gl_InstanceIndex==2) {
     pos       = pos.yzx;
     axis      = 2;
-    baseColor = vec3(0,0,1);
+    baseColor = axisColor[2];
     }
   else if(gl_InstanceIndex==3) {
     pos       = vert * vec3(10) * scale;
     axis      = 3;
-    baseColor = vec3(1);
+    baseColor = vec4(1);
     }
-  else if(gl_InstanceIndex==4) {
-    pos       = vert * vec3(5, 200, 200) * scale;
-    axis      = 4;
-    baseColor = vec3(1,0,0);
-    }
-  else if(gl_InstanceIndex==5) {
-    pos       = vert * vec3(200, 5, 200) * scale;
-    axis      = 5;
-    baseColor = vec3(0,1,0);
-    }
-  else if(gl_InstanceIndex==6) {
-    pos       = vert * vec3(200, 200, 5) * scale;
-    axis      = 6;
-    baseColor = vec3(0,0,1);
+  else if(gl_InstanceIndex<7) {
+    const uint plane  = gl_InstanceIndex - 4;
+    const uint normal = (plane + 2) % 3;
+
+    pos = vec3(0);
+    pos[plane]           = (vert.x + 1) * 50 * scale;
+    pos[(plane + 1) % 3] = (vert.y + 1) * 50 * scale;
+
+    pos[normal] = vert.z * scale;
+    axis        = gl_InstanceIndex;
+    baseColor   = vec4(1.0, 0.6, 0.08, 0.25);
     }
   else {
-    pos  = vert * vec3(200) * scale;
-    axis = 5;
+    const uint normal = gl_InstanceIndex - 7;
+    vec3 extent    = vec3(200);
+    extent[normal] = 5;
+    pos            = vert * extent * scale;
+    axis           = gl_InstanceIndex;
+    baseColor      = axisColor[normal];
     }
   gl_Position = scene.viewProject * vec4(origin + pos, 1.0);
   }

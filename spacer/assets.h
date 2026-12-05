@@ -48,5 +48,6 @@ class Assets {
 
     Tempest::Font fntSmall, fntApp;
     const Tempest::RenderPipeline gizmoPipeline;
+    const Tempest::RenderPipeline gizmoGuide;
     const Tempest::RenderPipeline lightImposter;
   };

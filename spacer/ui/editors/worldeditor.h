@@ -79,14 +79,17 @@ class WorldEditor: public BaseEditor,
       };
 
     enum class State : uint32_t {
-      T_Idle  = 0,
-      T_WASD  = 1,
-      T_DragX = 2,
-      T_DragY = 3,
-      T_DragZ = 4,
-      T_RotX  = 5,
-      T_RotY  = 6,
-      T_RotZ  = 7,
+      T_Idle,
+      T_WASD,
+      T_DragX,
+      T_DragY,
+      T_DragZ,
+      T_DragXY,
+      T_DragYZ,
+      T_DragZX,
+      T_RotX,
+      T_RotY,
+      T_RotZ,
       };
 
     void load(std::string_view wname);
@@ -100,12 +103,14 @@ class WorldEditor: public BaseEditor,
     int  gizmoQuery(Tempest::Point mpos) const;
     auto rayQuery(Tempest::Point mpos) -> RayQuery;
     void placeDecal(const RayQuery& query);
-    void dragVob(Tempest::Point mpos, WorldEdit::Vob& vob, State st, bool init = false);
+    static uint32_t dragAxes(State st);
+    bool dragVob(Tempest::Point mpos, WorldEdit::Vob& vob, State st, bool init = false);
     void rotateVob(Tempest::Point mpos, WorldEdit::Vob& vob, State st, bool init = false);
     void deleteVob();
     void selectVob(WorldEdit::Vob* vob);
     void setVobProperty(std::unique_ptr<Command::Action<WorldEdit>>& cmd, bool commit);
-    void drawGizmo    (Tempest::Encoder<Tempest::CommandBuffer>& cmd) const;
+    void drawGizmo     (Tempest::Encoder<Tempest::CommandBuffer>& cmd) const;
+    void drawGizmoGuide(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Tempest::Vec3 origin) const;
     void drawLightsHud(Tempest::Encoder<Tempest::CommandBuffer>& cmd) const;
 
     Tempest::Shortcut          onDelete;

@@ -16,7 +16,18 @@ static RenderPipeline createGizmoPipeline(Device& device) {
   auto frag = GothicShader::get("gizmo.frag.sprv");
   auto vs   = device.shader(vert.data, vert.len);
   auto fs   = device.shader(frag.data, frag.len);
-  return device.pipeline(Triangles, RenderState(), vs, fs);
+  RenderState state;
+  state.setBlendSource(RenderState::BlendMode::SrcAlpha);
+  state.setBlendDest  (RenderState::BlendMode::OneMinusSrcAlpha);
+  return device.pipeline(Triangles, state, vs, fs);
+  }
+
+static RenderPipeline createGizmoGuide(Device& device) {
+  auto vert = GothicShader::get("gizmo_guide.vert.sprv");
+  auto frag = GothicShader::get("gizmo_guide.frag.sprv");
+  auto vs   = device.shader(vert.data, vert.len);
+  auto fs   = device.shader(frag.data, frag.len);
+  return device.pipeline(Lines, RenderState(), vs, fs);
   }
 
 static RenderPipeline createLightImposter(Device& device) {
@@ -35,7 +46,8 @@ static RenderPipeline createLightImposter(Device& device) {
   }
 
 Assets::Assets(Device& device, TextureAtlas& atlas)
-  : gizmoPipeline(createGizmoPipeline(device)), lightImposter(createLightImposter(device)) {
+  : gizmoPipeline(createGizmoPipeline(device)), gizmoGuide(createGizmoGuide(device)),
+    lightImposter(createLightImposter(device)) {
   instance = this;
 
   fntSmall = Application::font();
