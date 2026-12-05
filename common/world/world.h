@@ -169,6 +169,7 @@ class World final {
 
     Bullet&              shootBullet(const Item &itmId, const Npc& npc, const Npc* target, const Interactive* inter);
     Bullet&              shootSpell(const Item &itm, const Npc &npc, const Npc *target);
+    Bullet&              shootEffect(const VisualFx& vfx, const Npc& npc, const Npc* target);
 
     void                 sendPassivePerc  (Npc& self, Npc& other, int32_t perc);
     void                 sendPassivePerc  (Npc& self, Npc& other, Npc& victim, int32_t perc);
