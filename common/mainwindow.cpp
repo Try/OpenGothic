@@ -74,6 +74,8 @@ MainWindow::MainWindow(Device& device)
 
   Gothic::inst().onBenchmarkFinished.bind(this,&MainWindow::onBenchmarkFinished);
 
+  updateTimer.timeout.bind(this, &MainWindow::onUpdateTimer);
+
   if(!Gothic::inst().defaultSave().empty()){
     Gothic::inst().load(Gothic::inst().defaultSave());
     rootMenu.popMenu();
@@ -1235,6 +1237,28 @@ void MainWindow::setFullscreen(bool fs) {
   setCursorShape(fs ? CursorShape::Hidden : CursorShape::Arrow);
   }
 
+void MainWindow::setRunInBackground(bool run) {
+  if(run)
+    updateTimer.start(updateInterval); else
+    updateTimer.stop();
+  }
+
+void MainWindow::tickUpdate() {
+  /*
+    Note: game update goes first
+    once player position is updated, animation bones(cameraBone in particular) can be updated
+    lastly - camera position
+    */
+  const uint64_t dt = tick();
+  updateAnimation(dt);
+  tickCamera(dt);
+  }
+
+void MainWindow::onUpdateTimer() {
+  tickUpdate();
+  isGameStateUpdated = true;
+  }
+
 void MainWindow::render(){
   try {
     static uint64_t time=Application::tickCount();
@@ -1253,14 +1277,10 @@ void MainWindow::render(){
         }
       }
 
-    /*
-      Note: game update goes first
-      once player position is updated, animation bones(cameraBone in particular) can be updated
-      lastly - camera position
-      */
-    const uint64_t dt = tick();
-    updateAnimation(dt);
-    tickCamera(dt);
+    if(!isGameStateUpdated) {
+      // multiplayer: game might be alowed to also execute ticks in background
+      tickUpdate();
+      }
 
     auto& sync = fence[cmdId];
     if(!sync.wait(0)) {
@@ -1270,7 +1290,14 @@ void MainWindow::render(){
       }
     Resources::resetRecycled(cmdId);
 
-    auto& backbuf = swapchain.acquire();
+    const uint64_t now = Application::tickCount();
+    // the wait returns late, counting from the late update would drop below 30 updates per second
+    const uint64_t next = (imageMissed ? std::min(updateDue, lastTick) : lastTick) + updateInterval;
+    updateDue           = next >= lastTick ? next : lastTick + updateInterval;
+    auto& backbuf       = swapchain.acquire(updateDue > now ? updateDue - now : 0);
+    imageMissed         = backbuf.isEmpty();
+    if(imageMissed)
+      return;
 
     if(video.isActive()) {
       video.paint(device,cmdId);
@@ -1309,7 +1336,8 @@ void MainWindow::render(){
     fps.push(t-time);
     if(Gothic::inst().isBenchmarkMode() && Gothic::inst().world()!=nullptr && Gothic::inst().world()->currentCs()!=nullptr)
       benchmark.push(t-time);
-    time = t;
+    time               = t;
+    isGameStateUpdated = false;
     }
   catch(const Tempest::SwapchainSuboptimal&) {
     Log::e("swapchain is outdated - reset renderer");
