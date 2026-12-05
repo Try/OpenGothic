@@ -52,6 +52,7 @@ class DynamicWorld final {
       C_Object    = 4,
       C_Ghost     = 5,
       C_Item      = 6,
+      C_Movable   = 7,
       };
 
     enum PtrType {
@@ -158,6 +159,7 @@ class DynamicWorld final {
       Tempest::Vec3           surfaceNormal={};
       zenkit::MaterialGroup   mat    = zenkit::MaterialGroup::UNDEFINED;
       bool                    hasCol = false;
+      bool                    movable     = false; // hit a mover: ground may change while npc stands still
       float                   hitFraction = 0;
 
       const char*             sector = nullptr;
