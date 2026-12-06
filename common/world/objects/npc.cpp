@@ -2061,7 +2061,7 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
   SpellCategory            splCat     = SpellCategory::SPELL_BAD;
   const bool               dontKill   = ((b==nullptr && splId==0) || (bMask & COLL_DONTKILL)) && !isSwim() &&
                                          owner.script().canNpcDropUnconscious(*this,other);
-  int32_t                  damageType = DamageCalculator::damageTypeMask(other);
+  int32_t damageType = (b != nullptr && b->isEffect()) ? b->damageType() : DamageCalculator::damageTypeMask(other);
 
   if(isSpell) {
     auto& spl  = owner.script().spellDesc(splId);
@@ -2073,7 +2073,7 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
     }
 
   hitResult = DamageCalculator::damageValue(other,*this,b,isSpell,dmg,bMask);
-  if(!isSpell && !isDown() && hitResult.hasHit)
+  if(!isSpell && !isDown() && hitResult.hasHit && (b == nullptr || !b->isEffect()))
     owner.addWeaponHitEffect(other,b,*this).play();
 
   if(hitResult.hasHit) {

@@ -32,6 +32,14 @@ Bullet::Bullet(World& owner, const Item& itm, const Vec3& pos)
   setPosition(pos);
   }
 
+Bullet::Bullet(World& owner, const VisualFx& vfx, const Vec3& pos)
+  :wrld(&owner), material(ItemMaterial::MAT_COUNT) {
+  obj = wrld->physic()->bulletObj(this);
+  obj->setMagic();
+  setView(Effect(vfx, owner, pos, SpellFxKey::Cast));
+  setPosition(pos);
+  }
+
 Bullet::~Bullet() {
   vfx.setBullet(nullptr,*wrld);
   wrld->physic()->deleteObj(obj);
@@ -74,6 +82,10 @@ bool Bullet::isSpell() const {
   return obj->isSpell();
   }
 
+bool Bullet::isEffect() const {
+  return obj->isMagic() && !obj->isSpell();
+  }
+
 int32_t Bullet::spellId() const {
   return obj->spellId();
   }
@@ -89,6 +101,14 @@ Npc *Bullet::origin() const {
 
 void Bullet::setTarget(const Npc* n) {
   vfx.setTarget(n);
+  }
+
+int32_t Bullet::damageType() const {
+  int32_t ret = 0;
+  for(size_t i = 0; i < zenkit::DamageType::NUM; ++i)
+    if(dmg.val[i] != 0)
+      ret |= (1 << i);
+  return ret;
   }
 
 ItemMaterial Bullet::itemMaterial() const {
@@ -149,6 +169,8 @@ bool Bullet::onCollide(Npc& npc) {
       if(isSpell())
         npc.takeDamage(*ow,this,vfx.handle(),spellId()); else
         npc.takeDamage(*ow,this);
+      if(isEffect())
+        Effect::onCollide(*wrld, vfx.handle(), npc.position(), &npc, ow, spellId());
       }
     }
   vfx.setKey(*wrld,SpellFxKey::Collide);
