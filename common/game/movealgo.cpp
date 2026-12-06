@@ -957,7 +957,7 @@ void MoveAlgo::onMoveFailed(const Tempest::Vec3& dp, const DynamicWorld::Collisi
     for(int i=5; i<=35; i+=5) {
       for(float angle:{float(i),-float(i)}) {
         applyRotation(corr,dp,float(angle*M_PI)/180.f);
-        if(npc.testMove(corr)) {
+        if(npc.testMove(npc.position()+corr)) {
           if(forward)
             npc.setDirection(npc.rotation()+angle);
           return;
