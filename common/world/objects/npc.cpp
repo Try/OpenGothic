@@ -495,7 +495,9 @@ bool Npc::resetPositionToTA() {
   clearAiQueue();
 
   if(!isDead) {
-    visual.stopAnim(*this,"");
+    // the player keeps using its mob (e.g. the bed while Wld_SetTime runs from the sleep dialog)
+    if(currentInteract == nullptr)
+      visual.stopAnim(*this, "");
     clearState(true);
     }
 
@@ -4268,7 +4270,7 @@ bool Npc::setInteraction(Interactive *id, bool quick) {
     currentInteract = id;
     attachToPoint(nullptr); //NOTE: Fajeth campfire
     if(!quick) {
-      visual.stopAnim(*this,"");
+      visual.stopAnim(*this, "");
       setAnimRotate(0);
       }
     return true;
