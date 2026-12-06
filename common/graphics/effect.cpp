@@ -137,6 +137,12 @@ void Effect::setTarget(const Npc* tg) {
   syncAttachesSingle(pos);
   }
 
+void Effect::setParticleTarget(const Npc* tg) {
+  if(next!=nullptr)
+    next->setParticleTarget(tg);
+  pfx.setTarget(tg);
+  }
+
 void Effect::setOrigin(Npc* npc) {
   if(next!=nullptr)
     next->setOrigin(npc);

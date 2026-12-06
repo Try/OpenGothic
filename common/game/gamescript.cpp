@@ -1398,6 +1398,13 @@ Attitude GameScript::guildAttitude(const Npc &p0, const Npc &p1) const {
   }
 
 Attitude GameScript::personAttitude(const Npc &p0, const Npc &p1) const {
+  // Control changes the target's process policy, not its guild relationships.
+  if(world().isControlling()) {
+    const auto* controlled = world().player();
+    if(controlled==&p0 || controlled==&p1)
+      return guildAttitude(p0,p1);
+    }
+
   if(!p0.isPlayer() && !p1.isPlayer())
     return guildAttitude(p0,p1);
 
@@ -2748,8 +2755,12 @@ int GameScript::npc_getlasthitspellcat(std::shared_ptr<zenkit::INpc> npcRef) {
 
 void GameScript::npc_playani(std::shared_ptr<zenkit::INpc> npcRef, std::string_view name) {
   auto npc = findNpc(npcRef);
-  if(npc!=nullptr)
-    npc->playAnimByName(name,BS_NONE);
+  if(npc==nullptr)
+    return;
+  // Control: the caster is still in the cast release transition when ZS_PC_Controlling starts,
+  // retry the animation through the AI queue until it is accepted.
+  if(npc->playAnimByName(name,BS_NONE)==nullptr && world().isControlCaster(*npc))
+    npc->aiPush(AiQueue::aiPlayAnim(name));
   }
 
 bool GameScript::npc_isdetectedmobownedbynpc(std::shared_ptr<zenkit::INpc> usrRef, std::shared_ptr<zenkit::INpc> npcRef) {

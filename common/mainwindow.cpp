@@ -565,7 +565,8 @@ void MainWindow::keyUpEvent(KeyEvent &event) {
       inventory.close();
       } else {
       auto pl = Gothic::inst().player();
-      if(pl!=nullptr)
+      auto w  = Gothic::inst().world();
+      if(pl!=nullptr && !(w!=nullptr && w->isControlling()))
         inventory.open(*pl);
       }
     clearInput();
