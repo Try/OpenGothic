@@ -8,7 +8,7 @@ env:
 on:
   push:
     branches: [master]
-    tags: ['*']
+    tags: ['v0.[0-9]+']
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -22,11 +22,14 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       semver: ${{ steps.version.outputs.semver }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
     steps:
       - id: version
         run: |
-          echo "version=OpenGothic v1.0.$((GITHUB_RUN_NUMBER + BUILD_OFFSET))" >> $GITHUB_OUTPUT
-          echo "semver=1.0.$((GITHUB_RUN_NUMBER + BUILD_OFFSET))" >> $GITHUB_OUTPUT
+          semver="1.0.$((GITHUB_RUN_NUMBER + BUILD_OFFSET))"
+          echo "version=OpenGothic v${semver}" >> "$GITHUB_OUTPUT"
+          echo "semver=${semver}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=opengothic-v${semver}" >> "$GITHUB_OUTPUT"
 
   linux:
     needs: setup
@@ -267,12 +270,14 @@ jobs:
             build/opengothic/*
 
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     needs: [setup, linux, linux-deb, windows, macos-arm64, macos-x64]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -287,9 +292,15 @@ jobs:
           cd artifacts/opengothic_${VERSION}_osx_arm64 && zip -r ../opengothic_${VERSION}_osx_arm64.zip . && cd ../..
           cd artifacts/opengothic_${VERSION}_osx_x64 && zip -r ../opengothic_${VERSION}_osx_x64.zip . && cd ../..
 
+      - name: Push build tag
+        env:
+          RELEASE_TAG: ${{ needs.setup.outputs.release_tag }}
+        run: git push origin "HEAD:refs/tags/${RELEASE_TAG}"
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.setup.outputs.release_tag }}
           draft: true
           prerelease: true
           files: |
