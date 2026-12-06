@@ -6,6 +6,7 @@
 #include "world/objects/item.h"
 #include "world/objects/interactive.h"
 #include "world/world.h"
+#include "physics/dynamicworld.h"
 #include "ui/dialogmenu.h"
 #include "ui/inventorymenu.h"
 #include "gothic.h"
@@ -159,9 +160,12 @@ void PlayerControl::onKeyPressed(KeyCodec::Action a, Tempest::KeyEvent::KeyType 
     }
 
   if(fk>=0) {
+    // Left and Right steer a telekinesis item, so they must not end the cast
+    const bool steer = telekinesisItem!=nullptr && (fk==ActLeft || fk==ActRight);
     std::memset(actrl,0,sizeof(actrl));
     actrl[ActGeneric] = ctrl[KeyCodec::ActionGeneric];
     actrl[fk]         = true;
+    actrl[ActForward] = actrl[ActForward] || steer;
 
     ctrl[a] = true;
     return;
@@ -293,7 +297,9 @@ void PlayerControl::tickFocus() {
   }
 
 void PlayerControl::clearFocus() {
-  currentFocus = Focus();
+  currentFocus      = Focus();
+  telekinesisItem   = nullptr;
+  telekinesisLifted = false;
   }
 
 void PlayerControl::actionFocus(Npc& other) {
@@ -580,6 +586,7 @@ bool PlayerControl::tickMove(uint64_t dt) {
     return true;
 
   implMove(dt);
+  tickTelekinesis(*pl,*w,dt);
 
   float runAngle = pl->runAngle();
   if(runAngle!=0.f || std::fabs(runAngleDest)>0.01f) {
@@ -713,10 +720,8 @@ void PlayerControl::implMove(uint64_t dt) {
     }
 
   if(casting) {
-    if(!actrl[ActForward] || (Gothic::inst().version().game==1 && pl.attribute(ATR_MANA)==0)) {
-      casting = false;
-      pl.endCastSpell(true);
-      }
+    if(!actrl[ActForward] || (Gothic::inst().version().game==1 && pl.attribute(ATR_MANA)==0))
+      endCast(pl);
     return;
     }
 
@@ -805,6 +810,13 @@ void PlayerControl::implMove(uint64_t dt) {
         return;
         }
       case WeaponState::Mage: {
+        // Like the original, telekinesis does not start without an item to lift: the hero shrugs instead
+        auto spell = pl.inventory().activeWeapon();
+        if(spell!=nullptr && currentFocus.item==nullptr && Gothic::inst().world()->script().isTelekinesisSpell(spell->spellId())) {
+          pl.playAnimByName("T_DONTKNOW", BS_NONE);
+          actrl[ActForward] = false;
+          return;
+          }
         casting = (pl.beginCastSpell()==Npc::BC_Invest);
         if(!casting)
           actrl[ActForward] = false;
@@ -955,6 +967,83 @@ void PlayerControl::implMove(uint64_t dt) {
     assignRunAngle(pl,pl.rotation(),dt);
     }
   pl.setDirection(rot);
+  }
+
+void PlayerControl::endCast(Npc& pl) {
+  casting = false;
+  pl.endCastSpell(true,telekinesisLifted);
+  telekinesisLifted = false;
+  }
+
+Item* PlayerControl::telekinesisTarget(World& w) const {
+  Focus held;
+  held.item = telekinesisItem;
+  return w.validateFocus(held).item;
+  }
+
+void PlayerControl::tickTelekinesis(Npc& pl, World& w, uint64_t dt) {
+  // The Gothic 1 script invests mana while the engine lifts and steers the item.
+  constexpr float speed    = 100.f;  // cm per second
+  constexpr float holdDist = 100.f;
+
+  Item*       it     = telekinesisTarget(w);
+  const Item* spell  = pl.weaponState()==WeaponState::Mage ? pl.inventory().activeWeapon() : nullptr;
+  const bool  invest = casting && spell!=nullptr && pl.bodyStateMasked()==BS_CASTING && pl.activeSpellLevel()>0 &&
+                       w.script().isTelekinesisSpell(spell->spellId());
+  if(!invest) {
+    telekinesisItem = nullptr;
+    if(it!=nullptr)
+      it->setPhysicsEnable(w);
+    return;
+    }
+
+  if(it==nullptr) {
+    it = currentFocus.item;
+    if(it==nullptr)
+      return;
+    it->holdWithTelekinesis();
+    telekinesisItem   = it;
+    telekinesisLifted = true;
+    }
+
+  const float step = speed*float(dt)/1000.f;
+  const float side = float(int(ctrl[Action::Right] || ctrl[Action::RotateR]) - int(ctrl[Action::Left] || ctrl[Action::RotateL]));
+  const float ang  = pl.rotationRad();
+  auto pos = it->position();
+  auto dp  = pl.centerPosition()-pos;
+  dp.y = 0;
+  // The item keeps rising after it reaches the pull limit.
+  const float flat = dp.length();
+  if(flat>holdDist)
+    pos += dp*(std::min(step,flat-holdDist)/flat);
+  pos.y += step;
+  pos.x += std::sin(ang)*side*step;
+  pos.z -= std::cos(ang)*side*step;
+  it->setPosition(pos.x,pos.y,pos.z);
+  }
+
+void PlayerControl::finishTelekinesis() {
+  auto w = Gothic::inst().world();
+  if(w==nullptr)
+    return;
+
+  if(auto pl = w->player(); casting && pl!=nullptr) {
+    const auto* spell = pl->inventory().activeWeapon();
+    if(telekinesisLifted || (spell!=nullptr && w->script().isTelekinesisSpell(spell->spellId())))
+      endCast(*pl);
+    }
+
+  // Saved items load without physics, so settle the held item before saving or changing worlds.
+  auto it         = telekinesisTarget(*w);
+  telekinesisItem = nullptr;
+  if(it==nullptr)
+    return;
+  auto pos = it->position();
+  auto hit = w->physic()->ray(pos, pos-Tempest::Vec3(0,10000.f,0));
+  if(auto bbox = it->bBox(); hit.hasCol && bbox!=nullptr)
+    pos.y = hit.v.y-bbox[0].y;
+  it->setPosition(pos.x,pos.y,pos.z);
+  it->setPhysicsEnable(*w);
   }
 
 void PlayerControl::implMoveMobsi(Npc& pl, uint64_t /*dt*/) {
