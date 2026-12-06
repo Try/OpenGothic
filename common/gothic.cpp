@@ -175,6 +175,9 @@ Gothic::Gothic(GameModDescriptor desc) {
   if(!iniFile->has("INTERNAL", "vidResIndex")) {
     iniFile->set("INTERNAL", "vidResIndex", 0); // full-res
     }
+  if(!iniFile->has("INTERNAL", "soundProviderIndex")) {
+    iniFile->set("INTERNAL", "soundProviderIndex", 1); // GothicKit music
+    }
   {
   defaults.reset(new IniFile());
   defaults->set("GAME", "enableMouse",         1);
@@ -205,7 +208,8 @@ Gothic::Gothic(GameModDescriptor desc) {
   defaults->set("RENDERER_D3D", "zFogRadial", 1); // sunshafts
   defaults->set("ENGINE",       "zEnvMappingEnabled", 1); // reflections
   defaults->set("ENGINE",       "zCloudShadowScale", gpu.type==Tempest::DeviceType::Discrete); // ssao
-  defaults->set("INTERNAL",     "vidResIndex", 0); // full-res
+  defaults->set("INTERNAL",     "vidResIndex",        0); // full-res
+  defaults->set("INTERNAL",     "soundProviderIndex", 1); // GothicKit
 
   defaults->set("VIDEO", "zVidBrightness", 0.5f);
   defaults->set("VIDEO", "zVidContrast",   0.5f);

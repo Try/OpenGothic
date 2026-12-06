@@ -82,22 +82,31 @@ struct GameMusic::MusicProvider : Tempest::SoundProducer {
       const int cur  = currTags & (Tags::Std | Tags::Fgt | Tags::Thr);
       const int next = nextTags & (Tags::Std | Tags::Fgt | Tags::Thr);
 
-             //zenkit::MusicTransitionEffect embellishment = transtype;
-      zenkit::MusicTransitionEffect embellishment = zenkit::MusicTransitionEffect::NONE;
       if(next == Tags::Std) {
-        if(cur != Tags::Std)
-          embellishment = zenkit::MusicTransitionEffect::BREAK;
+        if(cur == Tags::Fgt) {
+          static auto ret = zenkit::MusicTransitionEffect::INTRO;
+          return ret;
+          }
+        if(cur == Tags::Thr) {
+          return zenkit::MusicTransitionEffect::GROOVE;
+          }
         }
       else if(next == Tags::Fgt) {
         if(cur == Tags::Thr)
-          embellishment = zenkit::MusicTransitionEffect::FILL;
+          return zenkit::MusicTransitionEffect::FILL;
         }
       else if(next == Tags::Thr) {
         if(cur == Tags::Fgt)
-          embellishment = zenkit::MusicTransitionEffect::NONE;
+          return zenkit::MusicTransitionEffect::NONE;
         }
 
-      return embellishment;
+      if(transtype == zenkit::MusicTransitionEffect::UNKNOWN ||
+         transtype == zenkit::MusicTransitionEffect::BREAK) {
+        // note: break is default in script - idk what is wrong
+        static auto ret = zenkit::MusicTransitionEffect::END;
+        return ret;
+        }
+      return transtype;
       }
 
     virtual void         playSegment(MusicSegment sgt, Tags currentTags) = 0;
@@ -284,7 +293,9 @@ struct GameMusic::GothicKitMusicProvider : GameMusic::MusicProvider {
   GothicKitMusicProvider(uint16_t rate, uint16_t channels) : GameMusic::MusicProvider(rate, channels) {
     /*
     Dm_setRandomNumberGenerator([](void*) -> uint32_t {
-      return 0;
+      static uint32_t seq = 0xFFFFFFFF;
+      seq++;
+      return seq;
       }, nullptr);
     */
 
