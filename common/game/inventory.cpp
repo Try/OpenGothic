@@ -76,7 +76,9 @@ void Inventory::Iterator::skipHidden() {
       ++at;
     }
   if(type==T_Ransack) {
-    while(at<it.size() && it[at]->isEquipped()) {
+    // Gothic I: equipped items can be looted, except equipped armour
+    const bool g1 = Gothic::inst().version().game==1;
+    while(at<it.size() && it[at]->isEquipped() && (!g1 || it[at]->isArmor())) {
       ++at;
       }
     }
