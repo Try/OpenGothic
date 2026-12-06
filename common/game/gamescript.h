@@ -15,6 +15,7 @@
 #include "game/definitions/svmdefinitions.h"
 #include "game/definitions/spelldefinitions.h"
 #include "game/aiouputpipe.h"
+#include "game/asyncspeech.h"
 #include "game/constants.h"
 #include "game/aistate.h"
 #include "game/questlog.h"
@@ -160,7 +161,7 @@ class GameScript final {
     std::string_view messageFromSvm(std::string_view id,int voice) const;
     std::string_view messageByName (std::string_view id) const;
     uint32_t         messageTime   (std::string_view id) const;
-    Tempest::Sound   messageSound  (std::string_view id) const;
+    auto             messageSound  (std::string_view id, bool sync = false) const -> std::shared_ptr<const Tempest::Sound>;
 
     void     printNothingToGet();
     float    tradeValueMultiplier() const { return tradeValMult; }
@@ -226,8 +227,6 @@ class GameScript final {
 
     bool aiOutput   (Npc &from, std::string_view name, bool overlay);
     bool aiOutputSvm(Npc &from, std::string_view name, bool overlay);
-
-    uint32_t implMessageTime(std::string_view id, const Tempest::Sound& warm) const;
 
     bool searchScheme(std::string_view sc, std::string_view listName);
 
@@ -473,6 +472,7 @@ class GameScript final {
     std::set<std::pair<size_t,size_t>>                          dlgKnownInfos;
     std::vector<std::shared_ptr<zenkit::IInfo>>                 dialogsInfo;
     zenkit::CutsceneLibrary                                     dialogs;
+    AsyncSpeech                                                 speech;
     std::unordered_map<size_t,AiState>                          aiStates;
     std::unique_ptr<AiOuputPipe>                                aiDefaultPipe;
 
@@ -484,9 +484,7 @@ class GameScript final {
     zenkit::DaedalusSymbol*                                     spellFxInstanceNames = nullptr;
     zenkit::DaedalusSymbol*                                     spellFxAniLetters = nullptr;
     std::string                                                 goldTxt;
-    float                                                       viewTimePerChar = 0.5;
     int32_t                                                     damCriticalMultiplier = 2;
-    mutable std::unordered_map<std::string,uint32_t>            msgTimings;
     size_t                                                      gilTblSize=0;
     size_t                                                      gilCount=0;
     std::vector<int32_t>                                        gilAttitudes;

@@ -112,11 +112,8 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
   worldEff.emplace_back(std::move(s));
   }
 
-Sound WorldSound::addDlgSound(std::string_view s, const Tempest::Vec3& pos, float range, uint64_t& timeLen) {
-  if(!isInListenerRange(pos,range))
-    return Sound();
-  auto snd = game.messageSound(s);
-  if(snd.isEmpty())
+Sound WorldSound::addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& pos, float range) {
+  if(snd.isEmpty() || !isInListenerRange(pos,range))
     return Sound();
 
   auto ret = implAddSound(game.loadSound(snd), pos, range);
@@ -129,7 +126,6 @@ Sound WorldSound::addDlgSound(std::string_view s, const Tempest::Vec3& pos, floa
   std::lock_guard<std::mutex> guard(sync);
   initSlot(*ret.val);
   ret.setVolume(fixupMultiplyer);
-  timeLen = snd.timeLength();
   effect.emplace_back(ret.val);
   return ret;
   }

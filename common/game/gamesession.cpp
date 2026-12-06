@@ -458,10 +458,10 @@ uint32_t GameSession::messageTime(std::string_view id) const {
   return vm->messageTime(id);
   }
 
-Tempest::Sound GameSession::messageSound(std::string_view id) const {
+auto GameSession::messageSound(std::string_view id, bool sync) const -> std::shared_ptr<const Tempest::Sound> {
   if(!vm)
-    return Tempest::Sound();
-  return vm->messageSound(id);
+    return std::make_shared<Tempest::Sound>();
+  return vm->messageSound(id,sync);
   }
 
 AiOuputPipe *GameSession::openDlgOuput(Npc &player, Npc &npc) {

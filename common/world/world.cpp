@@ -819,8 +819,8 @@ bool World::isInPfxRange(const Tempest::Vec3& p) const {
   return wview->isInPfxRange(p);
   }
 
-void World::addDlgSound(std::string_view s, const Tempest::Vec3& pos, float range, uint64_t& timeLen) {
-  auto sfx = wsound.addDlgSound(s,pos,range,timeLen);
+void World::addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& pos, float range) {
+  auto sfx = wsound.addDlgSound(snd,pos,range);
   sfx.play();
   }
 

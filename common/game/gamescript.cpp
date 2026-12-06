@@ -88,7 +88,7 @@ int GameScript::PerDist::at(PercType perc, int r) const {
 
 
 GameScript::GameScript(GameSession &owner)
-    :owner(owner), vm(createVm(Gothic::inst())) {
+    :owner(owner), vm(createVm(Gothic::inst())), speech(dialogs) {
   if (vm.global_self() == nullptr || vm.global_other() == nullptr || vm.global_item() == nullptr ||
       vm.global_victim() == nullptr || vm.global_hero() == nullptr)
     throw std::runtime_error("Cannot find script symbol SELF, OTHER, ITEM, VICTIM, or HERO! Cannot proceed!");
@@ -357,10 +357,8 @@ void GameScript::initCommon() {
     auto* tradeMul = vm.find_symbol_by_name("TRADE_VALUE_MULTIPLIER");
     tradeValMult   = tradeMul != nullptr ? tradeMul->get_float() : 1.0f;
 
-    auto* vtime     = vm.find_symbol_by_name("VIEW_TIME_PER_CHAR");
-    viewTimePerChar = vtime != nullptr ? vtime->get_float() : 550.f;
-    if(viewTimePerChar<=0.f)
-      viewTimePerChar = 550.f;
+    if(auto* vtime = vm.find_symbol_by_name("VIEW_TIME_PER_CHAR"))
+      speech.setViewTimePerChar(vtime->get_float());
 
     ItKE_lockpick     = vm.find_symbol_by_name("ItKE_lockpick");
     B_RefreshAtInsert = vm.find_symbol_by_name("B_RefreshAtInsert");
@@ -372,7 +370,6 @@ void GameScript::initCommon() {
       }
     //
     tradeValMult    = 1.f;
-    viewTimePerChar = 550.f;
     ItKE_lockpick   = vm.find_symbol_by_name("itkelockpick");
     }
 
@@ -1294,24 +1291,37 @@ std::string_view GameScript::spellCastAnim(Npc&, Item &it) {
   }
 
 bool GameScript::aiOutput(Npc &npc, std::string_view outputname, bool overlay) {
-  uint64_t dt = 0;
+  if(outputname.empty())
+    return true;
 
-  world().addDlgSound(outputname, npc.mapHeadBone(), WorldSound::talkRange, dt);
-  npc.setAiOutputBarrier(messageTime(outputname),overlay);
+  const auto pos     = npc.mapHeadBone();
+  const auto audible = world().isInSfxRange(pos) && (npc.processPolicy() < NpcProcessPolicy::AiFar);
 
+  if(!audible) {
+    // don't waste CPU on far-away svm-talks
+    auto duration = speech.messageTimeCached(outputname);
+    if(overlay)
+      svmBarrier = tickCount()+duration;
+    npc.setAiOutputBarrier(duration, overlay);
+    return true;
+    }
+
+  auto sound = speech.messageSound(outputname);
+  if(!sound)
+    return false;
+  auto duration = speech.messageTime(outputname);
+  if(overlay)
+    svmBarrier = tickCount()+duration;
+  npc.setAiOutputBarrier(duration, overlay);
+  npc.startFaceAnim("VISEME", 1, duration);
+  world().addDlgSound(*sound, pos, WorldSound::talkRange);
   return true;
   }
 
 bool GameScript::aiOutputSvm(Npc &npc, std::string_view outputname, bool overlay) {
-  if(overlay) {
-    if(tickCount()<svmBarrier)
-      return true;
-    svmBarrier = tickCount()+messageTime(outputname);
-    }
-
-  if(!outputname.empty())
-    return aiOutput(npc,outputname,overlay);
-  return true;
+  if(overlay && tickCount() < svmBarrier)
+    return true;
+  return aiOutput(npc, outputname, overlay);
   }
 
 bool GameScript::isDead(const Npc &pl) {
@@ -1335,50 +1345,15 @@ std::string_view GameScript::messageFromSvm(std::string_view id, int voice) cons
   }
 
 std::string_view GameScript::messageByName(std::string_view id) const {
-  auto blk = dialogs.block_by_name(id);
-  if(blk == nullptr)
-    return "";
-  auto msg = blk->get_message();
-  if(msg == nullptr)
-    return "";
-  return msg->text;
+  return speech.messageByName(id);
   }
 
 uint32_t GameScript::messageTime(std::string_view id) const {
-  return implMessageTime(id, Tempest::Sound());
+  return speech.messageTime(id);
   }
 
-Tempest::Sound GameScript::messageSound(std::string_view id) const {
-  string_frm name(id, ".WAV");
-  auto       s = Resources::loadSoundBuffer(name);
-  implMessageTime(id, s);
-  return s;
-  }
-
-uint32_t GameScript::implMessageTime(std::string_view id, const Tempest::Sound& warm) const {
-  static std::string tmp;
-  tmp.assign(id);
-
-  uint32_t& time = msgTimings[tmp];
-  if(time>0)
-    return time;
-
-  auto*          s = &warm;
-  Tempest::Sound miss;
-  if(warm.isEmpty()) {
-    string_frm name(id,".WAV");
-    miss = Resources::loadSoundBuffer(name);
-    s    = &miss;
-    }
-
-  if(s->timeLength()>0) {
-    time = uint32_t(s->timeLength());
-    } else {
-    auto txt = messageByName(id);
-    time = uint32_t(float(txt.length())*viewTimePerChar);
-    time = std::min(time, 16000u);
-    }
-  return time;
+auto GameScript::messageSound(std::string_view id, bool sync) const -> std::shared_ptr<const Tempest::Sound> {
+  return speech.messageSound(id,sync);
   }
 
 void GameScript::printNothingToGet() {
@@ -1499,6 +1474,7 @@ uint64_t GameScript::tickCount() const {
   }
 
 void GameScript::tick(uint64_t dt) {
+  speech.tick(tickCount());
   if(dma!=nullptr)
     dma->tick(dt);
   }

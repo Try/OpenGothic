@@ -426,10 +426,6 @@ bool Npc::performOutput(const AiQueue::AiAction &act) {
     return false;
   if(aiOutputBarrier>owner.tickCount() && act.target==this && !isPlayer())
     return false;
-  if(aiPolicy>=NpcProcessPolicy::AiFar)
-    return true; // don't waste CPU on far-away svm-talks
-  //if(act.act!=AI_OutputSvmOverlay && bodyStateMasked()!=BS_STAND)
-  //  return false;
   if(act.act==AI_Output           && outputPipe->output   (*this,act.s0))
     return true;
   auto svm = owner.script().messageFromSvm(act.s0,hnpc->voice);
@@ -2728,16 +2724,6 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
     case AI_OutputSvm:
     case AI_OutputSvmOverlay:{
       if(performOutput(act)) {
-        if(aiPolicy!=NpcProcessPolicy::AiFar2) {
-          uint64_t msgTime = 0;
-          if(act.act==AI_Output) {
-            msgTime = owner.script().messageTime(act.s0);
-            } else {
-            auto svm = owner.script().messageFromSvm(act.s0, hnpc->voice);
-            msgTime  = owner.script().messageTime(svm);
-            }
-          visual.startFaceAnim(*this,"VISEME",1,msgTime);
-          }
         if(act.act!=AI_OutputSvmOverlay) {
           visual.startAnimDialog(*this);
           visual.setAnimRotate(*this,0);
