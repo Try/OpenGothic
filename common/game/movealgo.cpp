@@ -925,13 +925,16 @@ void MoveAlgo::onMoveFailed(const Tempest::Vec3& dp, const DynamicWorld::Collisi
   const float stp     = speed*float(dt)/1000.f;
   const float val     = Tempest::Vec3::dotProduct(ortho,info.normal);
   const bool  forward = isForward(dp);
-  const bool  bump    = checkLastBounce();
+  const bool  bump    = checkLastBounce() && (npc.processPolicy()!=NpcProcessPolicy::AiFar2 || npc.moveHint()!=Npc::GT_No);
 
   if(info.vob!=nullptr && forward && npc.interactive()!=info.vob) {
     npc.setDetectedMob(info.vob);
     npc.perceptionProcess(npc,nullptr,0,PERC_MOVEMOB);
-    if(npc.moveHint()==Npc::GT_No)
-      return;
+    }
+
+  if(npc.moveHint() == Npc::GT_No && npc.processPolicy() > NpcProcessPolicy::AiNormal) {
+    // far away interactions. Normally causes issues if npc's have spawns close to one another
+    return;
     }
 
   if(forward && !info.preFall && npc.currentTarget==info.npc && npc.bodyStateMasked()==BS_HIT) {
@@ -945,7 +948,7 @@ void MoveAlgo::onMoveFailed(const Tempest::Vec3& dp, const DynamicWorld::Collisi
     lastBounce = npc.world().tickCount();
     if(info.npc!=nullptr)
       lastBounce += 800; else
-      lastBounce += 750;
+      lastBounce += 1500;
     }
 
   if(std::abs(val)>=threshold && !info.preFall && bump) {
