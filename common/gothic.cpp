@@ -721,24 +721,6 @@ const CameraDefinitions& Gothic::cameraDef() {
   return *instance->camDef;
   }
 
-std::string_view Gothic::messageFromSvm(std::string_view id, int voice) const {
-  if(!game)
-    return "";
-  return game->messageFromSvm(id,voice);
-  }
-
-std::string_view Gothic::messageByName(std::string_view id) const {
-  if(!game)
-    return "";
-  return game->messageByName(id);
-  }
-
-uint32_t Gothic::messageTime(std::string_view id) const {
-  if(!game)
-    return 0;
-  return game->messageTime(id);
-  }
-
 std::string_view Gothic::defaultWorld() const {
   return wrldDef;
   }

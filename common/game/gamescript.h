@@ -10,6 +10,7 @@
 
 #include <Tempest/Matrix4x4>
 #include <Tempest/Painter>
+#include <Tempest/Sound>
 
 #include "game/definitions/svmdefinitions.h"
 #include "game/definitions/spelldefinitions.h"
@@ -159,6 +160,7 @@ class GameScript final {
     std::string_view messageFromSvm(std::string_view id,int voice) const;
     std::string_view messageByName (std::string_view id) const;
     uint32_t         messageTime   (std::string_view id) const;
+    Tempest::Sound   messageSound  (std::string_view id) const;
 
     void     printNothingToGet();
     float    tradeValueMultiplier() const { return tradeValMult; }
@@ -174,7 +176,7 @@ class GameScript final {
 
     void      eventPlayAni(Npc& npc, std::string_view ani);
 
-  private:
+    private:
     template<typename T>
     struct DetermineSignature {
       using signature = void();
@@ -224,6 +226,8 @@ class GameScript final {
 
     bool aiOutput   (Npc &from, std::string_view name, bool overlay);
     bool aiOutputSvm(Npc &from, std::string_view name, bool overlay);
+
+    uint32_t implMessageTime(std::string_view id, const Tempest::Sound& warm) const;
 
     bool searchScheme(std::string_view sc, std::string_view listName);
 

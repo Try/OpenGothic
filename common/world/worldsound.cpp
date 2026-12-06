@@ -115,7 +115,7 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
 Sound WorldSound::addDlgSound(std::string_view s, const Tempest::Vec3& pos, float range, uint64_t& timeLen) {
   if(!isInListenerRange(pos,range))
     return Sound();
-  auto snd = Resources::loadSoundBuffer(s);
+  auto snd = game.messageSound(s);
   if(snd.isEmpty())
     return Sound();
 

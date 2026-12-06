@@ -2733,8 +2733,8 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
           if(act.act==AI_Output) {
             msgTime = owner.script().messageTime(act.s0);
             } else {
-            auto svm  = owner.script().messageFromSvm(act.s0,hnpc->voice);
-            msgTime   = owner.script().messageTime(svm);
+            auto svm = owner.script().messageFromSvm(act.s0, hnpc->voice);
+            msgTime  = owner.script().messageTime(svm);
             }
           visual.startFaceAnim(*this,"VISEME",1,msgTime);
           }

@@ -441,21 +441,27 @@ void GameSession::dialogExec(const GameScript::DlgChoice &dlg, Npc& player, Npc&
   }
 
 std::string_view GameSession::messageFromSvm(std::string_view id, int voice) const {
-  if(!wrld)
+  if(!vm)
     return "";
   return vm->messageFromSvm(id,voice);
   }
 
 std::string_view GameSession::messageByName(std::string_view id) const {
-  if(!wrld)
+  if(!vm)
     return "";
   return vm->messageByName(id);
   }
 
 uint32_t GameSession::messageTime(std::string_view id) const {
-  if(!wrld)
+  if(!vm)
     return 0;
   return vm->messageTime(id);
+  }
+
+Tempest::Sound GameSession::messageSound(std::string_view id) const {
+  if(!vm)
+    return Tempest::Sound();
+  return vm->messageSound(id);
   }
 
 AiOuputPipe *GameSession::openDlgOuput(Npc &player, Npc &npc) {

@@ -1294,10 +1294,9 @@ std::string_view GameScript::spellCastAnim(Npc&, Item &it) {
   }
 
 bool GameScript::aiOutput(Npc &npc, std::string_view outputname, bool overlay) {
-  string_frm name(outputname,".WAV");
-  uint64_t   dt = 0;
+  uint64_t dt = 0;
 
-  world().addDlgSound(name, npc.mapHeadBone(), WorldSound::talkRange, dt);
+  world().addDlgSound(outputname, npc.mapHeadBone(), WorldSound::talkRange, dt);
   npc.setAiOutputBarrier(messageTime(outputname),overlay);
 
   return true;
@@ -1346,6 +1345,17 @@ std::string_view GameScript::messageByName(std::string_view id) const {
   }
 
 uint32_t GameScript::messageTime(std::string_view id) const {
+  return implMessageTime(id, Tempest::Sound());
+  }
+
+Tempest::Sound GameScript::messageSound(std::string_view id) const {
+  string_frm name(id, ".WAV");
+  auto       s = Resources::loadSoundBuffer(name);
+  implMessageTime(id, s);
+  return s;
+  }
+
+uint32_t GameScript::implMessageTime(std::string_view id, const Tempest::Sound& warm) const {
   static std::string tmp;
   tmp.assign(id);
 
@@ -1353,10 +1363,16 @@ uint32_t GameScript::messageTime(std::string_view id) const {
   if(time>0)
     return time;
 
-  string_frm name(id,".WAV");
-  auto s = Resources::loadSoundBuffer(name);
-  if(s.timeLength()>0) {
-    time = uint32_t(s.timeLength());
+  auto*          s = &warm;
+  Tempest::Sound miss;
+  if(warm.isEmpty()) {
+    string_frm name(id,".WAV");
+    miss = Resources::loadSoundBuffer(name);
+    s    = &miss;
+    }
+
+  if(s->timeLength()>0) {
+    time = uint32_t(s->timeLength());
     } else {
     auto txt = messageByName(id);
     time = uint32_t(float(txt.length())*viewTimePerChar);
