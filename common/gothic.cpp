@@ -401,7 +401,7 @@ SoundFx *Gothic::loadSoundFx(std::string_view name) {
     return &it->second;
 
   try {
-    auto ret = sndFxCache.emplace(name,SoundFx(name));
+    auto ret = sndFxCache.emplace(name, SoundFx(*soundDef, name));
     return &ret.first->second;
     }
   catch(...) {

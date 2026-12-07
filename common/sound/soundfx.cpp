@@ -17,8 +17,8 @@ SoundFx::SoundVar::SoundVar(const float vol, Tempest::Sound &&snd)
   :snd(std::move(snd)),vol(vol/127.f){
   }
 
-SoundFx::SoundFx(std::string_view s) {
-  implLoad(s);
+SoundFx::SoundFx(const SoundDefinitions& sfxDef, std::string_view s) {
+  implLoad(sfxDef, s);
   if(inst.size()!=0)
     return;
   // lowcase?
@@ -26,7 +26,7 @@ SoundFx::SoundFx(std::string_view s) {
   for(auto& i:name)
     i = char(std::toupper(i));
 
-  implLoad(name);
+  implLoad(sfxDef, name);
   if(inst.size()!=0)
     return;
 
@@ -56,19 +56,19 @@ Tempest::SoundEffect SoundFx::load(Tempest::SoundDevice &dev, bool& loop) const 
   return effect;
   }
 
-void SoundFx::implLoad(std::string_view s) {
-  auto& sfx = Gothic::sfx()[s];
+void SoundFx::implLoad(const SoundDefinitions& sfxDef, std::string_view s) {
+  auto& sfx = sfxDef[s];
   auto  snd = Resources::loadSoundBuffer(sfx.file);
 
   if(!snd.isEmpty())
     inst.emplace_back(sfx,std::move(snd));
-  loadVariants(s);
+  loadVariants(sfxDef, s);
   }
 
-void SoundFx::loadVariants(std::string_view s) {
-  for(int i=1;i<100;++i) {
+void SoundFx::loadVariants(const SoundDefinitions& sfxDef, std::string_view s) {
+  for(int i=1; i<100; ++i) {
     string_frm name(s,"_A",i);
-    auto& sfx = Gothic::sfx()[name];
+    auto& sfx = sfxDef[name];
     auto  snd = Resources::loadSoundBuffer(sfx.file);
     if(snd.isEmpty())
       break;
