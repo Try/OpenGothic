@@ -1259,6 +1259,7 @@ void MainWindow::render(){
       lastly - camera position
       */
     const uint64_t dt = tick();
+    Gothic::inst().tickGlobalSounds();
     updateAnimation(dt);
     tickCamera(dt);
 

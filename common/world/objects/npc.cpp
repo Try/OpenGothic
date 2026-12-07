@@ -1909,24 +1909,21 @@ void Npc::implSetFightMode(const Animation::EvCount& ev) {
     if(auto melee = invent.currentMeleeWeapon()) {
       auto at = centerPosition();
       if(melee->handle().material==ItemMaterial::MAT_METAL)
-        sfxWeapon = ::Sound(owner,::Sound::T_Regular,"UNDRAWSOUND_ME.WAV",at,2500,false); else
-        sfxWeapon = ::Sound(owner,::Sound::T_Regular,"UNDRAWSOUND_WO.WAV",at,2500,false);
-      sfxWeapon.play();
+        sfxWeapon = owner.addSoundHandle(WorldSound::T_Regular, "UNDRAWSOUND_ME.WAV", at, 2500, false); else
+        sfxWeapon = owner.addSoundHandle(WorldSound::T_Regular, "UNDRAWSOUND_WO.WAV", at, 2500, false);
       }
     }
   else if(ev.weaponCh==zenkit::MdsFightMode::SINGLE_HANDED || ev.weaponCh==zenkit::MdsFightMode::DUAL_HANDED) {
     if(auto melee = invent.currentMeleeWeapon()) {
       auto at = centerPosition();
       if(melee->handle().material==ItemMaterial::MAT_METAL)
-        sfxWeapon = ::Sound(owner,::Sound::T_Regular,"DRAWSOUND_ME.WAV",at,2500,false); else
-        sfxWeapon = ::Sound(owner,::Sound::T_Regular,"DRAWSOUND_WO.WAV",at,2500,false);
-      sfxWeapon.play();
+        sfxWeapon = owner.addSoundHandle(WorldSound::T_Regular, "DRAWSOUND_ME.WAV", at, 2500, false); else
+        sfxWeapon = owner.addSoundHandle(WorldSound::T_Regular, "DRAWSOUND_WO.WAV", at, 2500, false);
       }
     }
   else if(ev.weaponCh==zenkit::MdsFightMode::BOW || ev.weaponCh==zenkit::MdsFightMode::CROSSBOW) {
     auto at = centerPosition();
-    sfxWeapon = ::Sound(owner,::Sound::T_Regular,"DRAWSOUND_BOW",at,2500,false);
-    sfxWeapon.play();
+    sfxWeapon = owner.addSoundHandle(WorldSound::T_Regular, "DRAWSOUND_BOW", at, 2500, false);
     }
   dropTorch();
   visual.stopDlgAnim(*this);
@@ -2070,7 +2067,7 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
 
   hitResult = DamageCalculator::damageValue(other,*this,b,isSpell,dmg,bMask);
   if(!isSpell && !isDown() && hitResult.hasHit)
-    owner.addWeaponHitEffect(other,b,*this).play();
+    owner.addWeaponHitEffect(other,b,*this);
 
   if(hitResult.hasHit) {
     auto state = bodyStateMasked();
@@ -3078,15 +3075,13 @@ void Npc::setAiOutputBarrier(uint64_t dt, bool overlay) {
   }
 
 void Npc::emitSoundEffect(std::string_view sound, float range, bool freeSlot) {
-  auto sfx = ::Sound(owner,::Sound::T_Regular,sound,centerPosition(),range,freeSlot);
-  sfx.play();
+  owner.addSound(WorldSound::T_Regular, sound, centerPosition(), range, freeSlot);
   }
 
 void Npc::emitSoundGround(std::string_view sound, float range, bool freeSlot) {
   auto mat = mvAlgo.groundMaterial();
   string_frm buf(sound, "_", Material::materialName(mat));
-  auto sfx = ::Sound(owner,::Sound::T_Regular,buf,{x,y,z},range,freeSlot);
-  sfx.play();
+  owner.addSound(WorldSound::T_Regular, buf, position(), range, freeSlot);
   }
 
 void Npc::emitSoundSVM(std::string_view svm) {
@@ -4607,7 +4602,7 @@ bool Npc::canSeeNpc(const Npc &oth, bool freeLos) const {
 
 bool Npc::canSeeSource() const {
   const auto head = visual.mapHeadBone();
-  const bool ret  = owner.sound()->canSeeSource(head);
+  const bool ret  = owner.canSeeSoundSource(head);
   if(ret)
     return ret;
   if(currentLookAtNpc!=nullptr)

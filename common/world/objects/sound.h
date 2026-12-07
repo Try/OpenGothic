@@ -4,13 +4,7 @@
 
 class Sound final {
   public:
-    enum Type : uint8_t {
-      T_Regular,
-      T_3D,
-      };
     Sound();
-    Sound(World& owner, Type t, std::string_view s, const Tempest::Vec3& pos, float range, bool freeSlot);
-
     Sound(Sound&& other);
     Sound& operator = (Sound&& other);
     ~Sound();

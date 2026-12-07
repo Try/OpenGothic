@@ -13,7 +13,6 @@
 #include "world.h"
 #include "gamemusic.h"
 #include "gothic.h"
-#include "resources.h"
 
 const float WorldSound::maxDist   = 7000; // 70 meters
 const float WorldSound::talkRange = 2000;
@@ -131,6 +130,54 @@ Sound WorldSound::addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& po
   initSlot(*ret.val);
   ret.setVolume(fixupMultiplyer);
   effect.emplace_back(ret.val);
+  return ret;
+  }
+
+bool WorldSound::hasFreeSoundSlot(const std::string& name) const {
+  std::lock_guard<std::mutex> guard(sync);
+  auto slot = this->freeSlot.find(name);
+  if(slot != this->freeSlot.end() && !slot->second->eff.isFinished())
+    return false;
+  return true;
+  }
+
+Sound WorldSound::addSound(SoundType type, const SoundFx& snd, const Tempest::Vec3& pos, float range,
+                           bool freeSlot, std::string_view slot, float volumeMul) {
+  if(!isInListenerRange(pos, range))
+    return Sound();
+
+  auto name = freeSlot ? std::string(slot) : std::string();
+  if(freeSlot && !hasFreeSoundSlot(name))
+    return Sound();
+
+  auto ret = implAddSound(snd, pos, range);
+  if(ret.isEmpty())
+    return ret;
+
+  std::lock_guard<std::mutex> guard(sync);
+  initSlot(*ret.val);
+
+  switch(type) {
+    case SoundType::T_Ambient:
+    case SoundType::T_Regular: {
+      if(freeSlot) {
+        this->freeSlot[std::move(name)] = ret.val;
+        } else {
+        effect.emplace_back(ret.val);
+        }
+      break;
+      }
+    case SoundType::T_3D: {
+      effect3d.emplace_back(ret.val);
+      break;
+      }
+    }
+
+  ret.setVolume(ret.volume() * volumeMul);
+  if(type==T_Ambient) {
+    ret.setAmbient(true);
+    }
+  ret.play();
   return ret;
   }
 
@@ -356,6 +403,6 @@ bool WorldSound::canSeeSource(const Tempest::Vec3& p) const {
 void WorldSound::aiOutput(const Tempest::Vec3& pos, std::string_view outputname) {
   if(isInListenerRange(pos,talkRange)){
     std::lock_guard<std::mutex> guard(sync);
-    Gothic::inst().emitGlobalSound(Resources::loadSoundBuffer(string_frm(outputname,".wav")));
+    Gothic::inst().emitGlobalSoundWav(string_frm(outputname,".WAV"));
     }
   }

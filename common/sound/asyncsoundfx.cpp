@@ -1,0 +1,239 @@
+#include "asyncsoundfx.h"
+
+#include <Tempest/Log>
+
+#include "utils/fileext.h"
+#include "utils/workers.h"
+
+#include "world/objects/sound.h"
+#include "world/world.h"
+
+AsyncSoundFx::AsyncSoundFx(Tempest::SoundDevice& sndDev)
+  :sndDev(sndDev), worker(&AsyncSoundFx::run, this) {
+  }
+
+AsyncSoundFx::~AsyncSoundFx() {
+  {
+    std::lock_guard lock(sync);
+    stopped = true;
+  }
+  wake.notify_all();
+  worker.join();
+  }
+
+SoundFx* AsyncSoundFx::loadSoundFx(const SoundDefinitions& definitions, std::string_view name) {
+  std::vector<uint8_t> bytes;
+  return loadSound(&definitions, name, bytes);
+  }
+
+SoundFx* AsyncSoundFx::loadSound(const SoundDefinitions* definitions, std::string_view name, std::vector<uint8_t>& bytes) {
+  if(name.empty())
+    return nullptr;
+
+  auto& cache = definitions != nullptr ? sndFxCache : sndWavCache;
+  auto  key   = std::string(name);
+  {
+    std::lock_guard lock(cacheSync);
+    auto            it = cache.find(key);
+    if(it != cache.end())
+      return &it->second;
+  }
+
+  try {
+    auto snd = definitions != nullptr ? SoundFx(*definitions, name, bytes)
+                                      : SoundFx(SoundFx::loadBuffer(name, bytes));
+    std::lock_guard lock(cacheSync);
+    auto            ret = cache.try_emplace(std::move(key), std::move(snd));
+    return &ret.first->second;
+    }
+  catch(...) {
+    Tempest::Log::e("unable to load soundfx \"", name, "\"");
+    return nullptr;
+    }
+  }
+
+void AsyncSoundFx::emitGlobalSound(const SoundFx* sfx) {
+  if(sfx == nullptr)
+    return;
+
+  Task task;
+  task.taskType = T_GlobalSound;
+  task.sfx      = sfx;
+  enqueue(std::move(task));
+  }
+
+void AsyncSoundFx::emitGlobalSound(const Tempest::Sound& sfx) {
+  if(sfx.isEmpty())
+    return;
+
+  Task task;
+  task.taskType = T_GlobalBuf;
+  task.buffer.emplace(sndDev.load(sfx));
+  enqueue(std::move(task));
+  }
+
+void AsyncSoundFx::playGlobalSound(Tempest::SoundEffect sound) {
+  sound.play();
+  for(size_t i = 0; i < sndStorage.size();) {
+    if(sndStorage[i].isFinished()) {
+      sndStorage[i] = std::move(sndStorage.back());
+      sndStorage.pop_back();
+      } else {
+      ++i;
+      }
+    }
+  sndStorage.push_back(std::move(sound));
+  }
+
+void AsyncSoundFx::emitGlobalSound(std::string_view wav) {
+  if(wav.empty())
+    return;
+
+  Task task;
+  task.taskType = T_GlobalBuf;
+  task.name     = wav;
+  enqueueLoad(std::move(task));
+  }
+
+void AsyncSoundFx::emitGlobalSound(const SoundDefinitions* definitions, std::string_view name) {
+  if(name.empty() || definitions == nullptr)
+    return;
+
+  Task task;
+  task.taskType    = T_GlobalSound;
+  task.definitions = definitions;
+  task.name        = name;
+  enqueueLoad(std::move(task));
+  }
+
+Sound AsyncSoundFx::emitWorldSound(const SoundDefinitions* definitions, WorldSound::SoundType type, std::string_view s,
+                                   const Tempest::Vec3& pos, float range, bool freeSlot, float volumeMul, World* immediate) {
+  if(s.empty())
+    return Sound();
+
+  Task task;
+  task.taskType    = T_WorldSound;
+  task.definitions = definitions;
+  task.name        = s;
+  task.type        = type;
+  task.pos         = pos;
+  task.range       = range;
+  task.freeSlot    = freeSlot;
+  task.volumeMul   = volumeMul;
+  if(immediate == nullptr) {
+    enqueueLoad(std::move(task));
+    return Sound();
+    }
+
+  std::vector<uint8_t> bytes;
+  if(!load(task, bytes))
+    return Sound();
+
+  return immediate->addSound(task.type, *task.sfx, task.pos, task.range, task.freeSlot, task.name, task.volumeMul);
+  }
+
+void AsyncSoundFx::enqueue(Task task) {
+  std::lock_guard lock(sync);
+  taskQueue.push_back(std::move(task));
+  }
+
+void AsyncSoundFx::enqueueLoad(Task task) {
+  {
+    std::lock_guard lock(sync);
+    task.worldGeneration = worldGeneration;
+    loadQueue.push_back(std::move(task));
+  }
+  wake.notify_one();
+  }
+
+void AsyncSoundFx::tick(World* world) {
+  std::unique_lock lock(sync);
+  if(taskQueue.empty())
+    return;
+
+  std::list<Task> pending;
+  if(world != nullptr) {
+    pending.swap(taskQueue);
+    } else {
+    for(auto i = taskQueue.begin(); i != taskQueue.end();) {
+      auto current = i++;
+      if(current->taskType != T_WorldSound)
+        pending.splice(pending.end(), taskQueue, current);
+      }
+    }
+  lock.unlock();
+
+  for(auto& task : pending) {
+    switch(task.taskType) {
+      case T_GlobalSound: {
+        bool loop = false;
+        playGlobalSound(task.sfx->load(sndDev, loop));
+        break;
+        }
+      case T_GlobalBuf: {
+        if(task.buffer) {
+          playGlobalSound(std::move(*task.buffer));
+          } else {
+          playGlobalSound(sndDev.load(task.wav));
+          }
+        break;
+        }
+      case T_WorldSound:
+        world->addSound(task.type, *task.sfx, task.pos, task.range, task.freeSlot, task.name, task.volumeMul);
+        break;
+      }
+    }
+  }
+
+void AsyncSoundFx::clearLocalSounds() {
+  std::lock_guard lock(sync);
+  ++worldGeneration;
+  const auto isLocal = [](const Task& task) { return task.taskType == T_WorldSound; };
+  taskQueue.remove_if(isLocal);
+  loadQueue.remove_if(isLocal);
+  }
+
+bool AsyncSoundFx::load(Task& task, std::vector<uint8_t>& bytes) {
+  if(task.taskType == T_GlobalBuf) {
+    task.wav = SoundFx::loadBuffer(task.name, bytes);
+    return !task.wav.isEmpty();
+    }
+
+  const bool wav = task.taskType == T_WorldSound && FileExt::hasExt(task.name, "WAV");
+  if(!wav && task.definitions == nullptr)
+    return false;
+
+  task.sfx = loadSound(wav ? nullptr : task.definitions, task.name, bytes);
+  return task.sfx != nullptr;
+  }
+
+void AsyncSoundFx::run() {
+  Workers::setThreadName("Sound FX loader");
+
+  std::vector<uint8_t> bytes;
+  std::list<Task>      pending;
+  std::unique_lock lock(sync);
+  for(;;) {
+    wake.wait(lock, [this] { return stopped || !loadQueue.empty(); });
+    if(stopped)
+      return;
+
+    pending.splice(pending.end(), loadQueue, loadQueue.begin());
+    auto& task = pending.front();
+    lock.unlock();
+    bool ready = false;
+    try {
+      ready = load(task, bytes);
+      }
+    catch(...) {
+      Tempest::Log::e("unable to load sound \"", task.name, "\"");
+      }
+    lock.lock();
+
+    if(ready && (task.taskType != T_WorldSound || task.worldGeneration == worldGeneration)) {
+      taskQueue.splice(taskQueue.end(), pending);
+      } else {
+      pending.clear();
+      }
+    }
+  }

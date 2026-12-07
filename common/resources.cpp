@@ -5,7 +5,6 @@
 #include <Tempest/Device>
 #include <Tempest/Dir>
 #include <Tempest/Application>
-#include <Tempest/Sound>
 #include <Tempest/SoundEffect>
 #include <Tempest/TextCodec>
 #include <Tempest/Log>
@@ -76,7 +75,6 @@ Resources::Resources(Tempest::Device &device)
   // switch-build
   dxMusic->addPath(Gothic::nestedPath({u"_work",u"Data",u"Music"},Dir::FT_Dir));
 
-  fBuff .reserve(8*1024*1024);
   ddsBuf.reserve(8*1024*1024);
 
   {
@@ -196,6 +194,7 @@ bool Resources::hasFile(std::string_view name) {
   }
 
 bool Resources::getFileData(std::string_view name, std::vector<uint8_t> &dat) {
+  std::lock_guard<std::recursive_mutex> g(inst->sync);
   dat.clear();
 
   const auto* entry = Resources::vdfsIndex().find(name);
@@ -701,23 +700,6 @@ DmSegment* Resources::implLoadMusicSegment(char const* name) {
   return sgt;
   }
 
-Tempest::Sound Resources::implLoadSoundBuffer(std::string_view name) {
-  if(name.empty())
-    return Tempest::Sound();
-
-  if(!getFileData(name,fBuff))
-    return Tempest::Sound();
-  try {
-    Tempest::MemReader rd(fBuff.data(),fBuff.size());
-    return Tempest::Sound(rd);
-    }
-  catch(...) {
-    auto cname = std::string (name);
-    Log::e("unable to load sound \"",cname,"\"");
-    return Tempest::Sound();
-    }
-  }
-
 GthFont &Resources::implLoadFont(std::string_view name, FontType type, const float scale) {
   std::lock_guard<std::recursive_mutex> g(inst->syncFont);
 
@@ -913,11 +895,6 @@ const Animation* Resources::loadAnimation(std::string_view name) {
   auto ret     = t.get();
   cache[cname] = std::move(t);
   return ret;
-  }
-
-Tempest::Sound Resources::loadSoundBuffer(std::string_view name) {
-  std::lock_guard<std::recursive_mutex> g(inst->sync);
-  return inst->implLoadSoundBuffer(name);
   }
 
 Dx8::PatternList Resources::loadDxMusic(std::string_view name) {

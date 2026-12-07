@@ -3383,13 +3383,9 @@ bool GameScript::infomanager_hasfinished() {
   return !owner.isInDialog();
   }
 
-void GameScript::snd_play(std::string_view fileS) {
+void GameScript::snd_play(std::string_view file) {
   if(aiProcessPolicy>=NpcProcessPolicy::AiFar2)
     return;
-
-  std::string file {fileS};
-  for(auto& c:file)
-    c = char(std::toupper(c));
   Gothic::inst().emitGlobalSound(file);
   }
 
@@ -3397,14 +3393,13 @@ void GameScript::snd_play3d(std::shared_ptr<zenkit::INpc> npcRef, std::string_vi
   if(aiProcessPolicy>=NpcProcessPolicy::AiFar2)
     return;
 
-  std::string file {fileS};
-  Npc*        npc  = findNpc(npcRef);
+  Npc* npc = findNpc(npcRef);
   if(npc==nullptr)
     return;
+  std::string file {fileS}; //fixme: downstream
   for(auto& c:file)
     c = char(std::toupper(c));
-  auto sfx = ::Sound(*owner.world(),::Sound::T_3D,file,npc->centerPosition(),0.f,false);
-  sfx.play();
+  owner.world()->addSound(WorldSound::T_3D, file, npc->centerPosition(), 0.f, false);
   }
 
 void GameScript::exitsession() {

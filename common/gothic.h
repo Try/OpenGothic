@@ -10,6 +10,7 @@
 #include <zenkit/DaedalusVm.hh>
 
 #include "game/gamesession.h"
+#include "sound/asyncsoundfx.h"
 #include "world/world.h"
 #include "ui/documentmenu.h"
 #include "ui/chapterscreen.h"
@@ -108,7 +109,6 @@ class Gothic final {
     void         setLoadingProgress(int v);
 
     SoundFx*     loadSoundFx   (std::string_view name);
-    SoundFx*     loadSoundWavFx(std::string_view name);
 
     auto         loadParticleFx(std::string_view name, bool relaxed=false) -> const ParticleFx*;
     auto         loadParticleFx(const ParticleFx* base, const VisualFx::Key* key) -> const ParticleFx*;
@@ -117,8 +117,10 @@ class Gothic final {
     void         emitGlobalSound(std::string_view   sfx);
     void         emitGlobalSound(const SoundFx*     sfx);
     void         emitGlobalSound(const Tempest::Sound& sfx);
-
     void         emitGlobalSoundWav(std::string_view wav);
+
+    Sound        emitWorldSound(WorldSound::SoundType type, std::string_view s, const Tempest::Vec3& pos,
+                                float range, bool freeSlot, float volumeMul, World* immediate = nullptr);
 
     static auto  invCatOrder()  -> const std::vector<ItmFlags>&;
 
@@ -163,6 +165,7 @@ class Gothic final {
     void         cancelLoading();
 
     void         tick(uint64_t dt);
+    void         tickGlobalSounds();
 
     void         updateAnimation(uint64_t dt);
     void         quickSave();
@@ -254,11 +257,8 @@ class Gothic final {
     std::unique_ptr<ParticlesDefinitions>   particleDef;
     std::unique_ptr<MusicDefinitions>       music;
 
-    std::mutex                              syncSnd;
     Tempest::SoundDevice                    sndDev;
-    std::unordered_map<std::string,SoundFx> sndFxCache;
-    std::unordered_map<std::string,SoundFx> sndWavCache;
-    std::vector<Tempest::SoundEffect>       sndStorage;
+    std::unique_ptr<AsyncSoundFx>            sndFx; // joins the worker before soundDef is destroyed
 
     std::vector<std::unique_ptr<DocumentMenu::Show>> documents;
     ChapterScreen::Show                     chapter;

@@ -421,8 +421,7 @@ void MdlVisual::emitBlockEffect(Npc& dest, Npc& source) {
   if(src==nullptr || dst==nullptr)
     return;
 
-  auto s = world.addWeaponBlkEffect(ItemMaterial(src->handle().material),ItemMaterial(dst->handle().material),p);
-  s.play();
+  world.addWeaponBlkEffect(ItemMaterial(src->handle().material),ItemMaterial(dst->handle().material),p);
   }
 
 bool MdlVisual::setToFightMode(const WeaponState f) {

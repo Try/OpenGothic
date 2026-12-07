@@ -23,11 +23,20 @@ class WorldSound final {
     WorldSound(GameSession& game, World& world);
     ~WorldSound();
 
+    enum SoundType : uint8_t {
+      T_Regular,
+      T_Ambient,
+      T_3D,
+      };
+
     void    setDefaultZone(const zenkit::VZoneMusic& vob);
     void    addZone       (const zenkit::VZoneMusic& vob);
     void    addSound      (const zenkit::VSound&     vob);
 
+    bool    hasFreeSoundSlot(const std::string& name) const;
     Sound   addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& pos, float range);
+    Sound   addSound(SoundType type, const SoundFx& s, const Tempest::Vec3& pos, float range, bool freeSlot,
+                     std::string_view slot, float volumeMul);
 
     void    aiOutput(const Tempest::Vec3& pos, std::string_view outputname);
 
@@ -85,7 +94,7 @@ class WorldSound final {
     std::vector<PEffect>                    effect3d; // snd_play3d
     std::vector<WSound>                     worldEff;
 
-    std::mutex                              sync;
+    mutable std::mutex                      sync;
 
     static const float maxDist;
 

@@ -128,8 +128,7 @@ void Bullet::onCollide(zenkit::MaterialGroup matId) {
     return;
   if(matId != zenkit::MaterialGroup::NONE) {
     if(material < ItemMaterial::MAT_COUNT) {
-      auto s = wrld->addLandHitEffect(ItemMaterial(material),matId,obj->matrix());
-      s.play();
+      wrld->addLandHitEffect(ItemMaterial(material),matId,obj->matrix());
       }
     }
   Effect::onCollide(*wrld,vfx.handle(),obj->position(),nullptr,ow,spellId());
