@@ -40,6 +40,7 @@ struct WorldSound::WSound final {
 struct WorldSound::Zone final {
   Tempest::Vec3 bbox[2]={};
   std::string   name;
+  int32_t       priority = 0;
   bool          checkPos(const Tempest::Vec3& v) const { return checkPos(v.x, v.y, v.z); }
   bool          checkPos(float x, float y, float z) const {
     return
@@ -77,11 +78,14 @@ void WorldSound::setDefaultZone(const zenkit::VZoneMusic &vob) {
 
 void WorldSound::addZone(const zenkit::VZoneMusic &vob) {
   Zone z;
-  z.bbox[0] = {vob.bbox.min.x, vob.bbox.min.y, vob.bbox.min.z};
-  z.bbox[1] = {vob.bbox.max.x, vob.bbox.max.y, vob.bbox.max.z};
-  z.name    = vob.vob_name;
+  z.bbox[0]  = {vob.bbox.min.x, vob.bbox.min.y, vob.bbox.min.z};
+  z.bbox[1]  = {vob.bbox.max.x, vob.bbox.max.y, vob.bbox.max.z};
+  z.name     = vob.vob_name;
+  z.priority = vob.priority;
 
-  zones.emplace_back(std::move(z));
+  auto at = std::upper_bound(zones.begin(), zones.end(), z.priority, [](int32_t prio, const Zone& z){ return prio > z.priority; });
+  zones.insert(at, std::move(z));
+  currentZone = nullptr; // just in case
   }
 
 void WorldSound::addSound(const zenkit::VSound &vob) {
@@ -229,6 +233,7 @@ void WorldSound::tickSoundZone(Npc& player) {
     for(auto& z:zones) {
       if(z.checkPos(plPos)) {
         zone = &z;
+        break;
         }
       }
     }
