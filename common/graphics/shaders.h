@@ -50,6 +50,7 @@ class Shaders {
     Tempest::RenderPipeline  lights, lightsRq, lightsVsm;
     Tempest::RenderPipeline  directLight,  directLightSh, directLightRq;
     Tempest::RenderPipeline  ambientLight, ambientLightSsao, ambientLightSurf;
+    Tempest::RenderPipeline  drawDbgNumber;
 
     Tempest::ComputePipeline copyBuf;
     Tempest::ComputePipeline copyImg;

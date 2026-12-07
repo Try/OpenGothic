@@ -104,6 +104,7 @@ void Shaders::compileShaders() noexcept {
   ambientLight       = ambientLightShader("ambient_light");
   ambientLightSsao   = ambientLightShader("ambient_light_ssao");
   ambientLightSurf   = ambientLightShader("ambient_light_surf");
+  drawDbgNumber      = postEffect("draw_dbg_number", RenderState::ZTestMode::Always);
 
   irradiance         = computeShader("irradiance.comp.sprv");
   cloudsLut          = computeShader("clouds_lut.comp.sprv");

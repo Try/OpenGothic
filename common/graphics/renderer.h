@@ -46,6 +46,7 @@ class Renderer final {
               WorldView& view, const Camera& camera, gtime gameTime, uint64_t tickCount);
 
     void dbgDraw(Tempest::Painter& painter);
+    void drawDbgCounters(Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
     Tempest::Attachment screenshoot(uint8_t frameId, Tempest::Size size);
 

@@ -1293,6 +1293,9 @@ void MainWindow::render(){
     {
     auto enc = cmd.startEncoding(device);
     renderer.draw(backbuf,enc,cmdId,uiMesh[cmdId],numMesh[cmdId],inventory,video);
+    if(Gothic::inst().isMarvinEnabled()) {
+      renderer.drawDbgCounters(enc);
+      }
     }
     sync = device.submit(cmd);
     device.present(swapchain);
