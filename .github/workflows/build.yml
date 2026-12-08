@@ -200,8 +200,14 @@ jobs:
             throw "gimp-console executable not found in $env:ProgramFiles"
             }
 
-          $batch = "import runpy; runpy.run_path('.github/scripts/export-windows-icon.py', run_name='__main__')"
-          & $gimp --new-instance --no-interface --no-data --no-fonts --batch-interpreter=python-fu-eval --batch $batch --quit
+          # $batch = "import runpy; runpy.run_path('.github/scripts/export-windows-icon.py', run_name='__main__')"
+          # & $gimp --new-instance --no-interface --no-data --no-fonts --batch-interpreter=python-fu-eval --batch $batch --quit
+
+          Get-Content '.github/scripts/export-windows-icon.py' -Raw | & $gimp --new-instance --no-interface --no-data --no-fonts --batch-interpreter=python-fu-eval --batch=- --quit
+
+          if($LASTEXITCODE -ne 0) {
+            throw "GIMP exited with code $LASTEXITCODE"
+            }
 
       - name: Configure
         run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
