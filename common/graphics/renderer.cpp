@@ -1021,6 +1021,8 @@ void Renderer::drawDbgCounters(Encoder<CommandBuffer>& cmd) {
   if(!showSurfels && !showVsm)
     return;
 
+  shaders.waitCompiler();
+
   auto drawNumber = [&cmd](Vec2 origin, uint32_t wordOffset) {
     struct Push {
       Vec2     origin;
