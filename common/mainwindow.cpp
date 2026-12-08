@@ -902,7 +902,8 @@ uint64_t MainWindow::tick() {
       rootMenu.setMainMenu();
     if(st==Gothic::LoadState::FailedSave)
       Gothic::inst().onPrint("unable to write savegame file");
-    return 0;
+    if(st!=Gothic::LoadState::Finalize)
+      return 0;
     }
   else if(st!=Gothic::LoadState::Idle) {
     if(st==Gothic::LoadState::Loading)
