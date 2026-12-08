@@ -2,9 +2,11 @@
 
 #include <Tempest/Log>
 
+#include "utils/versioninfo.h"
 #include "world/objects/npc.h"
 #include "world/objects/interactive.h"
 #include "world/world.h"
+#include "gamesession.h"
 #include "serialize.h"
 
 const float   MoveAlgo::closeToPointThreshold = 40;
@@ -259,12 +261,12 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   float dY      = pos.y-ground;
 
   if(canFlyOverWater() && ground<water) {
-    dY      = pos.y-water;
+    dY = pos.y - water;
     // onGound = false;
     //NOTE: should disable slide
     }
   else if(std::isfinite(water) && ground+chest<water && npc.hasSwimAnimations() && !dead) {
-    dY      = std::min((pos.y+chest)-water, stickThreshold);
+    dY = std::min((pos.y + chest) - water, stickThreshold);
     }
 
   if(dp==Tempest::Vec3() && pos.y==ground && state!=Jump && state!=Slide)
@@ -278,8 +280,10 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
 
   // jump animation
   if(state==Jump) {
-    if(gValid && dY<0) {
+    if(gValid && dY<0 && npc.owner.gameSession().version().game==1) {
+      // use this only for G1
       npc.tryMove(Tempest::Vec3(0,-dY,0));
+      setState(Run);
       }
 
     if(npc.isJumpAnim()) {
