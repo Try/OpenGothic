@@ -23,18 +23,36 @@ const vec3  GGroundAlbedo = vec3(0.3);
 const float Fd_Lambert    = (1.0/M_PI);
 const float Fd_LambertInv = (M_PI);
 
-const vec3 debugColors[] = {
-  vec3(1,1,1),
-  vec3(1,0,0),
-  vec3(0,1,0),
-  vec3(0,0,1),
-  vec3(1,1,0),
-  vec3(1,0,1),
-  vec3(0,1,1),
-  vec3(1,0.5,0),
-  vec3(0.5,1,0),
-  vec3(0,0.5,1),
-  };
+vec3 debugColor(uint i) {
+  const vec3 colors[] = {
+    vec3(1,1,1),
+    vec3(1,0,0),
+    vec3(0,1,0),
+    vec3(0,0,1),
+    vec3(1,1,0),
+    vec3(1,0,1),
+    vec3(0,1,1),
+    vec3(1,0.5,0),
+    vec3(0.5,1,0),
+    vec3(0,0.5,1),
+    };
+  return colors[i % uint(colors.length())];
+  }
+
+vec3 cubeCorner(uint i) {
+  const vec3 corners[8] = {
+    {-1,-1,-1},
+    { 1,-1,-1},
+    { 1, 1,-1},
+    {-1, 1,-1},
+
+    {-1,-1, 1},
+    { 1,-1, 1},
+    { 1, 1, 1},
+    {-1, 1, 1},
+    };
+  return corners[i];
+  }
 
 float linearDepth(float d, vec3 clipInfo) {
   // z_n * z_f,  z_n - z_f, z_f

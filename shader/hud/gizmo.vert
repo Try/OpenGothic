@@ -1,5 +1,6 @@
 #version 450
 
+#include "common.glsl"
 #include "scene.glsl"
 
 layout(location = 0) out flat uint  axis;
@@ -12,18 +13,6 @@ layout(std140, push_constant) uniform Push {
 
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
-  };
-
-const vec3 v[8] = {
-  {-1,-1,-1},
-  { 1,-1,-1},
-  { 1, 1,-1},
-  {-1, 1,-1},
-
-  {-1,-1, 1},
-  { 1,-1, 1},
-  { 1, 1, 1},
-  {-1, 1, 1},
   };
 
 const uint index[36] = {
@@ -42,7 +31,7 @@ const vec4 axisColor[3] = {
   };
 
 void main() {
-  const vec3 vert = v[index[gl_VertexIndex]];
+  const vec3 vert = cubeCorner(index[gl_VertexIndex]);
 
   scale = (scene.viewProject * vec4(origin, 1.0)).w/1000.0;
 

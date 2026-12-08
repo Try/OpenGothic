@@ -149,8 +149,8 @@ void main() {
   const ivec2 pageI = ivec2((page.xy*0.5+0.5)*VSM_PAGE_TBL_SIZE);
   // int  mip   = 0;
   // vec3 color = directLight(page, mip, shPos0.z);
-  vec3 color = debugColors[hash(uvec3(pageI,mip)) % debugColors.length()];
-  // vec3 color = debugColors[mip % debugColors.length()];
+  vec3 color = debugColor(hash(uvec3(pageI,mip)));
+  // vec3 color = debugColor(uint(mip));
   // color *= (1.0 - shadowTexelFetch(page, mip));
   color *= (shadowTest(page.xy, mip, page.z)*0.9+0.1);
   // vec3 color = vec3(shPos0, 0);

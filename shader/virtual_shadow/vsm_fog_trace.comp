@@ -354,7 +354,7 @@ void main() {
   imageStore(result, ivec2(fragId, sliceId), vec4(v,1));
 
   if(false && gl_GlobalInvocationID.x%2==0) {
-    const vec3 d = debugColors[hash(gl_GlobalInvocationID.xy)%debugColors.length()];
+    const vec3 d = debugColor(hash(gl_GlobalInvocationID.xy));
     imageStore(result, ivec2(fragId, sliceId), vec4(d,1));
     }
   }

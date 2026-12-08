@@ -167,13 +167,13 @@ float calculteWeight(const vec3 spos, const vec3 snorm, float rEff, float rMax, 
 vec3 surfDebugColor(Surfel s, uint sId) {
   ivec3 p = ivec3(s.pos/10);
   uint  h = pcgHash(p.x + pcgHash(p.y + pcgHash(p.z)));
-  return debugColors[h%debugColors.length()];
+  return debugColor(h);
   }
 
 vec3 surfDebugColor(vec3 pos, uint sId) {
   ivec3 p = ivec3(pos/10);
   uint  h = pcgHash(p.x + pcgHash(p.y + pcgHash(p.z)));
-  return debugColors[h%debugColors.length()];
+  return debugColor(h);
   }
 
 #endif
