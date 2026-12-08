@@ -196,7 +196,7 @@ jobs:
           $env:GIMP3_DIRECTORY = Join-Path $env:RUNNER_TEMP 'opengothic-gimp'
           $gimp = Join-Path $env:ProgramFiles 'GIMP 3/bin/gimp-console.exe'
           $batch = "import runpy; runpy.run_path('.github/scripts/export-windows-icon.py', run_name='__main__')"
-          & $gimp --new-instance --no-interface --no-data --no-fonts --batch-interpreter=python-fu-eval --batch $batch --quit
+          & "$gimp" --new-instance --no-interface --no-data --no-fonts --batch-interpreter=python-fu-eval --batch $batch --quit
 
       - name: Configure
         run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
