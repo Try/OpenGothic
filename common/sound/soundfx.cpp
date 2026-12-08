@@ -2,6 +2,7 @@
 
 #include <Tempest/Log>
 #include <Tempest/MemReader>
+#include <Tempest/SoundDevice>
 #include <cctype>
 
 #include "game/definitions/sounddefinitions.h"

@@ -18,8 +18,10 @@ class GameSession;
 
 class AsyncSoundFx final {
   public:
-    explicit AsyncSoundFx(Tempest::SoundDevice& sndDev);
+    explicit AsyncSoundFx();
     ~AsyncSoundFx();
+
+    void setGlobalVolume(float v);
 
     SoundFx* loadSoundFx   (const SoundDefinitions& definitions, std::string_view name);
 
@@ -50,21 +52,21 @@ class AsyncSoundFx final {
 
       WorldSound::SoundType type = WorldSound::T_Regular;
       std::string           name;
-      Tempest::Vec3         pos{};
-      float                 range = 0.f;
-      bool                  freeSlot = false;
+      Tempest::Vec3         pos;
+      float                 range     = 0.f;
+      bool                  freeSlot  = false;
       float                 volumeMul = 1.f;
-      uint64_t              worldGeneration = 0;
       };
 
-    void enqueue(Task task);
-    void enqueueLoad(Task task);
-    bool load(Task& task, std::vector<uint8_t>& bytes);
+    void     enqueue(Task task);
+    void     enqueueLoad(Task task);
     SoundFx* loadSound(const SoundDefinitions* definitions, std::string_view name, std::vector<uint8_t>& bytes);
-    void playGlobalSound(Tempest::SoundEffect sound);
-    void run();
+    void     addGlobalSound(Tempest::SoundEffect sound);
 
-    Tempest::SoundDevice&             sndDev;
+    bool     load(Task& task, std::vector<uint8_t>& bytes);
+    void     run();
+
+    Tempest::SoundDevice              sndDev;
     std::vector<Tempest::SoundEffect> sndStorage;
 
     std::mutex                               cacheSync;
@@ -75,7 +77,7 @@ class AsyncSoundFx final {
     std::condition_variable wake;
     std::list<Task>         taskQueue;
     std::list<Task>         loadQueue;
-    uint64_t                worldGeneration = 0;
-    bool                    stopped = false;
+    bool                    cancelWorldLoad = false;
+    bool                    stopped         = false;
     std::thread             worker;
     };

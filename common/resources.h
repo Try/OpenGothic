@@ -3,7 +3,6 @@
 #include <Tempest/Font>
 #include <Tempest/Texture2d>
 #include <Tempest/Device>
-#include <Tempest/SoundDevice>
 
 #include <zenkit/Vfs.hh>
 #include <zenkit/world/VobTree.hh>
@@ -13,7 +12,6 @@
 #include <map>
 
 #include "graphics/material.h"
-#include "sound/soundfx.h"
 
 struct DmSegment;
 struct DmLoader;
@@ -225,7 +223,6 @@ class Resources final {
       };
 
     Tempest::Device&                  dev;
-    Tempest::SoundDevice              sound;
 
     std::recursive_mutex              sync;
     std::mutex                        musicSync;

@@ -257,8 +257,7 @@ class Gothic final {
     std::unique_ptr<ParticlesDefinitions>   particleDef;
     std::unique_ptr<MusicDefinitions>       music;
 
-    Tempest::SoundDevice                    sndDev;
-    std::unique_ptr<AsyncSoundFx>            sndFx; // joins the worker before soundDef is destroyed
+    std::unique_ptr<AsyncSoundFx>           sndFx; // joins the worker before soundDef is destroyed
 
     std::vector<std::unique_ptr<DocumentMenu::Show>> documents;
     ChapterScreen::Show                     chapter;

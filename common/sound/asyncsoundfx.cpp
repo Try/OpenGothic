@@ -8,8 +8,8 @@
 #include "world/objects/sound.h"
 #include "world/world.h"
 
-AsyncSoundFx::AsyncSoundFx(Tempest::SoundDevice& sndDev)
-  :sndDev(sndDev), worker(&AsyncSoundFx::run, this) {
+AsyncSoundFx::AsyncSoundFx()
+  :worker(&AsyncSoundFx::run, this) {
   }
 
 AsyncSoundFx::~AsyncSoundFx() {
@@ -19,6 +19,10 @@ AsyncSoundFx::~AsyncSoundFx() {
   }
   wake.notify_all();
   worker.join();
+  }
+
+void AsyncSoundFx::setGlobalVolume(float v) {
+  sndDev.setGlobalVolume(v);
   }
 
 SoundFx* AsyncSoundFx::loadSoundFx(const SoundDefinitions& definitions, std::string_view name) {
@@ -72,7 +76,7 @@ void AsyncSoundFx::emitGlobalSound(const Tempest::Sound& sfx) {
   enqueue(std::move(task));
   }
 
-void AsyncSoundFx::playGlobalSound(Tempest::SoundEffect sound) {
+void AsyncSoundFx::addGlobalSound(Tempest::SoundEffect sound) {
   sound.play();
   for(size_t i = 0; i < sndStorage.size();) {
     if(sndStorage[i].isFinished()) {
@@ -140,7 +144,6 @@ void AsyncSoundFx::enqueue(Task task) {
 void AsyncSoundFx::enqueueLoad(Task task) {
   {
     std::lock_guard lock(sync);
-    task.worldGeneration = worldGeneration;
     loadQueue.push_back(std::move(task));
   }
   wake.notify_one();
@@ -167,14 +170,14 @@ void AsyncSoundFx::tick(World* world) {
     switch(task.taskType) {
       case T_GlobalSound: {
         bool loop = false;
-        playGlobalSound(task.sfx->load(sndDev, loop));
+        addGlobalSound(task.sfx->load(sndDev, loop));
         break;
         }
       case T_GlobalBuf: {
         if(task.buffer) {
-          playGlobalSound(std::move(*task.buffer));
+          addGlobalSound(std::move(*task.buffer));
           } else {
-          playGlobalSound(sndDev.load(task.wav));
+          addGlobalSound(sndDev.load(task.wav));
           }
         break;
         }
@@ -187,7 +190,7 @@ void AsyncSoundFx::tick(World* world) {
 
 void AsyncSoundFx::clearLocalSounds() {
   std::lock_guard lock(sync);
-  ++worldGeneration;
+  cancelWorldLoad = true;
   const auto isLocal = [](const Task& task) { return task.taskType == T_WorldSound; };
   taskQueue.remove_if(isLocal);
   loadQueue.remove_if(isLocal);
@@ -219,7 +222,8 @@ void AsyncSoundFx::run() {
       return;
 
     pending.splice(pending.end(), loadQueue, loadQueue.begin());
-    auto& task = pending.front();
+    auto& task      = pending.front();
+    cancelWorldLoad = false;
     lock.unlock();
     bool ready = false;
     try {
@@ -230,7 +234,7 @@ void AsyncSoundFx::run() {
       }
     lock.lock();
 
-    if(ready && (task.taskType != T_WorldSound || task.worldGeneration == worldGeneration)) {
+    if(ready && (task.taskType != T_WorldSound || !cancelWorldLoad)) {
       taskQueue.splice(taskQueue.end(), pending);
       } else {
       pending.clear();

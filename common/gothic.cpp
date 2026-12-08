@@ -288,7 +288,7 @@ Gothic::Gothic(GameModDescriptor desc) {
     ouDef = "OU";
     }
 
-  sndFx.reset(new AsyncSoundFx(sndDev));
+  sndFx.reset(new AsyncSoundFx());
 
   onSettingsChanged.bind(this,&Gothic::setupSettings);
   setupSettings();
@@ -902,7 +902,7 @@ void Gothic::setupSettings() {
     game->setupSettings();
 
   const float soundVolume = settingsSoundVolume();
-  sndDev.setGlobalVolume(soundVolume);
+  sndFx->setGlobalVolume(soundVolume);
 
   auto ord  = Gothic::settingsGetS("GAME","invCatOrder");
   while(!ord.empty()) {
