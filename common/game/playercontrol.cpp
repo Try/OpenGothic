@@ -270,6 +270,13 @@ void PlayerControl::drawVobRay(DbgPainter& p) const {
   }
 
 void PlayerControl::tickFocus() {
+  auto w = Gothic::inst().world();
+  if(w!=nullptr && w->isControlling()!=wasControlling) {
+    // keys held from casting must not interact with the controlled NPC's surroundings
+    wasControlling = w->isControlling();
+    clearInput();
+    }
+
   currentFocus = findFocus(&currentFocus);
   setTarget(currentFocus.npc);
 
