@@ -220,6 +220,14 @@ bool DialogMenu::aiOutput(Npc &npc, std::string_view msg) {
   if(current.time>0)
     return false;
 
+  auto game = Gothic::inst().gameSession();
+  if(game==nullptr)
+    return false;
+
+  auto msgSound = game->messageSound(msg);
+  if(msgSound==nullptr)
+    return false;
+
   if(pl==&npc) {
     if(other!=nullptr)
       other->stopDlgAnim();
@@ -228,14 +236,15 @@ bool DialogMenu::aiOutput(Npc &npc, std::string_view msg) {
       pl->stopDlgAnim();
     }
 
-  current.txt     = Gothic::inst().messageByName(msg);
-  current.msgTime = Gothic::inst().messageTime(msg);
-  current.time    = current.msgTime + (dlgAnimation ? ANIM_TIME*2 : 0);
-  currentSnd      = soundDevice.load(Resources::loadSoundBuffer(string_frm(msg,".wav")));
-  curentIsPl      = (pl==&npc);
+  currentSnd      = soundDevice.load(*msgSound);
+  current.txt     = game->messageByName(msg);
+  current.msgTime = game->messageTime(msg);
+  current.time    = current.msgTime + (dlgAnimation ? ANIM_TIME * 2 : 0);
+  curentIsPl      = (pl == &npc);
 
   currentSnd.play();
-  npc.setAiOutputBarrier(current.msgTime,false);
+  npc.setAiOutputBarrier(current.msgTime, false);
+  npc.startFaceAnim("VISEME", 1, current.msgTime);
   update();
   return true;
   }

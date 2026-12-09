@@ -70,9 +70,11 @@ struct ToolGroup::Header : public Tempest::Widget {
     auto ow = owner.owner();
     auto rw = dynamic_cast<ResizableArea*>(ow);
 
-    ResizableArea::State weight;
-    if(rw!=nullptr && !owner.dd.isDrag())
-      weight = rw->weightVec();
+    if(!owner.dd.isDrag()) {
+      tabId = owner.sel;
+      if(rw != nullptr)
+        originalWeights = rw->weightVec();
+      }
 
     owner.dd.drag(event);
     auto& cen = *owner.central;
@@ -81,10 +83,10 @@ struct ToolGroup::Header : public Tempest::Widget {
       auto* s = &cen.widget(owner.sel);
 
       ghost.reset(new ToolGroup());
-      while(cen.widgetsCount()>1) {
-        for(size_t i=0; i<cen.widgetsCount(); ++i) {
-          if(s==&cen.widget(i))
-            continue;
+      for(size_t i=0; i<cen.widgetsCount();) {
+        if(s==&cen.widget(i)) {
+          ++i;
+          } else {
           ghost->central->addWidget(cen.takeWidget(&cen.widget(i)));
           }
         }
@@ -99,6 +101,7 @@ struct ToolGroup::Header : public Tempest::Widget {
 
       ow->addWidget(ghost.get(),orderId);
       if(rw!=nullptr) {
+        auto weight = originalWeights;
         weight.val[ghost.get()] = weight.val[&owner];
         weight.val.erase(&owner);
         rw->setWeights(weight);
@@ -107,20 +110,40 @@ struct ToolGroup::Header : public Tempest::Widget {
     }
 
   void mouseUpEvent(MouseEvent& event) {
-    if(ghost!=nullptr)
+    const bool dragging    = owner.dd.isDrag();
+    auto       placeholder = std::move(ghost);
+    if(placeholder != nullptr)
       owner.setVisible(false);
-    if(!owner.dd.end(event) && ghost!=nullptr) {
-      ghost->moveContent(owner);
-      ghost.release();
-      delete &owner;
-      } else {
-      ghost.release();
+    if(owner.dd.end(event)) {
+      placeholder.release();
+      return;
+      }
+    if(!dragging)
+      return;
+
+    if(placeholder!=nullptr) {
+      auto& remaining = *placeholder->central;
+      for(size_t i=0; remaining.widgetsCount()>0; ++i) {
+        const size_t at = i < tabId ? i : i + 1;
+        owner.central->addWidget(remaining.takeWidget(&remaining.widget(0)), at);
+        }
+      placeholder.reset();
+      owner.mkTabs();
+      owner.setSelection(tabId);
+      }
+    owner.invalidate();
+    if(auto* area = dynamic_cast<ResizableArea*>(owner.owner())) {
+      area->setWeights(originalWeights);
+      if(owner.isVisible())
+        area->setVisible(true);
       }
     }
 
   ToolGroup&                 owner;
   std::unique_ptr<ToolGroup> ghost;
+  ResizableArea::State       originalWeights;
   size_t                     orderId = 0;
+  size_t                     tabId   = 0;
   };
 
 ToolGroup::ToolGroup() {

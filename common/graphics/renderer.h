@@ -8,6 +8,8 @@
 #include <Tempest/UniformBuffer>
 #include <Tempest/VectorImage>
 
+#include <functional>
+
 #include "worldview.h"
 #include "shaders.h"
 
@@ -17,12 +19,21 @@ class VideoWidget;
 
 class Renderer final {
   public:
+    enum HudStage : uint8_t {
+      BeforeWater,
+      AfterWater,
+      AfterReflections,
+      Count,
+      };
+
+    using HudCallback = std::function<void(Tempest::Encoder<Tempest::CommandBuffer>&)>;
+
     Renderer();
     ~Renderer();
 
     void onWorldChanged();
-    void setGizmo(bool enable, Tempest::Vec3 center, int mode);
-    void setLightsHud(const Tempest::Texture2d* tex);
+
+    void         setHudCallback(HudStage stage, HudCallback callback);
     ShadowMethod shadowMethod() const;
     GiMethod     giMethod() const;
     void         setShadowMethod(ShadowMethod method);
@@ -35,8 +46,11 @@ class Renderer final {
               WorldView& view, const Camera& camera, gtime gameTime, uint64_t tickCount);
 
     void dbgDraw(Tempest::Painter& painter);
+    void drawDbgCounters(Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
     Tempest::Attachment screenshoot(uint8_t frameId, Tempest::Size size);
+
+    const Tempest::ZBuffer& depthBuffer() const { return zbuffer; }
 
   private:
     enum Quality : uint8_t {
@@ -103,8 +117,6 @@ class Renderer final {
     void drawFog          (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview, bool isSun);
-    void drawGizmo        (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
-    void drawLightsHud    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
 
     void drawSwRT         (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawPathtrace    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview, uint8_t fId);
@@ -300,15 +312,7 @@ class Renderer final {
       Tempest::StorageImage     outputImage;
       } swrt;
 
-    struct {
-      Tempest::Vec3 center = {};
-      bool          enable = false;
-      int           mode   = 0;
-      } gizmo;
-
-    struct {
-      const Tempest::Texture2d* light = nullptr;
-      } hud;
+    HudCallback               hudCallbacks[HudStage::Count];
 
     Tempest::TextureFormat    shadowFormat  = Tempest::TextureFormat::Depth16;
     Tempest::TextureFormat    zBufferFormat = Tempest::TextureFormat::Depth16;

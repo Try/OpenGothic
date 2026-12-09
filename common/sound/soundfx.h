@@ -7,13 +7,16 @@
 #include <zenkit/addon/daedalus.hh>
 
 class GSoundEffect;
+class SoundDefinitions;
 
 class SoundFx {
   public:
-    SoundFx(std::string_view tagname);
-    SoundFx(Tempest::Sound &&raw);
-    SoundFx(SoundFx&&)=default;
-    SoundFx& operator=(SoundFx&&)=default;
+    SoundFx(const SoundDefinitions& sfxDef, std::string_view tagname, std::vector<uint8_t>& bytes);
+    SoundFx(Tempest::Sound&& raw);
+    SoundFx(SoundFx&&)            = default;
+    SoundFx& operator=(SoundFx&&) = default;
+
+    static Tempest::Sound loadBuffer(std::string_view name, std::vector<uint8_t>& bytes);
 
     Tempest::SoundEffect load(Tempest::SoundDevice& dev, bool& loop) const;
 
@@ -27,9 +30,9 @@ class SoundFx {
       float          vol  = 0.5f;
       bool           loop = false;
       };
+    void implLoad    (const SoundDefinitions& sfxDef, std::string_view name, std::vector<uint8_t>& bytes);
+    void loadVariants(const SoundDefinitions& sfxDef, std::string_view name, std::vector<uint8_t>& bytes);
 
     std::vector<SoundVar> inst;
-    void implLoad    (std::string_view name);
-    void loadVariants(std::string_view name);
-  };
+    };
 

@@ -51,8 +51,7 @@ float calcShadow(in SceneDesc scene,
                  in sampler2D shadowMap0, vec3 shPos0,
                  in sampler2D shadowMap1, vec3 shPos1) {
   vec2 minMax = scene.closeupShadowSlice;
-  vec2 m1;
-  vec4 lay1   = shadowSample(shadowMap1,shPos1.xy, m1);
+  vec4 lay1   = shadowSample(shadowMap1,shPos1.xy);
   lay1.x = max(max(lay1.x,lay1.y), max(lay1.z,lay1.w));
 
   if(abs(shPos0.x)<0.99 && abs(shPos0.y)<0.99 && lay1.x<minMax[1]) {

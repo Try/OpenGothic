@@ -654,7 +654,7 @@ void EditorArea::moveDropOver(DropOverEvent& ev) {
     }
 
   for(auto& i:areas) {
-    if(i->rect().contains(ev.pos()))
+    if(i->isVisible() && i->rect().contains(ev.pos()))
       aboutToDrop.area = i;
     }
 
@@ -669,12 +669,20 @@ void EditorArea::moveDropOver(DropOverEvent& ev) {
   }
 
 void EditorArea::moveDropLeave(DropOverEvent&) {
-  aboutToDrop.pos  = size_t(-1);
-  aboutToDrop.area = nullptr;
+  const bool hadTarget = aboutToDrop.area != nullptr;
+  aboutToDrop = {};
+  if(hadTarget)
+    invalidateTools();
   update();
   }
 
 void EditorArea::dropDone(DropOverEvent& ev) {
+  if(!size().toRect().contains(ev.pos(),true)) {
+    moveDropLeave(ev);
+    return;
+    }
+  moveDropOver(ev);
+  ev.ignore();
   if(aboutToDrop.area==nullptr)
     return;
   if(auto it = dynamic_cast<ToolGroup*>(&ev.drop())) {

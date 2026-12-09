@@ -13,7 +13,6 @@
 #include "world.h"
 #include "gamemusic.h"
 #include "gothic.h"
-#include "resources.h"
 
 const float WorldSound::maxDist   = 7000; // 70 meters
 const float WorldSound::talkRange = 2000;
@@ -40,6 +39,7 @@ struct WorldSound::WSound final {
 struct WorldSound::Zone final {
   Tempest::Vec3 bbox[2]={};
   std::string   name;
+  int32_t       priority = 0;
   bool          checkPos(const Tempest::Vec3& v) const { return checkPos(v.x, v.y, v.z); }
   bool          checkPos(float x, float y, float z) const {
     return
@@ -77,11 +77,14 @@ void WorldSound::setDefaultZone(const zenkit::VZoneMusic &vob) {
 
 void WorldSound::addZone(const zenkit::VZoneMusic &vob) {
   Zone z;
-  z.bbox[0] = {vob.bbox.min.x, vob.bbox.min.y, vob.bbox.min.z};
-  z.bbox[1] = {vob.bbox.max.x, vob.bbox.max.y, vob.bbox.max.z};
-  z.name    = vob.vob_name;
+  z.bbox[0]  = {vob.bbox.min.x, vob.bbox.min.y, vob.bbox.min.z};
+  z.bbox[1]  = {vob.bbox.max.x, vob.bbox.max.y, vob.bbox.max.z};
+  z.name     = vob.vob_name;
+  z.priority = vob.priority;
 
-  zones.emplace_back(std::move(z));
+  auto at = std::upper_bound(zones.begin(), zones.end(), z.priority, [](int32_t prio, const Zone& z){ return prio > z.priority; });
+  zones.insert(at, std::move(z));
+  currentZone = nullptr; // just in case
   }
 
 void WorldSound::addSound(const zenkit::VSound &vob) {
@@ -112,11 +115,8 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
   worldEff.emplace_back(std::move(s));
   }
 
-Sound WorldSound::addDlgSound(std::string_view s, const Tempest::Vec3& pos, float range, uint64_t& timeLen) {
-  if(!isInListenerRange(pos,range))
-    return Sound();
-  auto snd = Resources::loadSoundBuffer(s);
-  if(snd.isEmpty())
+Sound WorldSound::addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& pos, float range) {
+  if(snd.isEmpty() || !isInListenerRange(pos,range))
     return Sound();
 
   auto ret = implAddSound(game.loadSound(snd), pos, range);
@@ -129,8 +129,55 @@ Sound WorldSound::addDlgSound(std::string_view s, const Tempest::Vec3& pos, floa
   std::lock_guard<std::mutex> guard(sync);
   initSlot(*ret.val);
   ret.setVolume(fixupMultiplyer);
-  timeLen = snd.timeLength();
   effect.emplace_back(ret.val);
+  return ret;
+  }
+
+bool WorldSound::hasFreeSoundSlot(const std::string& name) const {
+  std::lock_guard<std::mutex> guard(sync);
+  auto slot = this->freeSlot.find(name);
+  if(slot != this->freeSlot.end() && !slot->second->eff.isFinished())
+    return false;
+  return true;
+  }
+
+Sound WorldSound::addSound(SoundType type, const SoundFx& snd, const Tempest::Vec3& pos, float range,
+                           bool freeSlot, std::string_view slot, float volumeMul) {
+  if(!isInListenerRange(pos, range))
+    return Sound();
+
+  auto name = freeSlot ? std::string(slot) : std::string();
+  if(freeSlot && !hasFreeSoundSlot(name))
+    return Sound();
+
+  auto ret = implAddSound(snd, pos, range);
+  if(ret.isEmpty())
+    return ret;
+
+  std::lock_guard<std::mutex> guard(sync);
+  initSlot(*ret.val);
+
+  switch(type) {
+    case SoundType::T_Ambient:
+    case SoundType::T_Regular: {
+      if(freeSlot) {
+        this->freeSlot[std::move(name)] = ret.val;
+        } else {
+        effect.emplace_back(ret.val);
+        }
+      break;
+      }
+    case SoundType::T_3D: {
+      effect3d.emplace_back(ret.val);
+      break;
+      }
+    }
+
+  ret.setVolume(ret.volume() * volumeMul);
+  if(type==T_Ambient) {
+    ret.setAmbient(true);
+    }
+  ret.play();
   return ret;
   }
 
@@ -233,6 +280,7 @@ void WorldSound::tickSoundZone(Npc& player) {
     for(auto& z:zones) {
       if(z.checkPos(plPos)) {
         zone = &z;
+        break;
         }
       }
     }
@@ -355,6 +403,6 @@ bool WorldSound::canSeeSource(const Tempest::Vec3& p) const {
 void WorldSound::aiOutput(const Tempest::Vec3& pos, std::string_view outputname) {
   if(isInListenerRange(pos,talkRange)){
     std::lock_guard<std::mutex> guard(sync);
-    Gothic::inst().emitGlobalSound(Resources::loadSoundBuffer(string_frm(outputname,".wav")));
+    Gothic::inst().emitGlobalSoundWav(string_frm(outputname,".WAV"));
     }
   }

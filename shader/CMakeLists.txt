@@ -116,6 +116,8 @@ endfunction(add_frag_shader)
 # editor hud
 add_shader(gizmo.vert hud/gizmo.vert)
 add_shader(gizmo.frag hud/gizmo.frag)
+add_shader(gizmo_guide.vert hud/gizmo_guide.vert)
+add_shader(gizmo_guide.frag hud/gizmo_guide.frag)
 
 add_shader(light_imposter.vert hud/light_imposter.vert)
 add_shader(light_imposter.frag hud/light_imposter.frag)
@@ -211,6 +213,7 @@ add_shader(main_pfx_v_at.frag  materials/main.frag  "-DMESH_TYPE=4" -DDEPTH_ONLY
 
 
 add_shader(item.vert                 inventory/item.vert)
+add_shader(item_skinned.vert         inventory/item.vert -DSKINNED)
 add_shader(item.frag                 inventory/item.frag)
 
 add_shader(stash.frag                stash.frag)
@@ -275,6 +278,7 @@ add_shader(sun.frag                  sky/sun.frag)
 # copy/edit
 add_shader(triangle.vert             triangle.vert)
 add_shader(triangle_uv.vert          triangle.vert -DHAS_UV)
+add_shader(draw_dbg_number.frag      draw_dbg_number.frag)
 add_shader(copy.frag                 copy.frag)
 add_shader(copy.comp                 copy.comp)
 add_shader(copy_img.comp             copy_img.comp)

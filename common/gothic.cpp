@@ -17,6 +17,7 @@
 #include "game/definitions/particlesdefinitions.h"
 
 #include "world/objects/npc.h"
+#include "world/objects/sound.h"
 #include "world/world.h"
 
 #include "utils/fileutil.h"
@@ -176,6 +177,9 @@ Gothic::Gothic(GameModDescriptor desc) {
   if(!iniFile->has("INTERNAL", "vidResIndex")) {
     iniFile->set("INTERNAL", "vidResIndex", 0); // full-res
     }
+  if(!iniFile->has("INTERNAL", "soundProviderIndex")) {
+    iniFile->set("INTERNAL", "soundProviderIndex", 1); // GothicKit music
+    }
   {
   defaults.reset(new IniFile());
   defaults->set("GAME", "enableMouse",         1);
@@ -206,7 +210,8 @@ Gothic::Gothic(GameModDescriptor desc) {
   defaults->set("RENDERER_D3D", "zFogRadial", 1); // sunshafts
   defaults->set("ENGINE",       "zEnvMappingEnabled", 1); // reflections
   defaults->set("ENGINE",       "zCloudShadowScale", gpu.type==Tempest::DeviceType::Discrete); // ssao
-  defaults->set("INTERNAL",     "vidResIndex", 0); // full-res
+  defaults->set("INTERNAL",     "vidResIndex",        0); // full-res
+  defaults->set("INTERNAL",     "soundProviderIndex", 1); // GothicKit
 
   defaults->set("VIDEO", "zVidBrightness", 0.5f);
   defaults->set("VIDEO", "zVidContrast",   0.5f);
@@ -284,6 +289,8 @@ Gothic::Gothic(GameModDescriptor desc) {
     ouDef = "OU";
     }
 
+  sndFx.reset(new AsyncSoundFx());
+
   onSettingsChanged.bind(this,&Gothic::setupSettings);
   setupSettings();
   }
@@ -344,6 +351,8 @@ void Gothic::setGame(std::unique_ptr<GameSession> &&w) {
   }
 
 std::unique_ptr<GameSession> Gothic::clearGame() {
+  if(sndFx != nullptr)
+    sndFx->clearLocalSounds();
   return std::move(game);
   }
 
@@ -391,45 +400,12 @@ const Tempest::Texture2d* Gothic::loadingBanner() const {
   return loadTex.isEmpty() ? &saveTex : &loadTex;
   }
 
-SoundFx *Gothic::loadSoundFx(std::string_view name) {
-  if(name.empty())
+SoundFx* Gothic::loadSoundFx(std::string_view name) {
+  if(soundDef == nullptr)
     return nullptr;
-
-  auto cname = std::string(name);
-
-  std::lock_guard<std::mutex> guard(syncSnd);
-  auto it=sndFxCache.find(cname);
-  if(it!=sndFxCache.end())
-    return &it->second;
-
-  try {
-    auto ret = sndFxCache.emplace(name,SoundFx(name));
-    return &ret.first->second;
-    }
-  catch(...) {
-    Tempest::Log::e("unable to load soundfx \"",cname,"\"");
-    return nullptr;
-    }
+  return sndFx->loadSoundFx(*soundDef, name);
   }
 
-SoundFx *Gothic::loadSoundWavFx(std::string_view name) {
-  auto cname = std::string(name);
-
-  std::lock_guard<std::mutex> guard(syncSnd);
-  auto it=sndWavCache.find(cname);
-  if(it!=sndWavCache.end())
-    return &it->second;
-
-  try {
-    auto snd = Resources::loadSoundBuffer(name);
-    auto ret = sndWavCache.emplace(name,SoundFx(std::move(snd)));
-    return &ret.first->second;
-    }
-  catch(...) {
-    Tempest::Log::e("unable to load soundfx \"",cname,"\"");
-    return nullptr;
-    }
-  }
 
 const VisualFx* Gothic::loadVisualFx(std::string_view name) {
   return vfxDef->get(name);
@@ -444,55 +420,38 @@ const ParticleFx* Gothic::loadParticleFx(const ParticleFx* base, const VisualFx:
   }
 
 void Gothic::emitGlobalSound(std::string_view sfx) {
-  emitGlobalSound(loadSoundFx(sfx));
+  if(sndFx == nullptr || soundDef == nullptr)
+    return;
+  //fixme: perf. most of text is upper case anyway
+  std::string file {sfx};
+  for(auto& c:file)
+    c = char(std::toupper(static_cast<unsigned char>(c)));
+  sndFx->emitGlobalSound(soundDef.get(), file);
   }
 
 void Gothic::emitGlobalSound(const SoundFx *sfx) {
-  if(sfx!=nullptr) {
-    bool loop = false;
-    auto s = sfx->load(sndDev,loop);
-    s.play();
-
-    for(size_t i=0;i<sndStorage.size();){
-      if(sndStorage[i].isFinished()){
-        sndStorage[i]=std::move(sndStorage.back());
-        sndStorage.pop_back();
-        } else {
-        ++i;
-        }
-      }
-    sndStorage.push_back(std::move(s));
-    }
+  if(sndFx==nullptr)
+    return;
+  sndFx->emitGlobalSound(sfx);
   }
 
 void Gothic::emitGlobalSound(const Tempest::Sound &sfx) {
-  auto s = sndDev.load(sfx);
-  s.play();
-
-  for(size_t i=0;i<sndStorage.size();){
-    if(sndStorage[i].isFinished()){
-      sndStorage[i]=std::move(sndStorage.back());
-      sndStorage.pop_back();
-      } else {
-      ++i;
-      }
-    }
-  sndStorage.push_back(std::move(s));
+  if(sndFx==nullptr)
+    return;
+  sndFx->emitGlobalSound(sfx);
   }
 
 void Gothic::emitGlobalSoundWav(std::string_view wav) {
-  auto s = sndDev.load(Resources::loadSoundBuffer(wav));
-  s.play();
+  if(sndFx==nullptr)
+    return;
+  sndFx->emitGlobalSound(wav);
+  }
 
-  for(size_t i=0;i<sndStorage.size();){
-    if(sndStorage[i].isFinished()){
-      sndStorage[i]=std::move(sndStorage.back());
-      sndStorage.pop_back();
-      } else {
-      ++i;
-      }
-    }
-  sndStorage.push_back(std::move(s));
+::Sound Gothic::emitWorldSound(WorldSound::SoundType type, std::string_view s, const Tempest::Vec3& pos, float range,
+                               bool freeSlot, float volumeMul, World* immediate) {
+  if(sndFx == nullptr)
+    return ::Sound();
+  return sndFx->emitWorldSound(soundDef.get(), type, s, pos, range, freeSlot, volumeMul, immediate);
   }
 
  const std::vector<ItmFlags>& Gothic::invCatOrder() {
@@ -664,6 +623,12 @@ void Gothic::tick(uint64_t dt) {
 
   if(game)
     game->tick(dt);
+  if(game && game->world())
+    sndFx->tick(game->world());
+  }
+
+void Gothic::tickGlobalSounds() {
+  sndFx->tick(nullptr);
   }
 
 void Gothic::updateAnimation(uint64_t dt) {
@@ -721,24 +686,6 @@ const MusicDefinitions& Gothic::musicDef() {
 
 const CameraDefinitions& Gothic::cameraDef() {
   return *instance->camDef;
-  }
-
-std::string_view Gothic::messageFromSvm(std::string_view id, int voice) const {
-  if(!game)
-    return "";
-  return game->messageFromSvm(id,voice);
-  }
-
-std::string_view Gothic::messageByName(std::string_view id) const {
-  if(!game)
-    return "";
-  return game->messageByName(id);
-  }
-
-uint32_t Gothic::messageTime(std::string_view id) const {
-  if(!game)
-    return 0;
-  return game->messageTime(id);
   }
 
 std::string_view Gothic::defaultWorld() const {
@@ -961,7 +908,7 @@ void Gothic::setupSettings() {
     game->setupSettings();
 
   const float soundVolume = settingsSoundVolume();
-  sndDev.setGlobalVolume(soundVolume);
+  sndFx->setGlobalVolume(soundVolume);
 
   auto ord  = Gothic::settingsGetS("GAME","invCatOrder");
   while(!ord.empty()) {

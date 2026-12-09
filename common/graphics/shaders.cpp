@@ -104,6 +104,7 @@ void Shaders::compileShaders() noexcept {
   ambientLight       = ambientLightShader("ambient_light");
   ambientLightSsao   = ambientLightShader("ambient_light_ssao");
   ambientLightSurf   = ambientLightShader("ambient_light_surf");
+  drawDbgNumber      = postEffect("draw_dbg_number", RenderState::ZTestMode::Always);
 
   irradiance         = computeShader("irradiance.comp.sprv");
   cloudsLut          = computeShader("clouds_lut.comp.sprv");
@@ -202,29 +203,6 @@ void Shaders::compileShaders() noexcept {
     sh = GothicShader::get("cmaa2_deferred_color_apply_2x2.frag.sprv");
     auto fs = device.shader(sh.data,sh.len);
     cmaa2DeferredColorApply2x2 = device.pipeline(Tempest::Points,RenderState(),vs,fs);
-  }
-
-  {
-    RenderState state;
-    auto sh = GothicShader::get("gizmo.vert.sprv");
-    auto vs = device.shader(sh.data,sh.len);
-    sh = GothicShader::get("gizmo.frag.sprv");
-    auto fs = device.shader(sh.data,sh.len);
-    gizmo = device.pipeline(Triangles,state,vs,fs);
-  }
-  {
-    RenderState state;
-    state.setZTestMode    (RenderState::ZTestMode::Less);
-    state.setZWriteEnabled(true);
-    state.setBlendSource  (RenderState::BlendMode::SrcAlpha);
-    state.setBlendDest    (RenderState::BlendMode::OneMinusSrcAlpha);
-    state.setCullFaceMode (RenderState::CullMode::Front);
-
-    auto sh = GothicShader::get("light_imposter.vert.sprv");
-    auto vs = device.shader(sh.data,sh.len);
-    sh = GothicShader::get("light_imposter.frag.sprv");
-    auto fs = device.shader(sh.data,sh.len);
-    lightImposter = device.pipeline(Triangles,state,vs,fs);
   }
 
   hiZPot  = computeShader("hiz_pot.comp.sprv");
@@ -423,6 +401,10 @@ void Shaders::compileShaders() noexcept {
     sh = GothicShader::get("item.frag.sprv");
     auto fs = device.shader(sh.data,sh.len);
     inventory = device.pipeline(Triangles,state,vs,fs);
+
+    sh = GothicShader::get("item_skinned.vert.sprv");
+    vs = device.shader(sh.data,sh.len);
+    inventorySkinned = device.pipeline(Triangles,state,vs,fs);
   }
   }
 

@@ -187,7 +187,7 @@ void mainGBuffer(vec4 t) {
   outNormal      = encodeNormal(shInp.normal);
   // outNormal      = vec4(flatNormal()*0.5 + vec3(0.5), 1.0);
 #if DEBUG_DRAW
-  outDiffuse.rgb *= debugColors[debugId%debugColors.length()];
+  outDiffuse.rgb *= debugColor(debugId);
 #endif
   }
 #endif
@@ -348,7 +348,7 @@ void main() {
 #endif
 
 #if DEBUG_DRAW && !defined(GBUFFER) && !defined(DEPTH_ONLY)
-  outColor   = vec4(debugColors[debugId%debugColors.length()],1.0);
+  outColor   = vec4(debugColor(debugId),1.0);
 #endif
 
   //outColor = vec4(inZ.xyz/inZ.w,1.0);

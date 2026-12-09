@@ -155,7 +155,10 @@ void WorldEdit::Vob::initView(WorldEdit& owner) {
     case zenkit::VisualType::MORPH_MESH:{
       // *.MDS; *.ASC; *.MMS
       auto visualMdl = std::string(visName);
-      FileExt::exchangeExt(visualMdl,"ASC","MDL");
+      if(FileExt::exchangeExt(visualMdl,"ASC","MDL") &&
+         Resources::vdfsIndex().find(visualMdl)==nullptr) {
+        visualMdl = visName;
+        }
 
       auto view = Resources::loadMesh(visualMdl);
       if(!view)
@@ -246,6 +249,9 @@ void WorldEdit::Vob::setVisual(WorldEdit& owner, std::string_view vis) {
   if(FileExt::hasExt(vis, "PFX")) {
     orig->visual = std::make_shared<zenkit::VisualParticleEffect>();
     orig->visual->type = zenkit::VisualType::PARTICLE_EFFECT;
+    } else if(FileExt::hasExt(vis,"MDL") || FileExt::hasExt(vis,"ASC")) {
+    orig->visual = std::make_shared<zenkit::VisualModel>();
+    orig->visual->type = zenkit::VisualType::MODEL;
     } else {
     orig->visual = std::make_shared<zenkit::VisualMesh>();
     orig->visual->type = zenkit::VisualType::MESH;

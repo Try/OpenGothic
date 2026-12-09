@@ -2,9 +2,11 @@
 
 #include <Tempest/Log>
 
+#include "utils/versioninfo.h"
 #include "world/objects/npc.h"
 #include "world/objects/interactive.h"
 #include "world/world.h"
+#include "gamesession.h"
 #include "serialize.h"
 
 const float   MoveAlgo::closeToPointThreshold = 40;
@@ -14,13 +16,33 @@ const float   MoveAlgo::eps                   = 2.f;   // 2-santimeters
 const int32_t MoveAlgo::flyOverWaterHint      = 999999;
 const float   MoveAlgo::waterPadd             = 15;
 
+void MoveAlgo::VelocityEstimate::add(const Tempest::Vec3& dp, float dt) {
+  if(dt <= 0.f)
+    return;
+  speed += dp;
+  count += dt;
+  }
+
+void MoveAlgo::VelocityEstimate::set(const Tempest::Vec3& dp) {
+  speed = dp;
+  count = 0;
+  }
+
+Tempest::Vec3 MoveAlgo::VelocityEstimate::resolve() {
+  if(0.f<count) {
+    speed/=count;
+    count = 0.f;
+    }
+  return speed;
+  }
+
 MoveAlgo::MoveAlgo(Npc& unit)
   :npc(unit) {
   }
 
 void MoveAlgo::load(Serialize &fin) {
   fin.read(reinterpret_cast<uint32_t&>(flags));
-  fin.read(mulSpeed,fallSpeed,fallCount,climbStart,climbPos0,climbHeight);
+  fin.read(mulSpeed,fall.speed,fall.count,climbStart,climbPos0,climbHeight);
   fin.read(reinterpret_cast<uint8_t&>(jmp));
 
   std::string str;
@@ -34,7 +56,7 @@ void MoveAlgo::load(Serialize &fin) {
 
 void MoveAlgo::save(Serialize &fout) const {
   fout.write(uint32_t(flags));
-  fout.write(mulSpeed,fallSpeed,fallCount,climbStart,climbPos0,climbHeight);
+  fout.write(mulSpeed,fall.speed,fall.count,climbStart,climbPos0,climbHeight);
   fout.write(uint8_t(jmp));
 
   fout.write(portal,formerPortal);
@@ -88,8 +110,8 @@ void MoveAlgo::tickJumpup(uint64_t dt) {
     climbHeight = pos.y;
 
   if(pos.y<climbHeight) {
-    pos.y       += fallSpeed.y*float(dt);
-    fallSpeed.y -= gravity*float(dt);
+    pos.y       += fall.speed.y*float(dt);
+    fall.speed.y -= gravity*float(dt);
 
     pos.y = std::min(pos.y,climbHeight);
     if(!npc.tryTranslate(pos))
@@ -107,7 +129,7 @@ void MoveAlgo::tickJumpup(uint64_t dt) {
     startClimb(climb);
     } else {
     setState(InAir);
-    clearSpeed();
+    fall = VelocityEstimate();
     }
   }
 
@@ -221,7 +243,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
     }
 
   if(grav) {
-    fallSpeed.y -= gravity*float(dt);
+    fall.speed.y -= gravity*float(dt);
     }
 
   //if(dp==Tempest::Vec3() && !grav && state!=Jump && state!=Slide)
@@ -239,12 +261,12 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   float dY      = pos.y-ground;
 
   if(canFlyOverWater() && ground<water) {
-    dY      = pos.y-water;
+    dY = pos.y - water;
     // onGound = false;
     //NOTE: should disable slide
     }
   else if(std::isfinite(water) && ground+chest<water && npc.hasSwimAnimations() && !dead) {
-    dY      = std::min((pos.y+chest)-water, stickThreshold);
+    dY = std::min((pos.y + chest) - water, stickThreshold);
     }
 
   if(dp==Tempest::Vec3() && pos.y==ground && state!=Jump && state!=Slide)
@@ -258,13 +280,14 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
 
   // jump animation
   if(state==Jump) {
-    if(gValid && dY<0) {
+    if(gValid && dY<0 && npc.owner.gameSession().version().game==1) {
+      // use this only for G1
       npc.tryMove(Tempest::Vec3(0,-dY,0));
+      setState(Run);
       }
 
     if(npc.isJumpAnim()) {
-      fallSpeed += dp;
-      fallCount += float(dt);
+      fall.add(dp, float(dt));
       }
     else if(!dead) {
       setState(InAir);
@@ -302,7 +325,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
       }
     else if(gpos + chest <= water+0.01f && npc.hasSwimAnimations()) {
       if(state!=Swim && state!=Dive) {
-        const bool splash = grav || fallSpeed.quadLength() >= 1.f;
+        const bool splash = grav || fall.speed.quadLength() >= 1.f;
         setState(Swim);
         if(splash)
           emitWaterSplash(water);
@@ -363,7 +386,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
       // fall animations
       const float h0 = falldownHeight();
 
-      float fallTime = fallSpeed.y/gravity;
+      float fallTime = fall.speed.y/gravity;
       float height   = 0.5f*std::abs(gravity)*fallTime*fallTime;
 
       if(height>h0) {
@@ -371,7 +394,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
         npc.setAnimRotate(0);
         setState(Falling);
         }
-      else if(fallSpeed.y<-0.3f && bs!=BS_JUMP && bs!=BS_FALL) {
+      else if(fall.speed.y<-0.3f && bs!=BS_JUMP && bs!=BS_FALL) {
         npc.setAnim(AnimationSolver::Fall);
         npc.setAnimRotate(0);
         setState(InAir);
@@ -397,7 +420,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
     const auto tangent = Tempest::Vec3::crossProduct(norm, Tempest::Vec3(0,1,0));
     const auto slide   = Tempest::Vec3::crossProduct(norm, tangent);
 
-    fallSpeed += slide*float(dt)*gravity;
+    fall.speed += slide*float(dt)*gravity;
     //fallCount  = 1;
     if(gValid && std::abs(dY)<stickThreshold) {
       // step up
@@ -414,7 +437,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   // no longer in air - ground code
   if(state==InAir || state==Falling) {
     // attach to ground
-    npc.takeFallDamage(fallSpeed);
+    npc.takeFallDamage(fall.speed);
     setState(Run);
     }
 
@@ -458,7 +481,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
     return true;
     }
 
-  if(gValid && dY <= stickThreshold && fallSpeed.y<=0.f) {
+  if(gValid && dY <= stickThreshold && fall.speed.y<=0.f) {
     const float gpos = std::max(npc.position().y, ground);
     if(gpos + knee <= water) {
       setState(InWater);
@@ -487,10 +510,7 @@ bool MoveAlgo::implTick(uint64_t dt, MvFlags moveFlg) {
   }
 
 void MoveAlgo::clearSpeed() {
-  fallSpeed.x = 0;
-  fallSpeed.y = 0;
-  fallSpeed.z = 0;
-  fallCount   = 0;
+  fall = VelocityEstimate();
   }
 
 bool MoveAlgo::accessDamFly(float dx, float dz, char hitType) {
@@ -513,8 +533,7 @@ bool MoveAlgo::accessDamFly(float dx, float dz, char hitType) {
   auto  vec = Tempest::Vec3(dx,len*0.5f,dz);
   vec = Tempest::Vec3::normalize(vec);
 
-  fallSpeed = vec*0.75f;
-  fallCount = 0;
+  fall.set(vec*0.75f);
   setState(InAir);
   return true;
   }
@@ -565,12 +584,7 @@ Tempest::Vec3 MoveAlgo::npcMoveSpeed(uint64_t dt, MvFlags moveFlg) {
   }
 
 Tempest::Vec3 MoveAlgo::npcFallSpeed(uint64_t dt) {
-  // falling
-  if(0.f<fallCount) {
-    fallSpeed/=fallCount;
-    fallCount = 0.f;
-    }
-  return fallSpeed*float(dt);
+  return fall.resolve()*float(dt);
   }
 
 Tempest::Vec3 MoveAlgo::go2NpcMoveSpeed(const Tempest::Vec3& dp,const Npc& tg) {
@@ -724,17 +738,13 @@ bool MoveAlgo::startClimb(JumpStatus jump) {
   climbPos0   = npc.position();
   climbHeight = jump.height;
 
-  const float dHeight = (jump.height-climbPos0.y);
+  const float dHeight = (jump.height - climbPos0.y);
+  fall.set(Tempest::Vec3(0, dHeight / sq->totalTime(), 0));
 
-  fallSpeed.x = 0.f;
-  fallSpeed.y = dHeight/sq->totalTime();
-  fallSpeed.z = 0.f;
-  fallCount   = 0.f;
-
-  if(jump.anim==Npc::Anim::JumpUp && dHeight>0.f){
+  if(jump.anim==Npc::Anim::JumpUp && dHeight>0.f) {
     setState(JumpUp);
     float t = std::sqrt(2.f*dHeight/gravity);
-    fallSpeed.y = gravity*t;
+    fall.set(Tempest::Vec3(0, gravity * t, 0));
     }
   else if(jump.anim==Npc::Anim::JumpUpMid ||
           jump.anim==Npc::Anim::JumpUpLow) {
@@ -809,7 +819,7 @@ void MoveAlgo::setState(State f) {
     };
 
   if(isFlyLike(flags) && !isFlyLike(f)) {
-    clearSpeed();
+    fall = VelocityEstimate();
     }
 
   if((f==Swim) && !(flags==Swim)) {
@@ -857,7 +867,7 @@ void MoveAlgo::assertStateChange(State f) {
       assert(f==Run);
       break;
     case InWater:
-      assert(f==Run || f==Slide || f==Jump || f==JumpUp || f==Swim || f==Dive);
+      assert(f==Run || f==Slide || f==Jump || f==JumpUp || f==ClimbUp || f==Swim || f==Dive);
       break;
     case Swim:
       assert(f==Run || f==InAir || f==InWater || f==Dive);
@@ -886,7 +896,7 @@ void MoveAlgo::assertStateChange(State f) {
   }
 
 bool MoveAlgo::slideDir() const {
-  float a = std::atan2(fallSpeed.x,fallSpeed.z);
+  float a = std::atan2(fall.speed.x,fall.speed.z);
   float b = npc.rotationRad();
 
   auto s = std::sin(a-b);
@@ -919,13 +929,16 @@ void MoveAlgo::onMoveFailed(const Tempest::Vec3& dp, const DynamicWorld::Collisi
   const float stp     = speed*float(dt)/1000.f;
   const float val     = Tempest::Vec3::dotProduct(ortho,info.normal);
   const bool  forward = isForward(dp);
-  const bool  bump    = checkLastBounce();
+  const bool  bump    = checkLastBounce() && (npc.processPolicy()!=NpcProcessPolicy::AiFar2 || npc.moveHint()!=Npc::GT_No);
 
   if(info.vob!=nullptr && forward && npc.interactive()!=info.vob) {
     npc.setDetectedMob(info.vob);
     npc.perceptionProcess(npc,nullptr,0,PERC_MOVEMOB);
-    if(npc.moveHint()==Npc::GT_No)
-      return;
+    }
+
+  if(npc.moveHint() == Npc::GT_No && npc.processPolicy() > NpcProcessPolicy::AiNormal) {
+    // far away interactions. Normally causes issues if npc's have spawns close to one another
+    return;
     }
 
   if(forward && !info.preFall && npc.currentTarget==info.npc && npc.bodyStateMasked()==BS_HIT) {
@@ -939,7 +952,7 @@ void MoveAlgo::onMoveFailed(const Tempest::Vec3& dp, const DynamicWorld::Collisi
     lastBounce = npc.world().tickCount();
     if(info.npc!=nullptr)
       lastBounce += 800; else
-      lastBounce += 750;
+      lastBounce += 1500;
     }
 
   if(std::abs(val)>=threshold && !info.preFall && bump) {
@@ -948,7 +961,7 @@ void MoveAlgo::onMoveFailed(const Tempest::Vec3& dp, const DynamicWorld::Collisi
     for(int i=5; i<=35; i+=5) {
       for(float angle:{float(i),-float(i)}) {
         applyRotation(corr,dp,float(angle*M_PI)/180.f);
-        if(npc.testMove(corr)) {
+        if(npc.testMove(npc.position()+corr)) {
           if(forward)
             npc.setDirection(npc.rotation()+angle);
           return;
@@ -1016,17 +1029,16 @@ void MoveAlgo::onGravityFailed(const DynamicWorld::CollisionTest& info, uint64_t
     return I - 2.f*Tempest::Vec3::dotProduct(N,I) * N;
     };
 
-  assert(fallCount==0.f);
-  if(true || Tempest::Vec3::dotProduct(fallSpeed,norm)<0.f) {
+  assert(fall.count==0.f);
+  if(true || Tempest::Vec3::dotProduct(fall.speed,norm)<0.f) {
     //float len  = fallSpeed.length()/std::max(1.f,fallCount);
-    if(Tempest::Vec2::dotProduct({fallSpeed.x, fallSpeed.z}, {norm.x, norm.z})<0.f) {
-      fallSpeed = reflect(fallSpeed, norm)*0.75f;
+    if(Tempest::Vec2::dotProduct({fall.speed.x, fall.speed.z}, {norm.x, norm.z})<0.f) {
+      fall.set(reflect(fall.speed, norm) * 0.75f);
       } else {
-      fallSpeed = norm*fallSpeed.length();
+      fall.set(norm * fall.speed.length());
       }
-    fallCount  = 0;
     } else {
-    fallSpeed += 10.f*norm*gravity*float(dt);
+    fall.speed += 10.f*norm*gravity*float(dt);
     }
   }
 
@@ -1043,10 +1055,11 @@ float MoveAlgo::waterRay(const Tempest::Vec3& pos) const {
   }
 
 void MoveAlgo::rayMain(const Tempest::Vec3& pos) const {
-  if(std::fabs(cache.x-pos.x)>eps || std::fabs(cache.y-pos.y)>eps || std::fabs(cache.z-pos.z)>eps) {
+  // a mover (elevator) can move the ground under a standing npc, so don't reuse the cached ray
+  if(cache.movable || std::fabs(cache.x-pos.x)>eps || std::fabs(cache.y-pos.y)>eps || std::fabs(cache.z-pos.z)>eps) {
     float threshold = npc.physic.groundOffset() + 1.f;
     float dy        = threshold+100;  // 1 meter extra offset
-    if(fallSpeed.y<0 || false)
+    if(fall.speed.y<0 || false)
       dy = 0; // whole world
     const auto  spos = Tempest::Vec3(pos.x, pos.y+threshold, pos.z);
     static_cast<DynamicWorld::RayLandResult&>(cache) = npc.world().physic()->landRay(spos,dy);

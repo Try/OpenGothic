@@ -209,6 +209,7 @@ endif()
 target_sources(Gothic2Notr PRIVATE game/main.cpp)
 if(WIN32)
   target_sources(Gothic2Notr PRIVATE icon.rc)
+  set_source_files_properties(icon.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/icon.ico")
 endif()
 target_link_libraries(Gothic2Notr PRIVATE OpenGothic)
 

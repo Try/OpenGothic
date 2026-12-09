@@ -10,6 +10,7 @@
 #include <Tempest/Platform>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 #include "game/gametime.h"
@@ -26,6 +27,7 @@
 #include "utils/fileext.h"
 
 #include <zenkit/vobs/Misc.hh>
+#include <zenkit/vobs/MovableObject.hh>
 
 using namespace Tempest;
 
@@ -350,6 +352,15 @@ struct WorldEditor::Gizmo {
     return true;
     }
 
+  static float planeDistance(Vec3 src, Vec3 dir, Vec3 origin, int normal) {
+    const float direction[] = {dir.x, dir.y, dir.z};
+    const auto  delta       = origin - src;
+    const float offset[]    = {delta.x, delta.y, delta.z};
+    if(std::abs(direction[normal]) < 0.0001f)
+      return 0.f;
+    return offset[normal] / direction[normal];
+    }
+
   static int intersectPos(const Matrix4x4& v, const Matrix4x4& vp, Vec2 pos, Vec3 origin) {
     auto vInv  = v;
     auto vpInv = vp;
@@ -359,12 +370,14 @@ struct WorldEditor::Gizmo {
     Vec3 dst = {pos.x, pos.y, 1};
     vpInv.project(dst);
 
-    Vec3 src = {pos.x, pos.y, 0};
+    Vec3 src = {};
     vInv.project(src);
 
     const Vec4  pos4  = vp * Vec4(origin.x, origin.y, origin.z, 1.0);
     const float scale = pos4.w/1000.0;
-    const auto  dir   = Vec3::normalize(dst-src);
+    if(scale <= 0.f)
+      return -1;
+    const auto dir = Vec3::normalize(dst-src);
 
     HitResult ret = {};
     ret.hitT = TMax;
@@ -372,6 +385,18 @@ struct WorldEditor::Gizmo {
     Gizmo giz{origin};
     for(int axis = 0; axis<3; ++axis) {
       giz.arrowIntersect(ret, axis, src, dir, origin, scale);
+      }
+    for(int plane = 0; plane < 3; ++plane) {
+      const float t = planeDistance(src, dir, origin, (plane + 2) % 3);
+      if(t <= 0.f || t >= ret.hitT)
+        continue;
+
+      const auto  local   = (src + t * dir - origin) / scale;
+      const float coord[] = {local.x, local.y, local.z};
+      const float u       = coord[plane];
+      const float v       = coord[(plane + 1) % 3];
+      if(32.f <= u && u <= 76.f && 32.f <= v && v <= 76.f)
+        handleHit(ret, t, 3 + plane);
       }
     return ret.axis;
     }
@@ -442,7 +467,8 @@ WorldEditor::WorldEditor() {
   timer.timeout.bind(this, &WorldEditor::tick);
   lastTimerTick = Application::tickCount();
   timer.start(16);
-  renderer.setLightsHud(&Assets::inst().im.pointLight);
+  renderer.setHudCallback(Renderer::HudStage::AfterWater, [this](auto& cmd) { drawLightsHud(cmd); });
+  renderer.setHudCallback(Renderer::HudStage::AfterReflections, [this](auto& cmd) { drawGizmo(cmd); });
   EditorWindow::onUpdate3D.bind(this, &WorldEditor::update3d);
   }
 
@@ -602,9 +628,10 @@ void WorldEditor::mouseDownEvent(Tempest::MouseEvent& e) {
 
   if(e.button==Tempest::Event::ButtonLeft) {
     const int giz = gizmoQuery(mpos);
-    if(0<=giz && giz<3 && gizmoMode==GizmoMode::Drag) {
-      state = State(uint32_t(State::T_DragX) + giz);
-      dragVob(mpos, *selVob, state, true);
+    if(0<=giz && giz<6 && gizmoMode==GizmoMode::Drag) {
+      const auto drag = State(uint32_t(State::T_DragX) + giz);
+      if(dragVob(mpos, *selVob, drag, true))
+        state = drag;
       }
     else if(0<=giz && giz<3 && gizmoMode==GizmoMode::Rotate) {
       state = State(uint32_t(State::T_RotX) + giz);
@@ -644,7 +671,7 @@ void WorldEditor::mouseDragEvent(Tempest::MouseEvent& e) {
     camera.setAngles(camera.spin());
     update();
     }
-  else if(state==State::T_DragX || state==State::T_DragY || state==State::T_DragZ) {
+  else if(State::T_DragX <= state && state <= State::T_DragZX) {
     if(selVob!=nullptr && selVob->get()!=nullptr) {
       dragVob(mpos, *selVob, state);
       }
@@ -658,13 +685,20 @@ void WorldEditor::mouseDragEvent(Tempest::MouseEvent& e) {
 
 void WorldEditor::moveDropOver(DropOverEvent& ev) {
   if(auto itm = dynamic_cast<ProjectItemView*>(&ev.drop())) {
-    if(itm->it.type()==ProjectItem::T_StaticMesh) {
+    const auto type = itm->it.type();
+    if(type==ProjectItem::T_StaticMesh || type==ProjectItem::T_AnimMesh) {
       auto name = std::string(itm->it.name());
-      FileExt::exchangeExt(name,"MRM","3DS");
+      FileExt::exchangeExt(name, "MRM", "3DS");
 
       const auto query = rayQuery(ev.pos());
 
-      insertVob.reset(new WorldEdit::Vob());
+      if(type==ProjectItem::T_AnimMesh) {
+        auto vob  = std::make_shared<zenkit::VInteractiveObject>();
+        vob->type = zenkit::VirtualObjectType::oCMobInter;
+        insertVob = std::make_unique<WorldEdit::Vob>(std::move(vob));
+        } else {
+        insertVob = std::make_unique<WorldEdit::Vob>();
+        }
       insertVob->setVisual(*level, name);
       insertVob->setCollision(*level, false);
       insertVob->setPosition(query.hitPos());
@@ -801,7 +835,6 @@ void WorldEditor::update3d(Tempest::Encoder<Tempest::CommandBuffer>& cmd, uint8_
   if(!hasFocus() && !needToUpdate())
     return;
 
-  updateGizmo();
   const auto minutes  = int32_t(std::round(std::clamp(viewportSettings.timeOfDay, 0.f, 24.f) * 60.f)) % (24 * 60);
   const auto gameTime = gtime(minutes / 60, minutes % 60);
   renderer.draw(sceneImage, cmd, cmdId, level->view(), camera, gameTime, viewportTicks);
@@ -920,7 +953,15 @@ void WorldEditor::placeDecal(const RayQuery& query) {
   insertVob->setPosition(pos);
   }
 
-void WorldEditor::dragVob(Tempest::Point mpos, WorldEdit::Vob& vob, State st, bool init) {
+uint32_t WorldEditor::dragAxes(State st) {
+  if(st < State::T_DragX || st > State::T_DragZX)
+    return 0;
+
+  const uint32_t masks[] = {0b001, 0b010, 0b100, 0b011, 0b110, 0b101};
+  return masks[uint32_t(st) - uint32_t(State::T_DragX)];
+  }
+
+bool WorldEditor::dragVob(Tempest::Point mpos, WorldEdit::Vob& vob, State st, bool init) {
   Tempest::Vec2 pos = {mpos.x/float(w()), mpos.y/float(h())};
   pos = 2.f*pos - 1.f;
 
@@ -932,48 +973,39 @@ void WorldEditor::dragVob(Tempest::Point mpos, WorldEdit::Vob& vob, State st, bo
   Vec3 dst = {pos.x, pos.y, 1};
   vpInv.project(dst);
 
-  Vec3 src = {pos.x, pos.y, 0};
+  Vec3 src = {};
   vInv.project(src);
 
-  Vec3 dir  = Vec3::normalize(dst-src);
-  Vec3 adir = Vec3(std::abs(dir.x), std::abs(dir.y), std::abs(dir.z));
-  auto orig = selVob->position();
-
-  if(state==State::T_DragX)
-    adir.x = -1;
-  else if(state==State::T_DragY)
-    adir.y = -1;
-  else if(state==State::T_DragZ)
-    adir.z = -1;
-
-  float t = 0;
-  if(adir.x>=adir.y && adir.x>=adir.z)
-    t = (orig.x - src.x)/dir.x;
-  else if(adir.y>=adir.x && adir.y>=adir.z)
-    t = (orig.y - src.y)/dir.y;
-  else if(adir.z>=adir.x && adir.z>=adir.y)
-    t = (orig.z - src.z)/dir.z;
-
-  Vec3 hit  = src + t*dir;
-  Vec3 vpos = Vec3(orig.x, orig.y, orig.z);
-  if(state==State::T_DragX) {
-    vpos.x = hit.x;
+  const auto dir  = Vec3::normalize(dst-src);
+  const auto orig = vob.position();
+  const int  axis = int(st) - int(State::T_DragX);
+  const bool planar = st >= State::T_DragXY;
+  int normal = (axis + 2) % 3;
+  if(!planar) {
+    float facing[] = {std::abs(dir.x), std::abs(dir.y), std::abs(dir.z)};
+    facing[axis] = -1.f;
+    normal = int(std::max_element(facing, facing + 3) - facing);
     }
-  else if(state==State::T_DragY) {
-    vpos.y = hit.y;
-    }
-  else if(state==State::T_DragZ) {
-    vpos.z = hit.z;
-    }
+
+  const float t = Gizmo::planeDistance(src, dir, orig, normal);
+  if(t <= 0.f)
+    return false;
+
+  const auto hit = src + t * dir;
+  const auto mask = dragAxes(st);
+  auto vpos = Vec3((mask & 1) ? hit.x : orig.x,
+                   (mask & 2) ? hit.y : orig.y,
+                   (mask & 4) ? hit.z : orig.z);
 
   if(init) {
     gizmoState.pos0 = vpos - orig;
-    return;
+    return true;
     }
   vpos = (vpos - gizmoState.pos0);
   timeline.push(*level, new CmdMoveVob(&vob, vpos), false);
   invalidateTab();
   update();
+  return true;
   }
 
 void WorldEditor::rotateVob(Tempest::Point mpos, WorldEdit::Vob& vob, State st, bool init) {
@@ -1076,11 +1108,51 @@ void WorldEditor::setVobProperty(std::unique_ptr<Command::Action<WorldEdit>>& cm
   update();
   }
 
-void WorldEditor::updateGizmo() {
-  if(selVob==nullptr || selVob->get()==nullptr) {
-    renderer.setGizmo(false, Vec3(), 0);
+void WorldEditor::drawGizmo(Encoder<CommandBuffer>& cmd) const {
+  if(selVob==nullptr || selVob->get()==nullptr || gizmoMode==GizmoMode::Scale)
     return;
-    }
-  const auto pos = selVob->get()->position;
-  renderer.setGizmo(true, Vec3(pos.x,pos.y,pos.z), int(gizmoMode));
+
+  const auto origin = selVob->position();
+  const bool drag   = gizmoMode==GizmoMode::Drag;
+
+  if(drag)
+    drawGizmoGuide(cmd, origin);
+
+  const auto& wview = level->view();
+  cmd.setDebugMarker("Hud-Gizmo");
+  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(1, renderer.depthBuffer());
+  cmd.setPipeline(Assets::inst().gizmoPipeline);
+  cmd.setPushData(origin);
+  cmd.draw(nullptr, 0, 36, drag ? 0 : 7, drag ? 7 : 3);
+  }
+
+void WorldEditor::drawGizmoGuide(Encoder<CommandBuffer>& cmd, Vec3 origin) const {
+  const uint32_t axes = dragAxes(state);
+  if(axes == 0)
+    return;
+
+  struct Push {
+    Vec3     origin;
+    uint32_t axes;
+    } push = {origin, axes};
+
+  cmd.setDebugMarker("Hud-GizmoGuide");
+  cmd.setBinding(0, level->view().sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(1, renderer.depthBuffer());
+  cmd.setPipeline(Assets::inst().gizmoGuide);
+  cmd.setPushData(push);
+  cmd.draw(nullptr, 0, 2, 0, std::popcount(axes));
+  }
+
+void WorldEditor::drawLightsHud(Encoder<CommandBuffer>& cmd) const {
+  const auto& wview  = level->view();
+  const auto& lights = wview.lights();
+  const auto& assets = Assets::inst();
+  cmd.setDebugMarker("Hud-Lights");
+  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(1, lights.lightsSsbo());
+  cmd.setBinding(2, assets.im.pointLight);
+  cmd.setPipeline(assets.lightImposter);
+  cmd.draw(nullptr, 0, 6, 0, lights.size());
   }

@@ -67,8 +67,8 @@ void main(void) {
 
   //uint  sx  = computeDepthSlice(lD, 10, 100000, 32);
 
-  // outColor = vec4(debugColors[h%debugColors.length()], 1.0);
-  // outColor = vec4(dx * debugColors[h%debugColors.length()], 1.0);
+  // outColor = vec4(debugColor(h), 1.0);
+  // outColor = vec4(dx * debugColor(h), 1.0);
   outColor = vec4(dx);
-  // outColor = vec4(debugColors[sx%debugColors.length()], 1.0);
+  // outColor = vec4(debugColor(sx), 1.0);
   }

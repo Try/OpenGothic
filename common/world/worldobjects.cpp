@@ -442,12 +442,19 @@ void WorldObjects::updateAnimation(uint64_t dt) {
   }
 
 bool WorldObjects::isTargeted(Npc& dst) {
+  for(auto& i:npcNear) {
+    if(isTargetedBy(*i,dst))
+      return true;
+    }
+  return false;
+  /*
   std::atomic_flag flg = ATOMIC_FLAG_INIT;
   Workers::parallelFor(npcArr,[&dst,&flg](std::unique_ptr<Npc>& i) {
     if(isTargetedBy(*i,dst))
       flg.test_and_set();
     });
   return flg.test_and_set();
+  */
   }
 
 bool WorldObjects::isTargetedBy(Npc& npc, Npc& dst) {

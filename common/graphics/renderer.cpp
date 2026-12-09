@@ -245,14 +245,8 @@ void Renderer::onWorldChanged() {
   resetSkyFog();
   }
 
-void Renderer::setGizmo(bool enable, Tempest::Vec3 center, int mode) {
-  gizmo.enable = enable;
-  gizmo.center = center;
-  gizmo.mode   = mode;
-  }
-
-void Renderer::setLightsHud(const Tempest::Texture2d* tex) {
-  hud.light = tex;
+void Renderer::setHudCallback(HudStage stage, HudCallback callback) {
+  hudCallbacks[stage] = std::move(callback);
   }
 
 void Renderer::updateCamera(const WorldView& wview, const Camera& camera) {
@@ -704,6 +698,11 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
   drawSky(cmd, wview);
   drawLightTreeDbg(sceneLinear, cmd, wview);
 
+  if(const auto& hud = hudCallbacks[size_t(HudStage::BeforeWater)]) {
+    cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Preserve, Tempest::Preserve});
+    hud(cmd);
+    }
+
   stashSceneAux(cmd);
 
   drawGWater(cmd, wview);
@@ -722,12 +721,15 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
   drawSwrDbg(cmd, wview);
   drawRtsmDbg(cmd, wview);
   drawRayQueryDbg(cmd, wview);
-  //
-  drawLightsHud(cmd, wview);
+  if(const auto& hud = hudCallbacks[size_t(HudStage::AfterWater)]) {
+    cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Preserve, Tempest::Preserve});
+    hud(cmd);
+    }
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}});
   drawReflections(cmd, wview);
-  drawGizmo(cmd, wview);
+  if(const auto& hud = hudCallbacks[size_t(HudStage::AfterReflections)])
+    hud(cmd);
   if(camera.isInWater()) {
     cmd.setDebugMarker("Underwater");
     drawUnderwater(cmd, wview);
@@ -744,6 +746,7 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
     drawTonemapping(result, cmd, wview);
     }
 
+  drawDbgCounters(cmd);
   //drawRayQueryDbg(cmd, wview);
   //drawHashDbg(result, cmd, wview);
 
@@ -947,50 +950,6 @@ void Renderer::drawSunMoon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const 
   cmd.draw(nullptr, 0, 6);
   }
 
-void Renderer::drawGizmo(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
-  if(!gizmo.enable)
-    return;
-
-  auto  cen = gizmo.center;
-  float w   = 1;
-  auto  vp  = wview.sceneGlobals().viewProject();
-  vp.project(cen.x, cen.y, cen.z, w);
-
-  struct Push {
-    Tempest::Vec3 center;
-    uint32_t      axisBits;
-  } push = {};
-  push.center   = gizmo.center;
-  push.axisBits = 0x7;
-
-  cmd.setDebugMarker("Hud-Gizmo");
-  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
-  cmd.setBinding(1, zbuffer);
-  cmd.setPipeline(shaders.gizmo);
-  if(gizmo.mode==0) {
-    push.axisBits = 0xF;
-    cmd.setPushData(push);
-    cmd.draw(nullptr, 0, 36, 0, 4);
-    }
-  else if(gizmo.mode==1) {
-    push.axisBits = 0x70;
-    cmd.setPushData(push);
-    cmd.draw(nullptr, 0, 36, 4, 3);
-    }
-  }
-
-void Renderer::drawLightsHud(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
-  if(hud.light==nullptr)
-    return;
-  auto& ssbo = wview.lights().lightsSsbo();
-  cmd.setDebugMarker("Hud-Lights");
-  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
-  cmd.setBinding(1, ssbo);
-  cmd.setBinding(2, *hud.light);
-  cmd.setPipeline(shaders.lightImposter);
-  cmd.draw(nullptr, 0, 6, 0, wview.lights().size());
-  }
-
 void Renderer::drawSwRT(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
   if(!settings.swrtEnabled)
     return;
@@ -1045,12 +1004,53 @@ void Renderer::drawVsmDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const W
   cmd.setBinding(2, gbufNormal,  Sampler::nearest());
   cmd.setBinding(3, zbuffer,     Sampler::nearest());
   cmd.setBinding(4, vsm.pageTbl);
-  cmd.setBinding(5, vsm.pageList);
   cmd.setBinding(6, vsm.pageData);
   cmd.setBinding(8, wview.sceneGlobals().vsmDbg);
   cmd.setPushData(&settings.vsmMipBias, sizeof(settings.vsmMipBias));
   cmd.setPipeline(shaders.vsmDbg);
   cmd.draw(nullptr, 0, 3);
+  }
+
+void Renderer::drawDbgCounters(Encoder<CommandBuffer>& cmd) {
+  static bool enable = true;
+  if(!enable)
+    return;
+
+  const bool showSurfels = settings.giMethod == GiMethod::IrrC && settings.zCloudShadowScale;
+  const bool showVsm     = settings.shadowMethod == ShadowMethod::VirtualShadowMap;
+  if(!showSurfels && !showVsm)
+    return;
+
+  shaders.waitCompiler();
+
+  auto drawNumber = [&cmd](Vec2 origin, uint32_t wordOffset) {
+    struct Push {
+      Vec2     origin;
+      uint32_t wordOffset;
+      } push = {origin, wordOffset};
+    cmd.setPushData(push);
+    cmd.draw(nullptr, 0, 3);
+    };
+
+  const auto sz = sceneLinear.size();
+  cmd.setDebugMarker("Debug counters");
+  cmd.setScissor(0, 0, std::min(showVsm && showSurfels ? 200 : 100, sz.w), std::min(showVsm ? 212 : 132, sz.h));
+  cmd.setPipeline(shaders.drawDbgNumber);
+  if(showVsm) {
+    cmd.setBinding(0, vsm.pageList);
+    // VsmHeader has 16 mip counts and 16 ivec4 bounds before pageOmniCount.
+    drawNumber({100, 100}, 0);             // pageCount
+    drawNumber({100, 150}, 4 + 16 + 16*4); // pageOmniCount
+    drawNumber({100, 200}, 1);             // meshletCount
+    }
+  if(showSurfels) {
+    cmd.setBinding(0, surf.surfels);
+    const float x = showVsm ? 200.5f : 100.5f;
+    // The ambient shader used integer fragment coordinates.
+    drawNumber({x, 100.5f}, 0); // SurfHeader::count
+    drawNumber({x, 120.5f}, 3); // SurfHeader::added
+    }
+  cmd.setScissor(0, 0, sz.w, sz.h);
   }
 
 void Renderer::drawSwrDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
@@ -1808,7 +1808,6 @@ void Renderer::drawShadowResolve(Encoder<CommandBuffer>& cmd, const WorldView& w
   cmd.setBinding(3, zbuffer,     Sampler::nearest());
   if(shadow.directLightPso==&shaders.vsmDirectLight) {
     cmd.setBinding(4, vsm.pageTbl);
-    cmd.setBinding(5, vsm.pageList);
     cmd.setBinding(6, vsm.pageData);
     cmd.setBinding(8, scene.vsmDbg);
     }
@@ -2702,7 +2701,6 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
   if(settings.giMethod==GiMethod::IrrC && settings.zCloudShadowScale) {
     cmd.setBinding(3, surf.irrImage, Sampler::nearest(ClampMode::ClampToEdge));
     cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge)); //TODO: remove once splatting is working
-    cmd.setBinding(5, surf.surfels);
     cmd.setPipeline(shaders.ambientLightSurf);
     }
   else if(settings.giMethod==GiMethod::Probes && settings.zCloudShadowScale) {

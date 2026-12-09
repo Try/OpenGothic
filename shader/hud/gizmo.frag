@@ -9,13 +9,14 @@ layout(location = 0) out vec4 outColor;
 
 layout(location = 0) in flat uint  axis;
 layout(location = 1) in flat float scale;
-layout(location = 2) in vec3       baseColor;
+layout(location = 2) in flat vec4  baseColor;
 
 const float TMax = 1e30f;
+const float PlaneMin = 32.0;
+const float PlaneMax = 76.0;
 
 layout(std140, push_constant) uniform Push {
   vec3 origin;
-  uint axisBits;
   };
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
@@ -252,20 +253,40 @@ bool rotationRingIntersect(inout HitResult hit, int axis, vec3 ro, vec3 rd, floa
   return true;
   }
 
+void planeIntersect(inout HitResult hit, int plane, vec3 ro, vec3 rd) {
+  const int u = plane;
+  const int v = (plane + 1) % 3;
+  const int n = (plane + 2) % 3;
+  if(abs(rd[n]) < 0.0001)
+    return;
+
+  const float t = (origin[n] - ro[n]) / rd[n];
+  const vec3  p = (ro + t * rd - origin) / scale;
+  if(t <= 0 || min(p[u], p[v]) < PlaneMin || max(p[u], p[v]) > PlaneMax)
+    return;
+
+  vec3 norm = vec3(0);
+  norm[n] = -sign(rd[n]);
+  handleHit(hit, norm, t, plane + 4);
+  }
+
 vec4 gizmoIntersect(vec3 ro, vec3 rd, int axis) {
   HitResult hit;
   hit.hitT = TMax;
-  if(axis < 4) {
+  hit.axis = -1;
+  if(axis < 7) {
     arrowIntersect (hit, 0, ro, rd);
     arrowIntersect (hit, 1, ro, rd);
     arrowIntersect (hit, 2, ro, rd);
     sphereIntersect(hit, 3, ro, rd, origin, 10.0 * scale);
+    for(int plane = 0; plane < 3; ++plane)
+      planeIntersect(hit, plane, ro, rd);
     if(hit.axis!=axis)
       return vec4(-1);
     return vec4(hit.norm, hit.hitT);
     }
 
-  axis -= 4;
+  axis -= 7;
   if(axis < 3) {
     rotationRingIntersect(hit, 0, ro, rd, 145.0 * scale, 155.0 * scale);
     rotationRingIntersect(hit, 1, ro, rd, 145.0 * scale, 155.0 * scale);
@@ -299,13 +320,26 @@ void main() {
 
   const vec4 nort = gizmoIntersect(camPos, view, int(axis));
   if(nort.w>0 && nort.w!=TMax) {
-    vec3 clr = baseColor;
-    clr *= (max(0.0, dot(scene.sunDir, nort.xyz))*0.8 + 0.2);
+    const bool planar = 4 <= axis && axis < 7;
+    vec3  clr   = baseColor.rgb;
+    float alpha = baseColor.a;
+    if(planar) {
+      const uint plane = axis - 4;
+      const vec3 local = (camPos + view * nort.w - origin) / scale;
+      const vec2 uv    = vec2(local[plane], local[(plane + 1) % 3]);
+      const float edge = min(min(uv.x, uv.y) - PlaneMin, PlaneMax - max(uv.x, uv.y));
+      alpha *= mix(0.28, 1.0, 1.0 - smoothstep(3.0, 4.5, edge));
+      } else {
+      clr *= mix(0.65, 1.0, max(0.0, dot(scene.sunDir, nort.xyz)));
+      }
     if(depthTest(camPos, view, nort.w)) {
       ivec2 id = ivec2(gl_FragCoord.xy)/4;
-      clr *= (id.x+id.y)%2==0 ? 0.1 : 0.9;
+      const float coverage = (id.x+id.y)%2==0 ? 0.1 : 0.9;
+      if(planar)
+        alpha *= coverage; else
+        clr *= coverage;
       }
-    outColor = vec4(clr,1);
+    outColor = vec4(clr, alpha);
     return;
     }
   outColor = vec4(0,0,0,1);

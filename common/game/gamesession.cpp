@@ -83,7 +83,7 @@ GameSession::GameSession(std::string file) {
   vm->initDialogs();
   Gothic::inst().setLoadingProgress(70);
 
-  const bool testMode=false;
+  const bool testMode = false;
   if(!testMode)
     initScripts(true);
 
@@ -441,21 +441,27 @@ void GameSession::dialogExec(const GameScript::DlgChoice &dlg, Npc& player, Npc&
   }
 
 std::string_view GameSession::messageFromSvm(std::string_view id, int voice) const {
-  if(!wrld)
+  if(!vm)
     return "";
   return vm->messageFromSvm(id,voice);
   }
 
 std::string_view GameSession::messageByName(std::string_view id) const {
-  if(!wrld)
+  if(!vm)
     return "";
   return vm->messageByName(id);
   }
 
 uint32_t GameSession::messageTime(std::string_view id) const {
-  if(!wrld)
+  if(!vm)
     return 0;
   return vm->messageTime(id);
+  }
+
+auto GameSession::messageSound(std::string_view id, bool sync) const -> std::shared_ptr<const Tempest::Sound> {
+  if(!vm)
+    return std::make_shared<Tempest::Sound>();
+  return vm->messageSound(id,sync);
   }
 
 AiOuputPipe *GameSession::openDlgOuput(Npc &player, Npc &npc) {
