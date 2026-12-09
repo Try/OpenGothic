@@ -168,6 +168,8 @@ void World::beginControl(Npc& target) {
 
   ctrlCaster = npcPlayer;
   ctrlTarget = &target;
+  ctrlFlashEnd  = tickCount()+2700;
+  ctrlFlashNext = 0;
 
   ctrlCaster->setProcessPolicy(NpcProcessPolicy::AiNormal);
   ctrlTarget->setProcessPolicy(NpcProcessPolicy::Player);
@@ -189,6 +191,8 @@ void World::endControl(bool preserveTargetState) {
   ctrlWarn.reset();
   ctrlWarnUntil = 0;
   ctrlEndDelay  = 0;
+  ctrlFlashEnd  = tickCount()+2700;
+  ctrlFlashNext = 0;
 
   target->setProcessPolicy(NpcProcessPolicy::AiNormal);
   caster->setProcessPolicy(NpcProcessPolicy::Player);
@@ -210,6 +214,19 @@ void World::endControl(bool preserveTargetState) {
   }
 
 void World::tickControl() {
+  if(ctrlFlashEnd!=0) {
+    const uint64_t now = tickCount();
+    if(now>=ctrlFlashEnd) {
+      ctrlFlash.reset();
+      ctrlFlashEnd = 0;
+      }
+    else if(now>=ctrlFlashNext) {
+      static const std::string argv[] = {"1","255 255 255 255","0.5"};
+      ctrlFlash.reset(new GlobalFx(addGlobalEffect("screenblend.scx",1000,argv,3)));
+      ctrlFlashNext = now+1000;
+      }
+    }
+
   if(ctrlCaster==nullptr || ctrlTarget==nullptr)
     return;
   if(ctrlEndDelay>0 && --ctrlEndDelay==0) {
@@ -229,7 +246,7 @@ void World::tickControl() {
   if(qDist>warnDist*warnDist) {
     const uint64_t now = tickCount();
     if(ctrlWarn==nullptr || now>=ctrlWarnUntil) {
-      static const std::string argv[] = {"1","0 255 0 110","0.5"};
+      static const std::string argv[] = {"1","0 100 0 255","0.5"};
       ctrlWarn.reset(new GlobalFx(addGlobalEffect("screenblend.scx",1000,argv,3)));
       ctrlWarnUntil = now+1000;
       }

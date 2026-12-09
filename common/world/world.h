@@ -224,6 +224,9 @@ class World final {
     Npc*                                  ctrlTarget=nullptr; // Currently controlled NPC
     std::unique_ptr<GlobalFx>             ctrlWarn;           // Green screen pulse, while the target is far away
     uint64_t                              ctrlWarnUntil=0;
+    std::unique_ptr<GlobalFx>             ctrlFlash;          // White screen pulses, when Control hands back to the player
+    uint64_t                              ctrlFlashNext=0;
+    uint64_t                              ctrlFlashEnd=0;
     int                                   ctrlEndDelay=0;     // Ticks until Control ends, lets the victim's ZS_Dead credit the controlled NPC
 
     std::unique_ptr<DynamicWorld>         wdynamic;
