@@ -43,6 +43,7 @@ class World final {
     void                 endControlDelayed() { ctrlEndDelay = 2; }
     bool                 isControlling() const { return ctrlCaster!=nullptr; }
     bool                 isControlCaster(const Npc& npc) const { return ctrlCaster==&npc; }
+    Npc*                 controlCaster() const { return ctrlCaster; }
     void                 postInit();
     std::string_view     name() const { return wname; }
 
