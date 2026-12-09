@@ -196,9 +196,8 @@ jobs:
           $env:GIMP3_DIRECTORY = Join-Path $env:RUNNER_TEMP 'opengothic-gimp'
           # $gimp = Join-Path $env:ProgramFiles 'GIMP 3/bin/gimp-console-3.2.4.exe'
           $gimp = Get-ChildItem `
-            -Path "$env:ProgramFiles\GIMP*" `
-            -Filter 'gimp-console*.exe' `
-            -Recurse |
+            -Path "$env:ProgramFiles\GIMP 3\bin\" `
+            -Filter 'gimp-console*.exe' ` |
             Select-Object -First 1 -ExpandProperty FullName
 
           $batch = "import runpy; runpy.run_path('.github/scripts/export-windows-icon.py', run_name='__main__')"
