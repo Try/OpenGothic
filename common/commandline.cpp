@@ -175,17 +175,19 @@ CommandLine::CommandLine(int argc, const char** argv) {
       if(i<argc)
         isBindlessSh = boolArg(argv[i]);
       }
-    else if(arg=="-vsm") {
-      // not to document - debug only
+    else if(arg=="-vsm" || arg=="-rtsm") {
+      const auto method = arg == "-vsm" ? ShadowMethod::VirtualShadowMap : ShadowMethod::SoftwareRayTracing;
       ++i;
-      if(i<argc)
-        isVsm = boolArg(argv[i]);
-      }
-    else if(arg=="-rtsm") {
-      // not to document - debug only
-      ++i;
-      if(i<argc)
-        isRtSm = boolArg(argv[i]);
+      if(i<argc) {
+        if(boolArg(argv[i])) {
+          shadowEnable  = shadowEnable | method;
+          shadowDisable = shadowDisable & ~method;
+          }
+        else {
+          shadowEnable  = shadowEnable & ~method;
+          shadowDisable = shadowDisable | method;
+          }
+        }
       }
     else {
       Log::i("unrecognized commandline option: \"", arg, "\"");

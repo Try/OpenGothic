@@ -87,13 +87,10 @@ Renderer::Renderer() {
 
   Gothic::inst().togglePathtrace.bind(this, &Renderer::togglePathtrace);
 
-  settings.giMethod         = Shaders::options().doGi;
-  if(Shaders::options().doSoftwareShadow)
-    settings.shadowMethod = ShadowMethod::SoftwareRayTracing;
-  else if(Shaders::options().doVirtualShadow)
-    settings.shadowMethod = ShadowMethod::VirtualShadowMap;
-  settings.swrEnabled       = Shaders::options().swRenderingPreset>0;
-  settings.swrtEnabled      = Shaders::options().doSoftwareRT;
+  settings.giMethod     = Shaders::options().doGi;
+  settings.shadowMethod = Shaders::options().doShadows;
+  settings.swrEnabled   = Shaders::options().swRenderingPreset > 0;
+  settings.swrtEnabled  = Shaders::options().doSoftwareRT;
 
   sky.sampler = Tempest::Sampler::bilinear();
   sky.sampler.vClamp = ClampMode::ClampToEdge;

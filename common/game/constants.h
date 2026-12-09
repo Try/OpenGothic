@@ -532,11 +532,23 @@ enum class Benchmark : uint8_t {
   };
 
 enum class ShadowMethod : uint8_t {
-  None,
-  ShadowMap,
-  VirtualShadowMap,
-  SoftwareRayTracing,
+  None               = 0x0,
+  ShadowMap          = 0x1,
+  VirtualShadowMap   = 0x2,
+  SoftwareRayTracing = 0x4,
   };
+
+constexpr ShadowMethod operator | (ShadowMethod a, ShadowMethod b) {
+  return ShadowMethod(uint8_t(a) | uint8_t(b));
+  }
+
+constexpr ShadowMethod operator & (ShadowMethod a, ShadowMethod b) {
+  return ShadowMethod(uint8_t(a) & uint8_t(b));
+  }
+
+constexpr ShadowMethod operator ~ (ShadowMethod method) {
+  return ShadowMethod(~uint8_t(method));
+  }
 
 enum class GiMethod : uint8_t {
   None,

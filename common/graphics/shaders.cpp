@@ -21,6 +21,24 @@ static bool hasBindless() {
   return false;
   }
 
+static ShadowMethod supportedShadowMethods() {
+  ShadowMethod ret = ShadowMethod::ShadowMap;
+  if(Shaders::isVsmSupported())
+    ret = ret | ShadowMethod::VirtualShadowMap;
+  if(Shaders::isRtsmSupported())
+    ret = ret | ShadowMethod::SoftwareRayTracing;
+  return ret;
+  }
+
+static ShadowMethod preferredShadowMethods() {
+  auto& gpu = Resources::device().properties();
+
+  ShadowMethod ret = ShadowMethod::ShadowMap;
+  if(gpu.type == DeviceType::Discrete && gpu.meshlets.meshShader && gpu.raytracing.rayQuery)
+    ret = ret | ShadowMethod::SoftwareRayTracing;
+  return ret;
+  }
+
 Shaders* Shaders::instance = nullptr;
 
 Shaders::Shaders() {
@@ -63,12 +81,19 @@ void Shaders::setupOptions() {
   opts.doRtScene        = gpu.raytracing.rayQuery && CommandLine::inst().isRayQuery();
   opts.doRayQuery       = opts.doRtScene && opts.doBindless;
   opts.doMeshShading    = gpu.meshlets.meshShader && CommandLine::inst().isMeshShading();
-  opts.doSoftwareShadow = Shaders::isRtsmSupported() && CommandLine::inst().isSoftwareShadow();
-  opts.doVirtualShadow  = Shaders::isVsmSupported()  && CommandLine::inst().isVirtualShadow();
   opts.doGi             = opts.doRayQuery ? CommandLine::inst().isRtGi() : GiMethod::None;
   opts.aaPreset         = CommandLine::inst().aaPreset();
 
-  opts.doSoftwareRT     = false;
+  const auto available = supportedShadowMethods() & ~CommandLine::inst().isShadowsDisabled();
+  const auto enabled   = CommandLine::inst().isShadowsEnabled() & available;
+  const auto useShadow = bool(enabled) ? enabled : preferredShadowMethods() & available;
+
+  if(bool(useShadow & ShadowMethod::SoftwareRayTracing))
+    opts.doShadows = ShadowMethod::SoftwareRayTracing;
+  else if(bool(useShadow & ShadowMethod::VirtualShadowMap))
+    opts.doShadows = ShadowMethod::VirtualShadowMap;
+  else
+    opts.doShadows = ShadowMethod::ShadowMap;
   }
 
 void Shaders::compileKeyShaders() {
