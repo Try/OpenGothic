@@ -834,7 +834,7 @@ void MainWindow::onMarvinKey() {
           camera->setMarvinMode(Camera::M_Freeze);
           }
         }
-      else if(Gothic::inst().isInGameAndAlive() && !Gothic::inst().isPause() && useQuickSaveKeys) {
+      else if(Gothic::inst().isSaveAllowed() && !Gothic::inst().isPause() && useQuickSaveKeys) {
         Gothic::inst().quickSave();
         }
       break;

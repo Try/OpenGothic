@@ -80,6 +80,7 @@ class Gothic final {
 
     bool         isInGame() const;
     bool         isInGameAndAlive() const;
+    bool         isSaveAllowed() const;
 
     std::string_view defaultWorld()       const;
     std::string_view defaultPlayer()      const;
