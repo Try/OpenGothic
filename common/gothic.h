@@ -127,6 +127,7 @@ class Gothic final {
     void         pushPause();
     void         popPause();
     bool         isPause() const;
+    bool         isExitRequested() const { return exitRequested; }
 
     bool         isMarvinEnabled() const;
     void         setMarvinEnabled(bool m);
@@ -227,6 +228,7 @@ class Gothic final {
     std::mt19937                            randGen;
     uint16_t                                pauseSum=0;
     bool                                    isMarvin       = false;
+    bool                                    exitRequested  = false;
     bool                                    godMode        = false;
     bool                                    desktop        = false;
     bool                                    showFpsCounter = false;

@@ -916,6 +916,11 @@ uint64_t MainWindow::tick() {
   if(video.isActive())
     return 0;
 
+  if(Gothic::inst().isExitRequested()) {
+    SystemApi::exit();
+    return 0;
+    }
+
   if(Gothic::inst().isPause()) {
     return 0;
     }

@@ -1196,7 +1196,8 @@ void Gothic::doc_setlevelcoords(int handle, int left, int top, int right, int bo
 
 void Gothic::exitgame() {
   Log::i("Exiting, by script call (`exitgame`)");
-  Tempest::SystemApi::exit();
+  // the outro calls PlayVideo right before ExitGame; MainWindow exits once the videos have played
+  exitRequested = true;
   }
 
 void Gothic::printdebug(std::string_view msg) {
