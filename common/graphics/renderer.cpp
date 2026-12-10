@@ -1607,10 +1607,10 @@ void Renderer::drawRtsmOmni(Tempest::Encoder<Tempest::CommandBuffer>& cmd, World
 
   // in tile primitives
   {
+    const auto maxGroupsX = uint32_t(Resources::device().properties().compute.maxGroups.x);
     struct Push { Vec3 originLwc; float znear; } push = {};
     push.originLwc = scene.originLwc;
     push.znear     = scene.znear;
-    cmd.setPushData(push);
     cmd.setBinding(0, lightTiles);
     cmd.setBinding(1, sceneUbo);
     cmd.setBinding(2, gbufNormal);
@@ -1623,9 +1623,11 @@ void Renderer::drawRtsmOmni(Tempest::Encoder<Tempest::CommandBuffer>& cmd, World
     cmd.setBinding(9, dbg64);
 
     cmd.setPipeline(shaders.rtsmTaskOmni);
+    cmd.setPushData(maxGroupsX);
     cmd.dispatch(1);
 
     cmd.setPipeline(shaders.rtsmPrimOmni);
+    cmd.setPushData(push);
     cmd.dispatchIndirect(drawTasks, 0);
   }
 
