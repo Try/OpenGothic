@@ -388,7 +388,7 @@ add_shader(vsm_rendering.comp        virtual_shadow/vsm_rendering.comp)
 # software meshlet rt
 add_shader(rtsm_clear.comp           rtsm/rtsm_clear.comp)
 add_shader(rtsm_mark_pages.comp      rtsm/rtsm_mark_pages.comp)
-add_shader(rtsm_mark_fog_pages.comp  rtsm/rtsm_mark_fog_pages.comp)
+#add_shader(rtsm_mark_fog_pages.comp  rtsm/rtsm_mark_fog_pages.comp)
 add_shader(rtsm_hiz_pages.comp       rtsm/rtsm_hiz_pages.comp)
 add_shader(rtsm_culling.comp         rtsm/rtsm_culling.comp)
 add_shader(rtsm_position.comp        rtsm/rtsm_position.comp)

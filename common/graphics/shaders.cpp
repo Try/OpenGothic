@@ -368,7 +368,7 @@ void Shaders::compileShaders() noexcept {
 
     rtsmClear       = computeShader("rtsm_clear.comp.sprv");
     rtsmPages       = computeShader("rtsm_mark_pages.comp.sprv");
-    rtsmFogPages    = computeShader("rtsm_mark_fog_pages.comp.sprv");
+    // rtsmFogPages = computeShader("rtsm_mark_fog_pages.comp.sprv");
     rtsmHiZ         = computeShader("rtsm_hiz_pages.comp.sprv");
 
     rtsmCulling     = computeShader("rtsm_culling.comp.sprv");

@@ -1353,6 +1353,7 @@ void Renderer::drawRtsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView
     push.meshletCount = uint32_t(clusters.size());
     cmd.setPushData(push);
 
+    /*
     if(sky.quality==VolumetricHQ) {
       cmd.setBinding(0, epipolar.epTrace);
       cmd.setBinding(1, sceneUbo);
@@ -1361,6 +1362,7 @@ void Renderer::drawRtsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView
       cmd.setPipeline(shaders.rtsmFogPages);
       cmd.dispatchThreads(epipolar.epTrace.size());
       }
+    */
 
     cmd.setBinding(0, outputImage);
     cmd.setBinding(1, sceneUbo);
@@ -2039,7 +2041,8 @@ void Renderer::prepareFog(Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview
 void Renderer::prepareEpipolar(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview) {
   const bool doVolumetricFog = sky.quality!=VolumetricLQ && sky.quality!=PathTrace;
   if(!doVolumetricFog ||
-     (settings.shadowMethod!=ShadowMethod::VirtualShadowMap && settings.shadowMethod!=ShadowMethod::SoftwareRayTracing)) {
+     (settings.shadowMethod!=ShadowMethod::VirtualShadowMap &&
+      (settings.shadowMethod!=ShadowMethod::SoftwareRayTracing || sky.quality!=Epipolar))) {
     return;
     }
 
@@ -2056,10 +2059,7 @@ void Renderer::prepareEpipolar(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Wo
   cmd.setBinding(2, scene.uboGlobal[SceneGlobals::V_Main]);
   cmd.setBinding(3, epipoles);
   cmd.setBinding(4, zbuffer);
-  if(settings.shadowMethod==ShadowMethod::VirtualShadowMap)
-    cmd.setPipeline(shaders.fogEpipolarVsm);
-  else if(settings.shadowMethod==ShadowMethod::SoftwareRayTracing)
-    cmd.setPipeline(shaders.fogEpipolarVsm);
+  cmd.setPipeline(shaders.fogEpipolarVsm);
   cmd.dispatch(uint32_t(epTrace.h()));
   }
 
