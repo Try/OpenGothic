@@ -8,7 +8,6 @@
 #include "world/triggers/abstracttrigger.h"
 #include "world/objects/npc.h"
 #include "world/objects/sound.h"
-#include "sound/soundfx.h"
 #include "utils/string_frm.h"
 #include "world.h"
 #include "gamemusic.h"
@@ -19,8 +18,8 @@ const float WorldSound::talkRange = 2000;
 
 struct WorldSound::WSound final {
   Sound          current;
-  const SoundFx* eff0 = nullptr;
-  const SoundFx* eff1 = nullptr;
+  std::string    eff0;
+  std::string    eff1;
 
   std::string    vobName;
   Tempest::Vec3  pos;
@@ -94,7 +93,8 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
   s.active    = vob.initially_playing;
   s.delay     = uint64_t(vob.random_delay * 1000);
   s.delayVar  = uint64_t(vob.random_delay_var * 1000);
-  s.eff0      = Gothic::inst().loadSoundFx(vob.sound_name);
+  if(Gothic::inst().preloadSound(vob.sound_name))
+    s.eff0 = vob.sound_name;
 
   s.pos       = {vob.position.x,vob.position.y,vob.position.z};
   s.sndRadius = vob.radius;
@@ -106,7 +106,8 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
 
     s.sndStart = gtime(int(b),int(b*60)%60);
     s.sndEnd   = gtime(int(e),int(e*60)%60);
-    s.eff1     = Gothic::inst().loadSoundFx(prDay.sound_name2);
+    if(Gothic::inst().preloadSound(prDay.sound_name2))
+      s.eff1 = prDay.sound_name2;
     } else {
     s.sndStart = gtime(0,0);
     s.sndEnd   = gtime(24,0);
@@ -141,8 +142,8 @@ bool WorldSound::hasFreeSoundSlot(const std::string& name) const {
   return true;
   }
 
-Sound WorldSound::addSound(SoundType type, const SoundFx& snd, const Tempest::Vec3& pos, float range,
-                           bool freeSlot, std::string_view slot, float volumeMul) {
+Sound WorldSound::addSound(SoundType type, const Tempest::Sound& snd, const Tempest::Vec3& pos, float range,
+                           bool freeSlot, std::string_view slot, float volumeMul, bool loop) {
   if(!isInListenerRange(pos, range))
     return Sound();
 
@@ -150,7 +151,7 @@ Sound WorldSound::addSound(SoundType type, const SoundFx& snd, const Tempest::Ve
   if(freeSlot && !hasFreeSoundSlot(name))
     return Sound();
 
-  auto ret = implAddSound(snd, pos, range);
+  auto ret = implAddSound(game.loadSound(snd), pos, range);
   if(ret.isEmpty())
     return ret;
 
@@ -174,17 +175,11 @@ Sound WorldSound::addSound(SoundType type, const SoundFx& snd, const Tempest::Ve
     }
 
   ret.setVolume(ret.volume() * volumeMul);
+  ret.setLooping(loop);
   if(type==T_Ambient) {
     ret.setAmbient(true);
     }
   ret.play();
-  return ret;
-  }
-
-Sound WorldSound::implAddSound(const SoundFx& eff, const Tempest::Vec3& pos, float rangeMax) {
-  bool loop = false;
-  auto ret = implAddSound(game.loadSound(eff,loop), pos,rangeMax);
-  ret.setLooping(loop);
   return ret;
   }
 
@@ -227,19 +222,16 @@ void WorldSound::tick(Npc& player) {
     auto time = owner.time();
     time = gtime(0,time.hour(),time.minute());
 
-    const SoundFx* snd = nullptr;
-    if(i.sndStart<= time && time<i.sndEnd) {
-      snd = i.eff0;
-      } else {
-      snd = i.eff1;
-      }
-
-    if(snd==nullptr)
+    std::string_view name = i.sndStart <= time && time < i.sndEnd ? i.eff0 : i.eff1;
+    if(name.empty())
       continue;
 
-    i.current = implAddSound(*snd,i.pos,i.sndRadius);
+    bool loop = false;
+    i.current = implAddSound(game.loadSound(name, loop), i.pos, i.sndRadius);
+
     if(!i.current.isEmpty()) {
       effect.emplace_back(i.current.val);
+      i.current.setLooping(loop);
       i.current.play();
       }
 

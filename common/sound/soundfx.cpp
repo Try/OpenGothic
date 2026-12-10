@@ -70,6 +70,12 @@ Tempest::SoundEffect SoundFx::load(Tempest::SoundDevice &dev, bool& loop) const 
   return effect;
   }
 
+const SoundFx::SoundVar* SoundFx::pickVar() const {
+  if(inst.size()==0)
+    return nullptr;
+  return &inst[size_t(std::rand())%inst.size()];
+  }
+
 void SoundFx::implLoad(const SoundDefinitions& sfxDef, std::string_view s, std::vector<uint8_t>& bytes) {
   auto& sfx = sfxDef[s];
   auto  snd = loadBuffer(sfx.file, bytes);

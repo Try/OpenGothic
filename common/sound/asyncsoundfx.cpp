@@ -25,9 +25,21 @@ void AsyncSoundFx::setGlobalVolume(float v) {
   sndDev.setGlobalVolume(v);
   }
 
-SoundFx* AsyncSoundFx::loadSoundFx(const SoundDefinitions& definitions, std::string_view name) {
+bool AsyncSoundFx::preloadSound(const SoundDefinitions& definitions, std::string_view name) {
   std::vector<uint8_t> bytes;
-  return loadSound(&definitions, name, bytes);
+  return loadSound(&definitions, name, bytes) != nullptr;
+  }
+
+auto AsyncSoundFx::createEffect(std::string_view name, Tempest::SoundDevice& device, bool& loop) -> Tempest::SoundEffect {
+  const SoundFx* fx = nullptr;
+  {
+    std::lock_guard lock(cacheSync);
+    const auto      it = sndFxCache.find(std::string(name));
+    if(it == sndFxCache.end())
+      return Tempest::SoundEffect();
+    fx = &it->second;
+  }
+  return fx->load(device, loop);
   }
 
 SoundFx* AsyncSoundFx::loadSound(const SoundDefinitions* definitions, std::string_view name, std::vector<uint8_t>& bytes) {
@@ -133,7 +145,11 @@ Sound AsyncSoundFx::emitWorldSound(const SoundDefinitions* definitions, WorldSou
   if(!load(task, bytes))
     return Sound();
 
-  return immediate->addSound(task.type, *task.sfx, task.pos, task.range, task.freeSlot, task.name, task.volumeMul);
+  if(auto var = task.sfx->pickVar()) {
+    return immediate->addSound(task.type, var->snd, task.pos, task.range, task.freeSlot, task.name,
+                               task.volumeMul * var->vol, var->loop);
+    }
+  return Sound();
   }
 
 void AsyncSoundFx::enqueue(Task task) {
@@ -182,7 +198,16 @@ void AsyncSoundFx::tick(World* world) {
         break;
         }
       case T_WorldSound:
-        world->addSound(task.type, *task.sfx, task.pos, task.range, task.freeSlot, task.name, task.volumeMul);
+        //TODO(mobile): do not hoard sounds forewer, have some memory-budget
+        try {
+          if(auto* var = task.sfx->pickVar()) {
+            world->addSound(task.type, var->snd, task.pos, task.range, task.freeSlot,
+                            task.name, task.volumeMul * var->vol, var->loop);
+            }
+          }
+        catch(std::bad_alloc&) {
+          Tempest::Log::d("Exceeding OpenAL source limit");
+          }
         break;
       }
     }
@@ -241,3 +266,4 @@ void AsyncSoundFx::run() {
       }
     }
   }
+

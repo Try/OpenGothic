@@ -10,7 +10,6 @@
 #include "worldstatestorage.h"
 #include "world/objects/npc.h"
 #include "world/world.h"
-#include "sound/soundfx.h"
 #include "serialize.h"
 #include "camera.h"
 #include "gothic.h"
@@ -277,9 +276,9 @@ Tempest::SoundEffect GameSession::loadSound(const Tempest::Sound &raw) {
     }
   }
 
-Tempest::SoundEffect GameSession::loadSound(const SoundFx &fx, bool& looped) {
+auto GameSession::loadSound(std::string_view name, bool& looped) -> Tempest::SoundEffect {
   try {
-    return fx.load(sound,looped);
+    return Gothic::inst().createSoundEffect(name, sound, looped);
     }
   catch(std::bad_alloc&) {
     Tempest::Log::d("Exceeding OpenAL source limit");

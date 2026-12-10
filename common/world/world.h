@@ -195,10 +195,10 @@ class World final {
     void                 addSound      (const zenkit::VirtualObject& vob);
     void                 addSound      (WorldSound::SoundType type, std::string_view s, const Tempest::Vec3& pos, float range, bool freeSlot,
                                         float volumeMul = 1.f);
+    Sound                addSound      (WorldSound::SoundType type, const Tempest::Sound& s, const Tempest::Vec3& pos, float range, bool freeSlot,
+                                        std::string_view slot, float volumeMul, bool loop);
     Sound                addSoundHandle(WorldSound::SoundType type, std::string_view s, const Tempest::Vec3& pos, float range, bool freeSlot,
                                         float volumeMul = 1.f);
-    Sound                addSound      (WorldSound::SoundType type, const SoundFx& s, const Tempest::Vec3& pos, float range, bool freeSlot,
-                                        std::string_view slot, float volumeMul);
 
     void                 invalidateVobIndex();
 

@@ -23,7 +23,8 @@ class AsyncSoundFx final {
 
     void setGlobalVolume(float v);
 
-    SoundFx* loadSoundFx   (const SoundDefinitions& definitions, std::string_view name);
+    bool preloadSound(const SoundDefinitions& definitions, std::string_view name);
+    auto createEffect(std::string_view name, Tempest::SoundDevice& device, bool& loop) -> Tempest::SoundEffect;
 
     void emitGlobalSound(const SoundFx*        sfx);
     void emitGlobalSound(const Tempest::Sound& sfx);

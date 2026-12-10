@@ -394,10 +394,14 @@ const Tempest::Texture2d* Gothic::loadingBanner() const {
   return loadTex.isEmpty() ? &saveTex : &loadTex;
   }
 
-SoundFx* Gothic::loadSoundFx(std::string_view name) {
-  if(soundDef == nullptr)
-    return nullptr;
-  return sndFx->loadSoundFx(*soundDef, name);
+bool Gothic::preloadSound(std::string_view name) {
+  return sndFx != nullptr && soundDef != nullptr && sndFx->preloadSound(*soundDef, name);
+  }
+
+auto Gothic::createSoundEffect(std::string_view name, Tempest::SoundDevice& device, bool& loop) -> Tempest::SoundEffect {
+  if(sndFx == nullptr)
+    return Tempest::SoundEffect();
+  return sndFx->createEffect(name, device, loop);
   }
 
 
@@ -421,12 +425,6 @@ void Gothic::emitGlobalSound(std::string_view sfx) {
   for(auto& c:file)
     c = char(std::toupper(static_cast<unsigned char>(c)));
   sndFx->emitGlobalSound(soundDef.get(), file);
-  }
-
-void Gothic::emitGlobalSound(const SoundFx *sfx) {
-  if(sndFx==nullptr)
-    return;
-  sndFx->emitGlobalSound(sfx);
   }
 
 void Gothic::emitGlobalSound(const Tempest::Sound &sfx) {

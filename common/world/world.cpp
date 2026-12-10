@@ -875,6 +875,11 @@ void World::addSound(WorldSound::SoundType type, std::string_view s, const Tempe
   Gothic::inst().emitWorldSound(type, s, pos, range, freeSlot, volumeMul);
   }
 
+Sound World::addSound(WorldSound::SoundType type, const Tempest::Sound& s, const Tempest::Vec3& pos, float range,
+                     bool freeSlot, std::string_view slot, float volumeMul, bool loop) {
+  return wsound.addSound(type, s, pos, range, freeSlot, slot, volumeMul, loop);
+  }
+
 Sound World::addSoundHandle(WorldSound::SoundType type, std::string_view s, const Tempest::Vec3& pos, float range,
                             bool freeSlot, float volumeMul) {
   if(range <= 0.f)
@@ -886,11 +891,6 @@ Sound World::addSoundHandle(WorldSound::SoundType type, std::string_view s, cons
     return Sound();
 
   return Gothic::inst().emitWorldSound(type, s, pos, range, freeSlot, volumeMul, this);
-  }
-
-Sound World::addSound(WorldSound::SoundType type, const SoundFx& s, const Tempest::Vec3& pos, float range,
-                      bool freeSlot, std::string_view slot, float volumeMul) {
-  return wsound.addSound(type, s, pos, range, freeSlot, slot, volumeMul);
   }
 
 void World::invalidateVobIndex() {

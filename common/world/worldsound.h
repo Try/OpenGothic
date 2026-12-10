@@ -16,7 +16,6 @@ class TriggerEvent;
 class World;
 class Npc;
 class Sound;
-class SoundFx;
 
 class WorldSound final {
   public:
@@ -34,11 +33,12 @@ class WorldSound final {
     void    addSound      (const zenkit::VSound&     vob);
 
     bool    hasFreeSoundSlot(const std::string& name) const;
-    Sound   addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& pos, float range);
-    Sound   addSound(SoundType type, const SoundFx& s, const Tempest::Vec3& pos, float range, bool freeSlot,
-                     std::string_view slot, float volumeMul);
 
     void    aiOutput(const Tempest::Vec3& pos, std::string_view outputname);
+    Sound   addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& pos, float range);
+
+    Sound   addSound(SoundType type, const Tempest::Sound& snd, const Tempest::Vec3& pos, float range, bool freeSlot,
+                     std::string_view slot, float volumeMul, bool loop);
 
     void    tick(Npc& player);
     bool    execTriggerEvent(const TriggerEvent& e);
@@ -74,7 +74,6 @@ class WorldSound final {
     void    initSlot(Effect& slot);
     bool    setMusic(std::string_view zone, GameMusic::Tags tags);
 
-    Sound   implAddSound(const SoundFx& s, const Tempest::Vec3& pos, float rangeMax);
     Sound   implAddSound(Tempest::SoundEffect&& s, const Tempest::Vec3& pos, float rangeMax);
 
     GameSession&                            game;
