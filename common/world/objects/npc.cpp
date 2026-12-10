@@ -321,6 +321,13 @@ void Npc::load(Serialize &fin, size_t id, std::string_view directory) {
   if(fin.setEntry("worlds/",fin.worldName(),directory,id,"/inventory"))
     invent.load(fin,*this);
 
+  // Older saves can contain a held cast without the input that would release it.
+  if(isPlayer() && CS_Invest_0<=castLevel && castLevel<=CS_Invest_Last) {
+    const auto* spell = invent.getItem(currentSpellCast);
+    if(spell!=nullptr && owner.script().isTelekinesisSpell(spell->spellId()))
+      castLevel = CS_Finalize;
+    }
+
   // post-alignment
   updateTransform();
   if(isUsingTorch)
@@ -3880,7 +3887,10 @@ Npc::BeginCastResult Npc::beginCastSpell() {
     case SPL_NEXTLEVEL: {
       ++manaInvested;
       auto ani = owner.script().spellCastAnim(*this,*active);
-      if(!visual.startAnimSpell(*this,ani,true))
+      // Vanilla Gothic 1 Telekinesis uses a SHOOT transition in place of CAST.
+      const bool invest = !owner.script().isTelekinesisSpell(active->spellId()) ||
+                          visual.hasAnim(string_frm("T_MAGRUN_2_",ani,"CAST"));
+      if(!visual.startAnimSpell(*this,ani,invest))
         Log::d("Couldn't start animation for spell '",currentSpellCast,"'");
       castLevel = CS_Invest_0;
       return BeginCastResult::BC_Invest;
@@ -3997,7 +4007,7 @@ bool Npc::tickCast(uint64_t dt) {
   return true;
   }
 
-void Npc::endCastSpell(bool playerCtrl) {
+void Npc::endCastSpell(bool playerCtrl, bool telekinesisLifted) {
   if(castLevel<CS_Invest_0 || castLevel>CS_Invest_Last)
     return;
   int32_t castLvl = int(castLevel)-int(CS_Invest_0);
@@ -4006,6 +4016,12 @@ void Npc::endCastSpell(bool playerCtrl) {
     return;
     }
   SpellCode code = SpellCode(owner.script().invokeManaRelease(*this,currentTarget,manaInvested));
+  // Gothic 1 telekinesis never asks for a cast, yet the original uses up the scroll once the item was lifted
+  if(code==SpellCode::SPL_SENDSTOP && telekinesisLifted) {
+    auto active = invent.getItem(currentSpellCast);
+    if(active!=nullptr && owner.script().isTelekinesisSpell(active->spellId()))
+      code = SpellCode::SPL_SENDCAST;
+    }
   if(code==SpellCode::SPL_SENDCAST)
     castLevel = CastState(castLvl+CS_Cast_0); else
     castLevel = CS_Finalize;
