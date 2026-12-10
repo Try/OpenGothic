@@ -292,13 +292,6 @@ void resolveLight(uint ptr, const float lightPower) {
   }
 
 void processAll(const uint tilePtr, const bool valid) {
-  if((tilePtr&BIN_BAD_BIT)!=0) {
-    // error - emit 4x4 grid to display
-    ivec2 tile = fragCoord/4;
-    lightTotal = (tile.x+tile.y)%2==0 ? vec3(0,0,1) : vec3(0);
-    return;
-    }
-
   if(tilePtr==NULL) {
     return;
     }
