@@ -162,7 +162,7 @@ void main() {
   hiTile();
   barrier();
 
-  if(tileDepthMin>=tileDepthMax) {
+  if(tileDepthMin>tileDepthMax) {
     imageDbg(0);
     storeBin(ivec2(gl_WorkGroupID.xy), NULL, 0);
     return;
