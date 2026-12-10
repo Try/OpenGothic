@@ -30,7 +30,7 @@ void main() {
 
   const vec4  diff        = texelFetch(gbufDiffuse, fragCoord, 0);
   const float shadow      = texelFetch(shadowmask,  fragCoord, 0).r;
-  const vec3  localLights = texelFetch(directLight, fragCoord, 0).rgb;
+  const vec3  localLights = texelFetch(directLight, min(fragCoord, textureSize(directLight, 0)-1), 0).rgb;
   const float light       = 1;
 
   const vec3  illuminance = scene.sunColor * light * shadow;

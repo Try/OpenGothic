@@ -1465,6 +1465,9 @@ void Renderer::drawRtsmOmni(Tempest::Encoder<Tempest::CommandBuffer>& cmd, World
   const auto  maxMeshlets  = drawCmd.maxMeshlets();
   const auto  lightsTotal  = uint32_t(wview.lights().size());
 
+  if(lightsTotal==0)
+    return;
+
   // alloc resources, for omni-lights
   auto& posList        = usesScratch(rtsm.posList,        64*1024*1024); // arbitrary
   auto& outputImageClr = usesImage2d(rtsm.outputImageClr, TextureFormat::R11G11B10UF, zbuffer.size());
@@ -1822,8 +1825,9 @@ void Renderer::drawShadowResolve(Encoder<CommandBuffer>& cmd, const WorldView& w
     cmd.setBinding(11,scene.rtScene.rtDesc);
     }
   else if(shadow.directLightPso==&shaders.rtsmDirectLight) {
+    const bool hasPointLights = wview.lights().size() != 0 && !rtsm.outputImageClr.isEmpty();
     cmd.setBinding(4, rtsm.outputImage);
-    cmd.setBinding(5, rtsm.outputImageClr.isEmpty() ? Resources::fallbackBlack() : textureCast<Texture2d&>(rtsm.outputImageClr));
+    cmd.setBinding(5, hasPointLights ? textureCast<Texture2d&>(rtsm.outputImageClr) : Resources::fallbackBlack());
     }
   else if(shadow.directLightPso==&shaders.directLightSh) {
     for(size_t r=0; r<Resources::ShadowLayers; ++r) {
@@ -1843,7 +1847,7 @@ void Renderer::drawShadowResolve(Encoder<CommandBuffer>& cmd, const WorldView& w
 
 void Renderer::drawLights(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
   static bool light = true;
-  if(!light)
+  if(!light || wview.lights().size()==0)
     return;
 
   if(settings.shadowMethod==ShadowMethod::SoftwareRayTracing && !rtsm.outputImageClr.isEmpty())
