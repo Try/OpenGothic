@@ -21,6 +21,7 @@ class ImportDialog : public Tempest::Dialog {
     void browse();
     void previewProject();
     void invalidatePreview(const Tempest::TextModel&);
+    void setOpenEnabled(bool enabled);
     void acceptProject();
 
     Tempest::LineEdit*     path = nullptr;

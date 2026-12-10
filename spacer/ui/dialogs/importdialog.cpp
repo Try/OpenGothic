@@ -89,7 +89,7 @@ ImportDialog::ImportDialog() {
   open = &actions.addWidget(new Button());
   open->setText("Open");
   open->setSizePolicy(Fixed, Fixed);
-  open->setEnabled(false);
+  setOpenEnabled(false);
   open->onClick.bind(this, &ImportDialog::acceptProject);
   actions.setMinimumSize(0, rowHeight);
   }
@@ -110,7 +110,7 @@ void ImportDialog::browse() {
 
 void ImportDialog::invalidatePreview(const TextModel&) {
   previewedPath.clear();
-  open->setEnabled(false);
+  setOpenEnabled(false);
   scroll->centralWidget().removeAllWidgets();
   status->setText("Preview the selected INI before opening.");
   }
@@ -173,7 +173,7 @@ void ImportDialog::previewProject() {
     }
     scroll->scrollH(0);
     scroll->scrollV(0);
-    open->setEnabled(!manifestReadFailed);
+    setOpenEnabled(!manifestReadFailed);
     if(manifestReadFailed) {
       status->setText("Could not read one or more script manifests.");
       return;
@@ -184,6 +184,11 @@ void ImportDialog::previewProject() {
   catch(const std::exception&) {
     status->setText("Could not read the INI or scan its project files.");
     }
+  }
+
+void ImportDialog::setOpenEnabled(bool enabled) {
+  open->setEnabled(enabled);
+  open->setButtonType(enabled ? Button::T_PushButton : Button::T_FlatButton);
   }
 
 void ImportDialog::acceptProject() {

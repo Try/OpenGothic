@@ -16,6 +16,8 @@ class UiStyle : public Tempest::Style {
 
     void draw(Tempest::Painter& p, Tempest::Button* w, Element e,
               const Tempest::WidgetState& st, const Tempest::Rect& r, const Extra& extra) const override;
+    void draw(Tempest::Painter& p, const Tempest::TextModel& text, TextElement e,
+              const Tempest::WidgetState& st, const Tempest::Rect& r, const Extra& extra) const override;
     void draw(Tempest::Painter& p, Tempest::AbstractTextInput* w, Element e,
               const Tempest::WidgetState& st, const Tempest::Rect& r, const Extra& extra) const override;
     void draw(Tempest::Painter& p, Tempest::ComboBox* w, Element e,
