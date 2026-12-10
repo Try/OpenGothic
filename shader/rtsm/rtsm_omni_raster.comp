@@ -309,7 +309,7 @@ void processAll(const uint tilePtr, const bool valid) {
   setupLight(tilePtr, wpos, normal, lightPower);
   barrier();
 
-  uint  numPrimitives = pos.data[tilePtr + 4] & 0xFFFF;
+  uint  numPrimitives = pos.data[tilePtr + 4];
   uint  chunkPtr      = tilePtr + 5;
 
   for(uint s=0;;) {
@@ -326,7 +326,7 @@ void processAll(const uint tilePtr, const bool valid) {
       setupLight(nextPtr, wpos, normal, lightPower);
       barrier();
 
-      numPrimitives = pos.data[nextPtr + 4] & 0xFFFF;
+      numPrimitives = pos.data[nextPtr + 4];
       chunkPtr      = nextPtr + 5;
       s             = 0;
       continue;

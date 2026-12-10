@@ -225,7 +225,7 @@ bool earlyOut() {
 
 float tracePacket(const uvec2 tileHeader, const vec3 ray, float opacity) {
   const uint  laneID        = gl_LocalInvocationIndex;
-  const uint  numPrimitives = tileHeader.y & 0xFFFF;
+  const uint  numPrimitives = tileHeader.y;
   const uint  steps         = (numPrimitives + MaxChunk - 1)/MaxChunk;
 
   if(opacity<=minOpacity)
