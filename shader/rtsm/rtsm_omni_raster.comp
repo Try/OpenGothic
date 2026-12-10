@@ -114,9 +114,13 @@ void rayBboxses(const vec3 ray, bool activeRay) {
     }
   barrier();
 
+  uvec4 iaabb;
   if(laneID<planeBbox.length()) {
-    const uint  face  = laneID;
-    const uvec4 iaabb = planeBbox[face];
+    iaabb = planeBbox[laneID];
+    }
+  barrier();
+
+  if(laneID<planeBbox.length()) {
     if(iaabb.x>=iaabb.z || iaabb.y>=iaabb.w) {
       // degenerated bbox
       return;
