@@ -102,7 +102,7 @@ void markPage(ivec3 at, float z) {
     return; // update same entry
 
   // imageAtomicAdd(pageTbl, ivec3(0), 1u); //counter
-  storeHiZValue(v);
+  storeHiZValue(max(v, cur)); // Spill the larger value while the smaller one stays cached.
 #endif
   }
 
