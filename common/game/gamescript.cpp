@@ -1389,6 +1389,20 @@ Attitude GameScript::guildAttitude(const Npc &p0, const Npc &p1) const {
   }
 
 Attitude GameScript::personAttitude(const Npc &p0, const Npc &p1) const {
+  // Control: NPCs treat the controlled NPC like the player, by their attitude towards the original player.
+  if(world().isControlling()) {
+    const auto* controlled = world().player();
+    const auto* caster     = world().controlCaster();
+    if(controlled==&p0 || controlled==&p1) {
+      const bool isSelf = controlled==&p0;
+      const Npc& npc    = isSelf ? p1 : p0;
+      const Attitude att = npc.attitude();
+      if(att!=ATT_NULL)
+        return att;
+      return isSelf ? guildAttitude(*caster,npc) : guildAttitude(npc,*caster);
+      }
+    }
+
   if(!p0.isPlayer() && !p1.isPlayer())
     return guildAttitude(p0,p1);
 
@@ -2740,8 +2754,12 @@ int GameScript::npc_getlasthitspellcat(std::shared_ptr<zenkit::INpc> npcRef) {
 
 void GameScript::npc_playani(std::shared_ptr<zenkit::INpc> npcRef, std::string_view name) {
   auto npc = findNpc(npcRef);
-  if(npc!=nullptr)
-    npc->playAnimByName(name,BS_NONE);
+  if(npc==nullptr)
+    return;
+  // Control: the caster is still in the cast release transition when ZS_PC_Controlling starts,
+  // retry the animation through the AI queue until it is accepted.
+  if(npc->playAnimByName(name,BS_NONE)==nullptr && world().isControlCaster(*npc))
+    npc->aiPush(AiQueue::aiPlayAnim(name));
   }
 
 bool GameScript::npc_isdetectedmobownedbynpc(std::shared_ptr<zenkit::INpc> usrRef, std::shared_ptr<zenkit::INpc> npcRef) {
