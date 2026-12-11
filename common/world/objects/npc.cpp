@@ -492,7 +492,9 @@ bool Npc::resetPositionToTA() {
   //   return currentTaPoint()!=nullptr;
 
   attachToPoint(nullptr);
-  clearAiQueue();
+  // sleeping queues AI_StopProcessInfos before Wld_SetTime: the player's queue must survive to close the dialog
+  if(!isPlayer())
+    clearAiQueue();
 
   if(!isDead) {
     // the player keeps using its mob (e.g. the bed while Wld_SetTime runs from the sleep dialog)
