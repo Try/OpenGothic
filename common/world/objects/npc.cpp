@@ -4635,11 +4635,11 @@ bool Npc::canRayHitPoint(const Tempest::Vec3 self, const Tempest::Vec3 pos, floa
     return !w->ray(self, pos).hasCol;
     }
 
-  float dx  = self.x-pos.x, dz=self.z-pos.z;
+  float dx  = pos.x-self.x, dz=pos.z-self.z;
   float dir = angleDir(dx,dz);
   float da  = float(M_PI)*(visual.viewDirection()-dir)/180.f;
   auto  ca  = angOverride > 0 ? std::cos(angOverride*M_PI/180.0) : ref;
-  if(double(std::cos(da))<=ca) {
+  if(double(std::cos(da))>=ca) {
     if(!w->ray(self, pos).hasCol)
       return true;
     }
@@ -4689,7 +4689,7 @@ bool Npc::canSeeItem(const Item& it, bool freeLos) const {
     float dx  = dir.x, dz = dir.z;
     float dir = angleDir(dx,dz);
     float da  = float(M_PI)*(visual.viewDirection()-dir)/180.f;
-    if(double(std::cos(da))>ref)
+    if(double(std::cos(da))<ref)
       return false;
     }
 
