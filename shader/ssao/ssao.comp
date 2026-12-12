@@ -114,7 +114,7 @@ int estimateMaxSteps(float z) {
 
 float resolveOcclusion() {
   float weights = occlusionAll + bitCount(anySmp & (~hits));
-  return (occlusionAll/weights);
+  return weights>0 ? (occlusionAll/weights) : 0.0;
   }
 
 vec3 unproject(vec3 pos) {
