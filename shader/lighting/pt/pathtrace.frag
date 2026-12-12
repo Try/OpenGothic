@@ -163,7 +163,7 @@ vec3 randomizeRay(vec3 ray, float off, inout Random rngState) {
   }
 
 float sampleDirectLight(vec3 norm, vec3 rayOrigin, vec3 rayDirection, bool shadowed, float softAngle, inout Random rngState) {
-  vec3  shRay = randomizeRay(rayDirection, tan(0.5*M_PI/180.0), rngState);
+  vec3  shRay = randomizeRay(rayDirection, tan(softAngle), rngState);
   float lamb  = max(dot(norm, rayDirection), 0);
   if(!shadowed || lamb==0)
     return lamb;
