@@ -8,7 +8,7 @@ class SoundDefinitions final {
   public:
     SoundDefinitions();
 
-    const zenkit::ISoundEffect& operator [](std::string_view name) const;
+    auto find(std::string_view name) const -> const zenkit::ISoundEffect*;
 
   private:
     std::unordered_map<std::string, std::shared_ptr<zenkit::ISoundEffect>> sfx;

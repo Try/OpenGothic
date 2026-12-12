@@ -20,6 +20,8 @@ struct WorldSound::WSound final {
   Sound          current;
   std::string    eff0;
   std::string    eff1;
+  bool           err0 = false;
+  bool           err1 = false;
 
   std::string    vobName;
   Tempest::Vec3  pos;
@@ -93,8 +95,7 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
   s.active    = vob.initially_playing;
   s.delay     = uint64_t(vob.random_delay * 1000);
   s.delayVar  = uint64_t(vob.random_delay_var * 1000);
-  if(Gothic::inst().preloadSound(vob.sound_name))
-    s.eff0 = vob.sound_name;
+  s.eff0      = vob.sound_name;
 
   s.pos       = {vob.position.x,vob.position.y,vob.position.z};
   s.sndRadius = vob.radius;
@@ -106,8 +107,7 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
 
     s.sndStart = gtime(int(b),int(b*60)%60);
     s.sndEnd   = gtime(int(e),int(e*60)%60);
-    if(Gothic::inst().preloadSound(prDay.sound_name2))
-      s.eff1 = prDay.sound_name2;
+    s.eff1     = prDay.sound_name2;
     } else {
     s.sndStart = gtime(0,0);
     s.sndEnd   = gtime(24,0);
@@ -127,7 +127,7 @@ Sound WorldSound::addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& po
   //WA for https://github.com/Try/OpenGothic/issues/922
   static float fixupMultiplyer = 2.f;
 
-  std::lock_guard<std::mutex> guard(sync);
+  std::lock_guard guard(sync);
   initSlot(*ret.val);
   ret.setVolume(fixupMultiplyer);
   effect.emplace_back(ret.val);
@@ -135,7 +135,7 @@ Sound WorldSound::addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& po
   }
 
 bool WorldSound::hasFreeSoundSlot(const std::string& name) const {
-  std::lock_guard<std::mutex> guard(sync);
+  std::lock_guard guard(sync);
   auto slot = this->freeSlot.find(name);
   if(slot != this->freeSlot.end() && !slot->second->eff.isFinished())
     return false;
@@ -155,11 +155,12 @@ Sound WorldSound::addSound(SoundType type, const Tempest::Sound& snd, const Temp
   if(ret.isEmpty())
     return ret;
 
-  std::lock_guard<std::mutex> guard(sync);
+  std::lock_guard guard(sync);
   initSlot(*ret.val);
 
   switch(type) {
     case SoundType::T_Ambient:
+    case SoundType::T_Vob:
     case SoundType::T_Regular: {
       if(freeSlot) {
         this->freeSlot[std::move(name)] = ret.val;
@@ -200,7 +201,7 @@ Sound WorldSound::implAddSound(Tempest::SoundEffect&& eff, const Tempest::Vec3& 
   }
 
 void WorldSound::tick(Npc& player) {
-  std::lock_guard<std::mutex> guard(sync);
+  std::lock_guard lock(sync);
 
   auto cx = game.camera().listenerPosition();
   plPos = cx.pos;
@@ -210,8 +211,8 @@ void WorldSound::tick(Npc& player) {
   for(auto& i:worldEff) {
     if(!i.active || !i.current.isFinished())
       continue;
-    if(i.current.isFinished())
-      i.current = Sound();
+    i.current.setLooping(false);
+    i.current = Sound();
 
     if(i.restartTimeout>owner.tickCount() && !i.loop)
       continue;
@@ -222,25 +223,24 @@ void WorldSound::tick(Npc& player) {
     auto time = owner.time();
     time = gtime(0,time.hour(),time.minute());
 
+    bool& err = i.sndStart <= time && time < i.sndEnd ? i.err0 : i.err1;
+    if(err)
+      continue;
+
     std::string_view name = i.sndStart <= time && time < i.sndEnd ? i.eff0 : i.eff1;
     if(name.empty())
       continue;
 
-    bool loop = false;
-    i.current = implAddSound(game.loadSound(name, loop), i.pos, i.sndRadius);
-
-    if(!i.current.isEmpty()) {
-      effect.emplace_back(i.current.val);
-      i.current.setLooping(loop);
-      i.current.play();
-      }
-
+    i.current        = Gothic::inst().emitWorldSound(T_Vob, name, i.pos, i.sndRadius, false, 1.f, &owner);
     i.restartTimeout = owner.tickCount() + i.delay;
     if(i.delayVar>0)
       i.restartTimeout += uint64_t(std::rand())%i.delayVar;
 
     if(!i.loop)
       i.active = false;
+
+    if(i.current.isEmpty())
+      err = true;
     }
 
   tickSlot(effect);
@@ -394,7 +394,7 @@ bool WorldSound::canSeeSource(const Tempest::Vec3& p) const {
 
 void WorldSound::aiOutput(const Tempest::Vec3& pos, std::string_view outputname) {
   if(isInListenerRange(pos,talkRange)){
-    std::lock_guard<std::mutex> guard(sync);
+    std::lock_guard guard(sync);
     Gothic::inst().emitGlobalSoundWav(string_frm(outputname,".WAV"));
     }
   }

@@ -26,6 +26,7 @@ class WorldSound final {
       T_Regular,
       T_Ambient,
       T_3D,
+      T_Vob,
       };
 
     void    setDefaultZone(const zenkit::VZoneMusic& vob);
@@ -93,7 +94,7 @@ class WorldSound final {
     std::vector<PEffect>                    effect3d; // snd_play3d
     std::vector<WSound>                     worldEff;
 
-    mutable std::mutex                      sync;
+    mutable std::recursive_mutex sync;
 
     static const float maxDist;
 

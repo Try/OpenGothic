@@ -276,16 +276,6 @@ Tempest::SoundEffect GameSession::loadSound(const Tempest::Sound &raw) {
     }
   }
 
-auto GameSession::loadSound(std::string_view name, bool& looped) -> Tempest::SoundEffect {
-  try {
-    return Gothic::inst().createSoundEffect(name, sound, looped);
-    }
-  catch(std::bad_alloc&) {
-    Tempest::Log::d("Exceeding OpenAL source limit");
-    return Tempest::SoundEffect();
-    }
-  }
-
 Npc* GameSession::player() {
   if(wrld)
     return wrld->player();
