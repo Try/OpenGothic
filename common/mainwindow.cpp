@@ -1294,7 +1294,6 @@ void MainWindow::render(){
       std::this_thread::yield();
       return;
       }
-    Resources::resetRecycled(cmdId);
 
     const uint64_t now = Application::tickCount();
     // the wait returns late, counting from the late update would drop below 30 updates per second
@@ -1302,8 +1301,10 @@ void MainWindow::render(){
     updateDue           = next >= lastTick ? next : lastTick + updateInterval;
     auto& backbuf       = swapchain.acquire(updateDue > now ? updateDue - now : 0);
     imageMissed         = backbuf.isEmpty();
+    // the last submitted frame may still use the recycled resources
     if(imageMissed)
       return;
+    Resources::resetRecycled(cmdId);
 
     if(video.isActive()) {
       video.paint(device,cmdId);
