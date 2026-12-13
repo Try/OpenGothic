@@ -501,6 +501,12 @@ enum class NpcProcessPolicy : uint8_t {
   AiFar2
   };
 
+enum class AnimationUpdate : uint8_t {
+  Normal,
+  EffectsOnly,
+  ForceAll
+  };
+
 enum AiStateCode : int32_t {
   LOOP_CONTINUE = 0,
   LOOP_END      = 1,
