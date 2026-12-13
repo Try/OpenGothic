@@ -84,6 +84,8 @@ class GameScript final {
     World&       world();
     uint64_t     tickCount() const;
     void         tick(uint64_t dt);
+    void         setUiSize(int w, int h);
+    void         drawUi(Tempest::Painter& p, const Tempest::Rect& area, float scale);
 
     uint32_t     rand(uint32_t max);
     void         removeItem(Item& it);

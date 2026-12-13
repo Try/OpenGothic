@@ -212,6 +212,7 @@ void MainWindow::paintEvent(PaintEvent& event) {
       p.setBrush(Color(1.0));
 
       drawMsg(p);
+      world->script().drawUi(p, Rect(0, 0, w(), h()), Gothic::interfaceScale(this));
 
       auto focus = world->validateFocus(player.focus());
       paintFocus(p,focus,vp);
@@ -911,6 +912,9 @@ uint64_t MainWindow::tick() {
       rootMenu.processMusicTheme();
     return 0;
     }
+
+  if(auto* session = Gothic::inst().gameSession())
+    session->script()->setUiSize(w(), h());
 
   video.tick();
   if(video.isActive())
