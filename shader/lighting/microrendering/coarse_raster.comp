@@ -1,0 +1,111 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "scene.glsl"
+#include "lighting/microrendering/fine_probe.glsl"
+
+#define SINGLE_SAMPLE_SPLAT 0
+
+layout(local_size_x = ProbeSamples) in;
+
+layout(binding = 2, std430) readonly buffer FineProbes { FineProbe probes[]; };
+layout(binding = 3, std430) buffer Work { ProbeWork work; };
+layout(binding = 10, std430) readonly buffer NewProbes { uint newProbes[]; };
+layout(binding = 11, std430) readonly buffer Clusters { Cluster clusters[]; };
+layout(binding = 12, r32ui) uniform writeonly uimage2D visibility;
+layout(binding = 13, std430) writeonly buffer RasterPairs { uvec2 rasterPairs[]; };
+layout(push_constant, std140) uniform Push {
+  uint clusterCount;
+  uint deferLarge;
+  };
+
+shared uint hit[ProbeSamples];
+
+#if !SINGLE_SAMPLE_SPLAT
+shared vec3 sampleDirections[ProbeSamples];
+
+void splatSphere(vec3 delta, float d2, float radius2) {
+  const uint depth = floatBitsToUint(d2);
+  if(d2 < radius2) {
+    for(uint sampleId = 0u; sampleId < ProbeSamples; ++sampleId)
+      atomicMin(hit[sampleId], depth);
+    return;
+    }
+
+  const vec3  axis     = delta * inversesqrt(d2);
+  const float cosAngle = sqrt(max(0.0, 1.0 - radius2 / d2));
+  const float radial   = length(axis.xz);
+  for(uint hemisphere = 0u; hemisphere < ProbeSamples; hemisphere += ProbeSamples / 2u) {
+    for(uint band = 0u; band < ProbeBandOffset.length() - 1u; ++band) {
+      const uint start = hemisphere + ProbeBandOffset[band];
+      const uint end   = hemisphere + ProbeBandOffset[band + 1u];
+      const vec3 first = sampleDirections[start];
+      // The dot product peaks when this band's azimuth matches the sphere axis.
+      if(axis.y * first.y + radial * length(first.xz) + 1e-6 < cosAngle)
+        continue;
+
+      for(uint sampleId = start; sampleId < end; ++sampleId) {
+        if(dot(axis, sampleDirections[sampleId]) >= cosAngle)
+          atomicMin(hit[sampleId], depth);
+        }
+      }
+    }
+  }
+#endif
+
+bool queueRasterPair(uint cluster, uint batch) {
+  const uint capacity = uint(rasterPairs.length());
+  const uint id = atomicAdd(work.fineRaster.x, 1u);
+  if(id >= capacity) {
+    atomicMin(work.fineRaster.x, capacity);
+    return false;
+    }
+  rasterPairs[id] = uvec2(cluster, batch);
+  return true;
+  }
+
+void main() {
+  const uint lane  = gl_LocalInvocationIndex;
+  const uint batch = gl_WorkGroupID.x;
+  const vec3 pos   = probes[newProbes[batch]].pos;
+  hit[lane] = ProbeMiss;
+#if !SINGLE_SAMPLE_SPLAT
+  sampleDirections[lane] = probeSampleVector(lane);
+#endif
+  barrier();
+
+  for(uint i = lane; i < clusterCount; i += gl_WorkGroupSize.x) {
+    const Cluster cluster = clusters[i];
+    if(cluster.instanceId != 0xFFFFFFFFu || cluster.meshletCount <= 0)
+      continue;
+
+    const vec4 sphere = cluster.sphere;
+    if(sphere.w <= 0.0)
+      continue;
+
+    const vec3  delta           = sphere.xyz - pos;
+    const float d2              = dot(delta, delta);
+    const float maxCoarseRadius = 8.0 / 16.0;
+    const float CullDist        = 50 * 100;
+    if(d2 > CullDist * CullDist)
+      continue;
+
+    if(true && deferLarge != 0u && sphere.w * sphere.w >= d2 * maxCoarseRadius * maxCoarseRadius) {
+      queueRasterPair(i, batch);
+      continue;
+      }
+
+#if SINGLE_SAMPLE_SPLAT
+    if(d2 == 0.0)
+      continue;
+    const uint sampleId = probeSampleIndex(delta);
+    atomicMin(hit[sampleId], floatBitsToUint(d2));
+#else
+    splatSphere(delta, d2, sphere.w * sphere.w);
+#endif
+    }
+
+  barrier();
+  imageStore(visibility, probeSamplePixel(batch, lane, uint(imageSize(visibility).x)), uvec4(hit[lane]));
+  }

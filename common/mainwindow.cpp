@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 
 #include <Tempest/Except>
+#include <Tempest/File>
 #include <Tempest/Painter>
 
 #include <Tempest/Brush>
@@ -8,6 +9,9 @@
 #include <Tempest/Layout>
 #include <Tempest/Application>
 #include <Tempest/Log>
+#include <Tempest/TextCodec>
+
+#include <exception>
 
 #include "ui/dialogmenu.h"
 #include "ui/menuroot.h"
@@ -474,11 +478,8 @@ void MainWindow::keyDownEvent(KeyEvent &event) {
   auto mapping = keycodec.mapping(event);
   player.onKeyPressed(act,event.key,mapping);
 
-  if(event.key==Event::K_F11) {
-    auto tex = renderer.screenshoot(cmdId, Size(int(swapchain.w()),int(swapchain.h())));
-    auto pm  = device.readPixels(textureCast<const Texture2d&>(tex));
-    pm.save("dbg.png");
-    }
+  if(event.key==Event::K_F11)
+    saveScreenshot(u"dbg.png");
   event.accept();
   }
 
@@ -1091,6 +1092,24 @@ void MainWindow::loadGame(std::string_view slot) {
   update();
   }
 
+void MainWindow::saveScreenshot(std::u16string_view path) {
+  try {
+    auto tex = renderer.screenshoot(cmdId, Size(int(swapchain.w()), int(swapchain.h())));
+    if(tex.isEmpty()) {
+      Log::e("Screenshot unavailable");
+      return;
+      }
+
+    auto  pm = device.readPixels(textureCast<const Texture2d&>(tex));
+    WFile file(path);
+    pm.save(file, "png");
+    Log::i("Saved screenshot: ", TextCodec::toUtf8(path));
+    }
+  catch(const std::exception& e) {
+    Log::e("Failed to save screenshot: ", TextCodec::toUtf8(path), " (", e.what(), ")");
+    }
+  }
+
 void MainWindow::saveGame(std::string_view slot, std::string_view name) {
   if(dialogs.isActive())
     return;
@@ -1304,6 +1323,14 @@ void MainWindow::render(){
     }
     sync = device.submit(cmd);
     device.present(swapchain);
+
+    const auto screenshot = CommandLine::inst().screenshotPath();
+    if(!screenshotDumped && !screenshot.empty() && !video.isActive() &&
+       Gothic::inst().isInGame() && Gothic::inst().checkLoading() == Gothic::LoadState::Idle) {
+      screenshotDumped = true;
+      saveScreenshot(screenshot);
+      }
+
     cmdId = (cmdId+1u)%Resources::MaxFramesInFlight;
 
     auto t = Application::tickCount();

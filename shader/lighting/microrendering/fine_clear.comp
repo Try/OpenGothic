@@ -1,0 +1,35 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "lighting/microrendering/fine_probe.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(binding = 2, std430) writeonly buffer FineProbes { FineProbe probes[]; };
+layout(binding = 3, std430) writeonly buffer Work { ProbeWork work; };
+layout(binding = 4, std430) writeonly buffer Requests {
+  uint requests[];
+  };
+layout(binding = 8, std430) writeonly buffer Votes { uint votes[]; };
+layout(push_constant, std140) uniform Push {
+  uint vertices;
+  uint reset;
+  };
+
+void main() {
+  const uint word = gl_GlobalInvocationID.x;
+  if(word < requests.length())
+    requests[word] = 0u;
+  if(word < votes.length()) {
+    votes[word] = ProbeMiss;
+    if(reset != 0u)
+      probes[word].valid = 0u;
+    }
+  if(word == 0u) {
+    work.draw       = uvec4(vertices, 0, 0, 0);
+    work.raster     = uvec4(0, 1, 1, 0);
+    work.convolve   = uvec4(0, 1, 1, 0);
+    work.fineRaster = uvec4(0, 1, 1, 0);
+    }
+  }

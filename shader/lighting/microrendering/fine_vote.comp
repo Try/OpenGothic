@@ -1,0 +1,33 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "common.glsl"
+#include "scene.glsl"
+#include "lighting/microrendering/fine_probe.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 2, std430) readonly buffer FineProbes { FineProbe probes[]; };
+layout(binding = 4, std430) readonly buffer Requests { uint requests[]; };
+layout(binding = 8, std430) buffer Votes { uint votes[]; };
+layout(push_constant, std140) uniform Push { uint gridSize; };
+
+void main() {
+  const uint word = gl_GlobalInvocationID.x;
+  if(word >= requests.length())
+    return;
+
+  const ivec3 base = fineGridBase(scene.camPos, gridSize);
+  uint mask = requests[word];
+  while(mask != 0u) {
+    const uint key = word * 32u + uint(findLSB(mask));
+    mask &= mask - 1u;
+
+    const ivec3 cell = base + fineGridCell(key, gridSize);
+    const uint  slot = pcg3d(uvec3(cell)).x % uint(probes.length());
+    const bool  keep = probes[slot].valid != 0u && all(equal(probes[slot].cell, cell));
+    atomicMin(votes[slot], key | (keep ? 0u : 0x80000000u));
+    }
+  }

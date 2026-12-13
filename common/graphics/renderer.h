@@ -87,6 +87,7 @@ class Renderer final {
     void prepareFog       (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareIrradiance(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareGi        (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
+    void prepareMicrorendering(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void prepareExposure  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareEpipolar  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
 
@@ -125,6 +126,7 @@ class Renderer final {
 
     void drawRayQueryDbg  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawProbesDbg    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void drawMicrorenderingDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSurfelsDbg   (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawProbesHitDbg (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawVsmDbg       (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
@@ -244,6 +246,25 @@ class Renderer final {
       Tempest::StorageImage     probesLighting;
       Tempest::StorageImage     probesLightingPrev;
       } gi;
+
+    struct Microrendering {
+      static constexpr uint32_t coreGridSize     = 20;
+      static constexpr uint32_t coreGridCount    = 5;
+      static constexpr uint32_t coreProbeCount   = coreGridSize * coreGridSize * coreGridSize * coreGridCount;
+      static constexpr uint32_t fineGridSize     = 128;
+      static constexpr uint32_t fineCapacity     = 8192;
+      static constexpr uint32_t probeVerts       = 36;
+      static constexpr uint32_t probeSamples     = 128;
+      static constexpr uint32_t rasterBudget     = 128;
+      static constexpr uint32_t fineRasterBudget = 32'768;
+      static constexpr uint32_t visSize          = 512;
+      static constexpr uint32_t gbufferWidth     = 1024;
+
+      bool                      resetFine = true;
+      Tempest::StorageBuffer    coreProbes, fineProbes, requests, work;
+      Tempest::StorageBuffer    votes, visible, newProbes, rasterPairs;
+      Tempest::StorageImage     visibility, diffuse, normal;
+      } microrendering;
 
     struct {
       const Tempest::IVec2      gbufTile   = {8};

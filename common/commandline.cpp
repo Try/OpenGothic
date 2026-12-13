@@ -107,6 +107,12 @@ CommandLine::CommandLine(int argc, const char** argv) {
           }
         }
       }
+    else if(arg=="-screenshot") {
+      if(i + 1 < argc && argv[i + 1][0] != '-' && argv[i + 1][0] != '\0')
+        screenshot = u16Argv(argv, ++i);
+      else
+        Log::e("-screenshot requires a PNG output path");
+      }
     else if(arg=="-w") {
       ++i;
       if(i<argc)

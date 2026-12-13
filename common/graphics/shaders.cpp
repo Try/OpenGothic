@@ -81,7 +81,8 @@ void Shaders::setupOptions() {
   opts.doRtScene        = gpu.raytracing.rayQuery && CommandLine::inst().isRayQuery();
   opts.doRayQuery       = opts.doRtScene && opts.doBindless;
   opts.doMeshShading    = gpu.meshlets.meshShader && CommandLine::inst().isMeshShading();
-  opts.doGi             = opts.doRayQuery ? CommandLine::inst().isRtGi() : GiMethod::None;
+  const auto gi         = CommandLine::inst().isRtGi();
+  opts.doGi             = (opts.doRayQuery || gi==GiMethod::Microrendering) ? gi : GiMethod::None;
   opts.aaPreset         = CommandLine::inst().aaPreset();
 
   const auto available = supportedShadowMethods() & ~CommandLine::inst().isShadowsDisabled();
@@ -251,6 +252,32 @@ void Shaders::compileShaders() noexcept {
     sh      = GothicShader::get(string_frm("pathtrace",".frag.sprv"));
     auto fs = device.shader(sh.data,sh.len);
     rtPathtrace = device.pipeline(Triangles,state,vs,fs);
+    }
+
+  {
+    RenderState state;
+    state.setCullFaceMode(RenderState::CullMode::NoCull);
+    state.setZTestMode(RenderState::ZTestMode::Less);
+
+    const auto coreVert         = GothicShader::get("microrendering_core_dbg.vert.sprv");
+    const auto coreFrag         = GothicShader::get("microrendering_core_dbg.frag.sprv");
+    const auto fineVert         = GothicShader::get("microrendering_fine_dbg.vert.sprv");
+    const auto fineFrag         = GothicShader::get("microrendering_fine_dbg.frag.sprv");
+    microrendering.coreDbg      = device.pipeline(Triangles, state, device.shader(coreVert.data, coreVert.len),
+                                                  device.shader(coreFrag.data, coreFrag.len));
+    microrendering.fineDbg      = device.pipeline(Triangles, state, device.shader(fineVert.data, fineVert.len),
+                                                  device.shader(fineFrag.data, fineFrag.len));
+    microrendering.coreInit     = computeShader("microrendering_core_init.comp.sprv");
+    microrendering.fineClear    = computeShader("microrendering_fine_clear.comp.sprv");
+    microrendering.fineRequest  = computeShader("microrendering_fine_request.comp.sprv");
+    microrendering.fineVote     = computeShader("microrendering_fine_vote.comp.sprv");
+    microrendering.fineAlloc    = computeShader("microrendering_fine_alloc.comp.sprv");
+    microrendering.coarseRaster = computeShader("microrendering_coarse_raster.comp.sprv");
+    if(opts.doBindless && device.properties().hasAtomicFormat(TextureFormat::R32U))
+      microrendering.fineRaster = computeShader("microrendering_fine_raster.comp.sprv");
+    microrendering.fineResolve  = computeShader("microrendering_fine_resolve.comp.sprv");
+    microrendering.fineConvolve = computeShader("microrendering_fine_convolve.comp.sprv");
+    microrendering.finalGather  = ambientLightShader("microrendering_final_gather");
     }
 
   if(isGi1Supported()) {

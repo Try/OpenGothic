@@ -166,6 +166,9 @@ void Renderer::setupSettings() {
   else if(gi==GiMethod::IrrC && Shaders::isGi2Supported() && Shaders::options().doRtScene) {
     settings.giMethod = GiMethod::IrrC;
     }
+  else if(gi==GiMethod::Microrendering) {
+    settings.giMethod = GiMethod::Microrendering;
+    }
   else {
     settings.giMethod = GiMethod::None;
     }
@@ -209,7 +212,7 @@ void Renderer::setGiMethod(GiMethod method) {
 
 void Renderer::toggleGi() {
   auto& device = Resources::device();
-  if(!Shaders::options().doRtScene)
+  if(!Shaders::options().doRtScene && Shaders::options().doGi!=GiMethod::Microrendering)
     return;
 
   if(settings.giMethod==GiMethod::None && Shaders::options().doGi!=GiMethod::None)
@@ -238,6 +241,7 @@ void Renderer::togglePathtrace() {
   }
 
 void Renderer::onWorldChanged() {
+  microrendering.resetFine = true;
   sky.lutIsInitialized = false;
   resetSkyFog();
   }
@@ -266,7 +270,7 @@ bool Renderer::requiresRtScene() const {
   if(!Shaders::options().doRtScene)
     return false;
 
-  if(settings.giMethod!=GiMethod::None || settings.pathTraceEnabled)
+  if(settings.giMethod==GiMethod::Probes || settings.giMethod==GiMethod::IrrC || settings.pathTraceEnabled)
     return true;
   if(settings.shadowMethod==ShadowMethod::ShadowMap || lights.directLightPso==&shaders.lightsRq)
     return true;
@@ -686,6 +690,7 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
   prepareSSAO(cmd, wview);
   prepareFog (cmd, wview);
   prepareGi  (cmd, wview);
+  prepareMicrorendering(cmd, wview);
   prepareSurfels(cmd, wview);
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
@@ -712,6 +717,7 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
 
   //drawHashDbg(sceneLinear, cmd, wview);
   drawProbesDbg(cmd, wview);
+  drawMicrorenderingDbg(cmd, wview);
   drawProbesHitDbg(cmd);
   drawSurfelsDbg(cmd, wview);
   drawVsmDbg(cmd, wview);
@@ -2372,6 +2378,124 @@ void Renderer::prepareIrradiance(Encoder<CommandBuffer>& cmd, WorldView& wview) 
   cmd.dispatch(1);
   }
 
+void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+  if(settings.giMethod!=GiMethod::Microrendering)
+    return;
+
+  const size_t fineCells    = size_t(microrendering.fineGridSize) * microrendering.fineGridSize * microrendering.fineGridSize;
+  const size_t requestWords = (fineCells + 31) / 32;
+  const size_t cacheBytes   = size_t(microrendering.fineCapacity) * sizeof(uint32_t);
+  const size_t commandBytes = sizeof(uint32_t) * 4;
+
+  const uint32_t gbufferTexels = microrendering.fineCapacity * microrendering.probeSamples;
+  const uint32_t gbufferHeight = (gbufferTexels + microrendering.gbufferWidth - 1) / microrendering.gbufferWidth;
+  const auto     normalFormat  = Resources::device().properties().hasStorageFormat(TextureFormat::R11G11B10UF)
+                               ? TextureFormat::R11G11B10UF : TextureFormat::RGBA8;
+
+  auto&       coreProbes    = usesSsbo(microrendering.coreProbes,    shaders.microrendering.coreInit.sizeofBuffer(1, microrendering.coreProbeCount));
+  auto&       fineProbes    = usesSsbo(microrendering.fineProbes,    shaders.microrendering.fineAlloc.sizeofBuffer(2, microrendering.fineCapacity));
+  auto&       requests      = usesSsbo(microrendering.requests,      requestWords * sizeof(uint32_t));
+  auto&       work          = usesSsbo(microrendering.work,          4 * commandBytes);
+  auto&       votes         = usesSsbo(microrendering.votes,         cacheBytes);
+  auto&       visible       = usesSsbo(microrendering.visible,       cacheBytes);
+  auto&       newProbes     = usesSsbo(microrendering.newProbes,     microrendering.rasterBudget * sizeof(uint32_t));
+  auto&       rasterPairs   = usesSsbo(microrendering.rasterPairs,   shaders.microrendering.coarseRaster.sizeofBuffer(13, microrendering.fineRasterBudget));
+  auto&       diffuse       = usesImage2d(microrendering.diffuse,    TextureFormat::RGBA8, microrendering.gbufferWidth, gbufferHeight);
+  auto&       normal        = usesImage2d(microrendering.normal,     normalFormat,         microrendering.gbufferWidth, gbufferHeight);
+  auto&       visibility    = usesImage2d(microrendering.visibility, TextureFormat::R32U, microrendering.visSize, microrendering.visSize);
+  const auto& ubo           = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
+  const auto& clusters      = wview.clusters();
+  const auto& buckets       = wview.drawBuckets();
+  const bool  deferLarge    = !shaders.microrendering.fineRaster.isEmpty() && !buckets.ibo().isEmpty() && !buckets.vbo().isEmpty();
+
+  cmd.setDebugMarker("GI-Init");
+  cmd.setFramebuffer({});
+  cmd.setBinding(0, ubo);
+  cmd.setBinding(1, coreProbes);
+  cmd.setBinding(2, sky.irradianceLut);
+  cmd.setPushData(microrendering.coreGridSize);
+  cmd.setPipeline(shaders.microrendering.coreInit);
+  cmd.dispatchThreads(microrendering.coreProbeCount);
+
+  const uint32_t clearPush[] = {microrendering.probeVerts, uint32_t(microrendering.resetFine)};
+  cmd.setBinding(2, fineProbes);
+  cmd.setBinding(3, work);
+  cmd.setBinding(4, requests);
+  cmd.setBinding(8, votes);
+  cmd.setPushData(clearPush);
+  cmd.setPipeline(shaders.microrendering.fineClear);
+  cmd.dispatchThreads(std::max(requestWords, size_t(microrendering.fineCapacity)));
+  microrendering.resetFine = false;
+
+  cmd.setDebugMarker("GI-Request");
+  cmd.setBinding(0, ubo);
+  cmd.setBinding(2, zbuffer,    Sampler::nearest());
+  cmd.setBinding(4, requests);
+  cmd.setPushData(microrendering.fineGridSize);
+  cmd.setPipeline(shaders.microrendering.fineRequest);
+  cmd.dispatchThreads(zbuffer.size());
+
+  cmd.setBinding(0, ubo);
+  cmd.setBinding(2, fineProbes);
+  cmd.setBinding(4, requests);
+  cmd.setBinding(8, votes);
+  cmd.setPushData(microrendering.fineGridSize);
+  cmd.setPipeline(shaders.microrendering.fineVote);
+  cmd.dispatchThreads(requestWords);
+
+  cmd.setDebugMarker("GI-Alloc");
+  cmd.setBinding(0, ubo);
+  cmd.setBinding(2, fineProbes);
+  cmd.setBinding(3, work);
+  cmd.setBinding(8, votes);
+  cmd.setBinding(9, visible);
+  cmd.setBinding(10, newProbes);
+  cmd.setPushData(microrendering.fineGridSize);
+  cmd.setPipeline(shaders.microrendering.fineAlloc);
+  cmd.dispatchThreads(microrendering.fineCapacity);
+
+  cmd.setDebugMarker("GI-Microrendering");
+  const uint32_t rasterPush[] = {uint32_t(clusters.size()), uint32_t(deferLarge)};
+  cmd.setBinding(2, fineProbes);
+  cmd.setBinding(3, work);
+  cmd.setBinding(10, newProbes);
+  cmd.setBinding(11, clusters.ssbo());
+  cmd.setBinding(12, visibility);
+  cmd.setBinding(13, rasterPairs);
+  cmd.setPushData(rasterPush);
+  cmd.setPipeline(shaders.microrendering.coarseRaster);
+  cmd.dispatchIndirect(work, commandBytes);
+
+  if(deferLarge) {
+    cmd.setBinding(0, buckets.ibo());
+    cmd.setBinding(1, buckets.vbo());
+    cmd.setBinding(2, fineProbes);
+    cmd.setBinding(10, newProbes);
+    cmd.setBinding(11, clusters.ssbo());
+    cmd.setBinding(12, visibility);
+    cmd.setBinding(13, rasterPairs);
+    cmd.setPipeline(shaders.microrendering.fineRaster);
+    cmd.dispatchIndirect(work, 3 * commandBytes);
+    }
+
+  cmd.setBinding(2, fineProbes);
+  cmd.setBinding(10, newProbes);
+  cmd.setBinding(12, visibility);
+  cmd.setBinding(13, diffuse);
+  cmd.setBinding(14, normal);
+  cmd.setPipeline(shaders.microrendering.fineResolve);
+  cmd.dispatchIndirect(work, commandBytes);
+
+  cmd.setDebugMarker("GI-Convolve");
+  cmd.setBinding(0, ubo);
+  cmd.setBinding(2, fineProbes);
+  cmd.setBinding(9, visible);
+  cmd.setBinding(13, diffuse, Sampler::nearest());
+  cmd.setBinding(15, sky.viewCldLut, sky.sampler);
+  cmd.setPipeline(shaders.microrendering.fineConvolve);
+  cmd.dispatchIndirect(work, 2 * commandBytes);
+  }
+
 void Renderer::prepareGi(Encoder<CommandBuffer>& cmd, WorldView& wview) {
   if(settings.giMethod!=GiMethod::Probes || !settings.zCloudShadowScale) {
     return;
@@ -2674,6 +2798,32 @@ void Renderer::drawProbesDbg(Encoder<CommandBuffer>& cmd, const WorldView& wview
   cmd.draw(nullptr, 0, 36, 0, gi.maxProbes);
   }
 
+void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+  if(settings.giMethod!=GiMethod::Microrendering || microrendering.coreProbes.isEmpty())
+    return;
+
+  static bool enable = true;
+  if(!enable)
+    return;
+
+  cmd.setDebugMarker("Microrendering Debug");
+  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+
+  static bool drawCore = false;
+  if(drawCore) {
+    cmd.setBinding(1, microrendering.coreProbes);
+    cmd.setPipeline(shaders.microrendering.coreDbg);
+    cmd.draw(nullptr, 0, microrendering.probeVerts, 0, microrendering.coreProbeCount);
+    }
+
+  cmd.setBinding(1, microrendering.fineProbes);
+  cmd.setBinding(2, microrendering.visible);
+  cmd.setBinding(3, microrendering.diffuse, Sampler::nearest());
+  cmd.setBinding(4, sky.viewCldLut, sky.sampler);
+  cmd.setPipeline(shaders.microrendering.fineDbg);
+  cmd.drawIndirect(microrendering.work, 0);
+  }
+
 void Renderer::drawProbesHitDbg(Encoder<CommandBuffer>& cmd) {
   if(settings.giMethod!=GiMethod::Probes)
     return;
@@ -2713,6 +2863,18 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
     cmd.setBinding(6, gi.probes);
     cmd.setBinding(7, gi.probesLighting);
     cmd.setPipeline(shaders.probeAmbient);
+    }
+  else if(settings.giMethod==GiMethod::Microrendering) {
+    cmd.setBinding(3, microrendering.coreProbes);
+    if(settings.zCloudShadowScale)
+      cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge));
+    else
+      cmd.setBinding(4, Resources::fallbackTexture(), Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(5, zbuffer, Sampler::nearest());
+    cmd.setBinding(6, microrendering.fineProbes);
+    cmd.setBinding(7, microrendering.votes);
+    cmd.setPushData(microrendering.fineGridSize);
+    cmd.setPipeline(shaders.microrendering.finalGather);
     }
   else if(settings.zCloudShadowScale) {
     cmd.setBinding(3, sky.irradianceLut);

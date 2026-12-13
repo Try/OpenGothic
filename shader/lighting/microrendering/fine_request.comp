@@ -1,0 +1,69 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "common.glsl"
+#include "scene.glsl"
+#include "lighting/microrendering/fine_probe.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, std140) uniform UboScene {
+  SceneDesc scene;
+  };
+layout(binding = 2) uniform sampler2D  depth;
+layout(binding = 4, std430) buffer Requests {
+  uint requests[];
+  };
+layout(push_constant, std140) uniform Push {
+  uint gridSize;
+  };
+
+const uint Empty = 0xFFFFFFFFu;
+const uint TileLanes = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
+const uint TileSlots = 2u * TileLanes;
+shared uint tileRequests[TileSlots];
+
+uint requestCell(ivec2 pixel) {
+  const ivec2 size = textureSize(depth, 0);
+  if(any(greaterThanEqual(pixel, size)))
+    return Empty;
+  const float z = texelFetch(depth, pixel, 0).r;
+  if(z >= 1.0)
+    return Empty;
+
+  const vec3 pos   = probeSurfacePosition(pixel, size, z, scene.viewProjectInv);
+  const ivec3 base = fineGridBase(scene.camPos, gridSize);
+  const ivec3 cell = ivec3(floor(pos / FineSpacing + 0.5)) - base;
+  if(any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, ivec3(gridSize))))
+    return Empty;
+
+  const uint key   = fineGridKey(cell, gridSize);
+  const uint slot  = pcgHash(key) % TileSlots;
+  const uint old   = atomicMin(tileRequests[slot], key);
+  if(old == Empty || old == key)
+    return Empty;
+  return max(old, key);
+  }
+
+void publishRequest(uint key) {
+  if(key == Empty)
+    return;
+
+  const uint bit = 1u << (key % 32u);
+  atomicOr(requests[key / 32u], bit);
+  }
+
+void main() {
+  const uint lane = gl_LocalInvocationIndex;
+  tileRequests[lane * 2u]      = Empty;
+  tileRequests[lane * 2u + 1u] = Empty;
+  barrier();
+
+  const uint spill = requestCell(ivec2(gl_GlobalInvocationID.xy));
+  barrier();
+
+  publishRequest(spill);
+  publishRequest(tileRequests[lane * 2u]);
+  publishRequest(tileRequests[lane * 2u + 1u]);
+  }
