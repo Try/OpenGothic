@@ -255,6 +255,7 @@ class Renderer final {
       Tempest::StorageBuffer    probes;
       Tempest::StorageBuffer    visClusters;
       Tempest::StorageBuffer    probeBounds;
+      Tempest::StorageBuffer    fineQueue, fineMask;
 
       Tempest::StorageImage     vbuffer, gbufDiff, gbufNorm;
       } microrendering;

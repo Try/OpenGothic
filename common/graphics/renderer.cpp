@@ -2384,20 +2384,23 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   if(settings.giMethod!=GiMethod::Microrendering)
     return;
 
-  const uint32_t vbufferSize = 512;
-  const uint32_t visTileSize = 16;
-  const uint32_t tilesPerRow = vbufferSize / visTileSize;
-  const uint32_t maxAlloc    = tilesPerRow * tilesPerRow;
-  const uint32_t maxProbes   = microrendering.maxProbes;
-  const uint32_t gbufferSize = microrendering.atlasDim * visTileSize;
+  const uint32_t vbufferSize  = 512;
+  const uint32_t visTileSize  = 16;
+  const uint32_t tilesPerRow  = vbufferSize / visTileSize;
+  const uint32_t maxAlloc     = tilesPerRow * tilesPerRow;
+  const uint32_t maxProbes    = microrendering.maxProbes;
+  const uint32_t gbufferSize  = microrendering.atlasDim * visTileSize;
   // const bool     fisrtFrame = gi.voteTable.isEmpty();
 
   const auto& scene    = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
   const auto& clusters = wview.clusters();
   const auto& drawCmd  = wview.drawCommands();
-  //const auto& buckets      = wview.drawBuckets();
+  const auto& buckets  = wview.drawBuckets();
   //const auto& instanceSsbo = wview.instanceSsbo();
-  const auto maxMeshlets = drawCmd.maxMeshlets();
+  const auto maxGroupsX = size_t(Resources::device().properties().compute.maxGroups.x);
+  const auto maxMeshlets = std::min({drawCmd.maxMeshlets(), size_t(1u << 16u), maxGroupsX});
+  const bool fineRaster =
+      !shaders.microrendering.fineRaster.isEmpty() && !buckets.ibo().isEmpty() && !buckets.vbo().isEmpty();
 
   auto& hashTable   = usesSsboInit(microrendering.hashTable, 2'097'152 * sizeof(uint32_t)); // 8MB
   auto& voteTable   = usesSsboInit(microrendering.voteTable,  microrendering.hashTable.byteSize());
@@ -2407,6 +2410,8 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   auto& freeList    = usesSsbo(microrendering.freeList,    shaders.microrendering.freeList.sizeofBuffer(9, maxProbes));
   auto& visClusters = usesSsbo(microrendering.visClusters, shaders.microrendering.cull.sizeofBuffer(1, maxMeshlets));
   auto& probeBounds = usesSsbo(microrendering.probeBounds, shaders.microrendering.newProbes.sizeofBuffer(10));
+  auto& fineQueue   = usesSsbo(microrendering.fineQueue, shaders.microrendering.splat.sizeofBuffer(11, maxMeshlets));
+  auto& fineMask    = usesSsbo(microrendering.fineMask, std::max(size_t(1), (maxMeshlets + 31) / 32) * sizeof(uint32_t));
   auto& vbuffer     = usesImage2d(microrendering.vbuffer, TextureFormat::R32U, vbufferSize, vbufferSize);
   auto& gbufDiff    = usesImage2d(microrendering.gbufDiff, TextureFormat::RGBA8, gbufferSize, gbufferSize);
   auto& gbufNorm    = usesImage2d(microrendering.gbufNorm, TextureFormat::RGBA8, gbufferSize, gbufferSize);
@@ -2419,8 +2424,10 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(1, allocQueue);
     cmd.setBinding(2, freeList);
     cmd.setBinding(3, visClusters);
+    cmd.setBinding(4, fineQueue);
+    cmd.setBinding(5, fineMask);
     cmd.setPipeline(shaders.microrendering.init);
-    cmd.dispatchThreads(reuseBit.byteSize() / sizeof(uint32_t));
+    cmd.dispatchThreads(std::max(reuseBit.byteSize(), fineMask.byteSize()) / sizeof(uint32_t));
   }
 
   cmd.setDebugMarker("GI-Alloc");
@@ -2460,17 +2467,38 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(0, clusters.ssbo());
     cmd.setBinding(1, visClusters);
     cmd.setBinding(2, vbuffer);
+    cmd.setBinding(11, fineQueue);
+    cmd.setBinding(12, fineMask);
     cmd.setPushData(uint32_t(clusters.size()));
 
     cmd.setPipeline(shaders.microrendering.cull);
     cmd.dispatchThreads(clusters.size());
 
     cmd.setPipeline(shaders.microrendering.splat);
+    cmd.setPushData(uint32_t(fineRaster));
     cmd.dispatch(maxAlloc);
+
+    if(fineRaster) {
+      cmd.setBinding(1, buckets.ibo());
+      cmd.setBinding(3, buckets.vbo());
+      cmd.setBinding(12, visClusters);
+      cmd.setPipeline(shaders.microrendering.fineRaster);
+      cmd.dispatchIndirect(fineQueue, 0);
+      }
 
     cmd.setBinding(3, gbufDiff);
     cmd.setBinding(4, gbufNorm);
-    cmd.setPipeline(shaders.microrendering.resolve);
+    if(!shaders.microrendering.resolveBindless.isEmpty() && !buckets.textures().isEmpty() &&
+       !buckets.ibo().isEmpty() && !buckets.vbo().isEmpty()) {
+      cmd.setBinding(1, buckets.ibo());
+      cmd.setBinding(5, buckets.vbo());
+      cmd.setBinding(8, buckets.textures());
+      cmd.setBinding(9, Sampler::bilinear());
+      cmd.setBinding(12, visClusters);
+      cmd.setPipeline(shaders.microrendering.resolveBindless);
+      } else {
+      cmd.setPipeline(shaders.microrendering.resolve);
+      }
     cmd.dispatch(maxAlloc);
   }
 

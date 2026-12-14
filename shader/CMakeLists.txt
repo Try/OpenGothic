@@ -328,7 +328,9 @@ add_shader(microrendering_clear_hash.comp lighting/microrendering/clear_hash.com
 add_shader(microrendering_probe_hash.comp lighting/microrendering/probe_hash.comp)
 add_shader(microrendering_cull.comp       lighting/microrendering/cull.comp)
 add_shader(microrendering_splat.comp      lighting/microrendering/splat.comp)
+add_shader(microrendering_raster.comp     lighting/microrendering/raster.comp)
 add_shader(microrendering_resolve.comp    lighting/microrendering/resolve.comp)
+add_shader(microrendering_resolve_bindless.comp lighting/microrendering/resolve.comp -DBINDLESS)
 add_shader(microrendering_lighting.comp   lighting/microrendering/lighting.comp)
 
 add_shader(microrendering_final_gather.frag        lighting/ambient_light.frag -DSSAO -DMICRORENDERING)

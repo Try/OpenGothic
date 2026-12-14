@@ -2,10 +2,24 @@
 #define MICRORENDERING_SAMPLES_GLSL
 
 #include "common.glsl"
+#include "microrendering.glsl"
 
 const uint TileSize       = 16u;
 const uint SamplesPerTile = TileSize * TileSize;
 const uint ProbeMiss      = 0xFFFFFFFFu;
+
+uint packProbeHit(uint meshlet, uint prim, float distance) {
+  // Keep depth in the high bits for atomicMin and reserve code 1023 for misses.
+  const uint depth = uint(clamp(distance / probeRayDistance, 0.0, 1.0) * 1022.0 + 0.5);
+  return (depth << 22u) | (prim << 16u) | meshlet;
+  }
+
+bool needsFineRaster(float distance2, float radius, float rayDistance) {
+  const float fineRadius = 2.0 / float(TileSize);
+  const float reach      = rayDistance + radius;
+  return distance2 > 200.0 * 200.0 && distance2 <= reach * reach &&
+         radius * radius >= distance2 * fineRadius * fineRadius;
+  }
 
 ivec2 probeTilePixel(uint tile, uvec2 pixel, uint width) {
   const uint tilesPerRow = width / TileSize;

@@ -275,6 +275,10 @@ void Shaders::compileShaders() noexcept {
     microrendering.splat     = computeShader("microrendering_splat.comp.sprv");
     microrendering.resolve   = computeShader("microrendering_resolve.comp.sprv");
     microrendering.lighting  = computeShader("microrendering_lighting.comp.sprv");
+    if(opts.doBindless)
+      microrendering.resolveBindless = computeShader("microrendering_resolve_bindless.comp.sprv");
+    if(opts.doBindless && device.properties().hasAtomicFormat(TextureFormat::R32U))
+      microrendering.fineRaster = computeShader("microrendering_raster.comp.sprv");
 
     microrendering.finalGather = ambientLightShader("microrendering_final_gather");
     }
