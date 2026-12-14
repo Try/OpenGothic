@@ -4,22 +4,15 @@
 
 #include "common.glsl"
 #include "scene.glsl"
-#include "lighting/microrendering/core_probe.glsl"
-#include "lighting/microrendering/fine_probe.glsl"
+#include "lighting/microrendering/microrendering.glsl"
 
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
   };
-#if defined(FINE)
-layout(binding = 1, std430) readonly buffer Probes {
-  FineProbe probes[];
+layout(binding = 6, std430) readonly buffer Probes {
+  uint numProbes;
+  probe probes[];
   };
-layout(binding = 2, std430) readonly buffer Visible { uint visible[]; };
-#else
-layout(binding = 1, std430) readonly buffer Probes {
-  CoreProbe probes[];
-  };
-#endif
 
 layout(location = 0) out vec3 proxy;
 layout(location = 1) flat out vec4 sphere;
@@ -35,23 +28,14 @@ const uint index[36] = {
   };
 
 void main() {
-#if defined(FINE)
-  const uint id = visible[gl_InstanceIndex];
-#else
-  const uint id = gl_InstanceIndex;
-#endif
-  const float spacing = probes[id].spacing;
-  if(spacing == 0.0) {
+  const uint id = uint(gl_InstanceIndex) + 1u;
+  if(id > numProbes || id >= probes.length()) {
     gl_Position = vec4(0.0, 0.0, -1.0, 1.0);
     return;
     }
 
-  sphere      = vec4(probes[id].pos, 0.12 * spacing);
+  sphere      = vec4(vec3(probes[id].pos) * probeGridStep, 0.12 * probeGridStep);
   proxy       = cubeCorner(index[gl_VertexIndex]);
   gl_Position = scene.viewProject * vec4(sphere.xyz + proxy * sphere.w, 1.0);
-#if defined(FINE)
-  surfaceIndex = probes[id].diffuse;
-#else
   surfaceIndex = id;
-#endif
   }

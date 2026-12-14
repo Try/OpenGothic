@@ -88,6 +88,7 @@ class Renderer final {
     void prepareIrradiance(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareGi        (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareMicrorendering(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void prepareMicrorendering1(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void prepareExposure  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareEpipolar  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
 
@@ -248,9 +249,16 @@ class Renderer final {
       } gi;
 
     struct Microrendering {
-      static constexpr uint32_t coreGridSize     = 20;
-      static constexpr uint32_t coreGridCount    = 5;
-      static constexpr uint32_t coreProbeCount   = coreGridSize * coreGridSize * coreGridSize * coreGridCount;
+      const uint32_t            atlasDim  = 256; // sqrt(maxProbes)
+      const uint32_t            maxProbes = atlasDim*atlasDim; // 65536
+      Tempest::StorageBuffer    voteTable, hashTable, freeList;
+      Tempest::StorageBuffer    allocQueue, reuseBit;
+      Tempest::StorageBuffer    probes;
+      Tempest::StorageBuffer    visClusters;
+      Tempest::StorageBuffer    probeBounds;
+
+      static constexpr uint32_t coreGridSize[]   = {64, 32, 64};
+      static constexpr uint32_t coreProbeCount   = coreGridSize[0] * coreGridSize[1] * coreGridSize[2];
       static constexpr uint32_t fineGridSize     = 128;
       static constexpr uint32_t fineCapacity     = 8192;
       static constexpr uint32_t probeVerts       = 36;
@@ -258,9 +266,11 @@ class Renderer final {
       static constexpr uint32_t rasterBudget     = 128;
       static constexpr uint32_t fineRasterBudget = 32'768;
       static constexpr uint32_t visSize          = 512;
-      static constexpr uint32_t gbufferWidth     = 1024;
+      static constexpr uint32_t visTileSize      = 16;
+      static constexpr uint32_t gbufferWidth     = 4096;
 
       bool                      resetFine = true;
+
       Tempest::StorageBuffer    coreProbes, fineProbes, requests, work;
       Tempest::StorageBuffer    votes, visible, newProbes, rasterPairs;
       Tempest::StorageImage     visibility, diffuse, normal;

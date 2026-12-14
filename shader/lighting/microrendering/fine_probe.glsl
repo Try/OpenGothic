@@ -38,6 +38,10 @@ uint fineGridKey(ivec3 cell, uint gridSize) {
   return uint(cell.x) + gridSize * (uint(cell.y) + gridSize * uint(cell.z));
   }
 
+ivec3 probeCageOffset(uint corner) {
+  return ivec3(corner & 1u, (corner >> 1u) & 1u, corner >> 2u);
+  }
+
 vec3 probeSurfacePosition(ivec2 pixel, ivec2 size, float depth, mat4 viewProjectInv) {
   const vec2 ndc  = (vec2(pixel) + 0.5) * (2.0 / vec2(size)) - 1.0;
   const vec4 wpos = viewProjectInv * vec4(ndc, depth, 1.0);

@@ -259,14 +259,21 @@ void Shaders::compileShaders() noexcept {
     state.setCullFaceMode(RenderState::CullMode::NoCull);
     state.setZTestMode(RenderState::ZTestMode::Less);
 
-    const auto coreVert         = GothicShader::get("microrendering_core_dbg.vert.sprv");
-    const auto coreFrag         = GothicShader::get("microrendering_core_dbg.frag.sprv");
-    const auto fineVert         = GothicShader::get("microrendering_fine_dbg.vert.sprv");
-    const auto fineFrag         = GothicShader::get("microrendering_fine_dbg.frag.sprv");
-    microrendering.coreDbg      = device.pipeline(Triangles, state, device.shader(coreVert.data, coreVert.len),
-                                                  device.shader(coreFrag.data, coreFrag.len));
-    microrendering.fineDbg      = device.pipeline(Triangles, state, device.shader(fineVert.data, fineVert.len),
-                                                  device.shader(fineFrag.data, fineFrag.len));
+    const auto vert = GothicShader::get("microrendering_probe_dbg.vert.sprv");
+    const auto frag = GothicShader::get("microrendering_probe_dbg.frag.sprv");
+    microrendering.probeDbg =
+        device.pipeline(Triangles, state, device.shader(vert.data, vert.len), device.shader(frag.data, frag.len));
+
+    microrendering.init      = computeShader("microrendering_init.comp.sprv");
+    microrendering.request   = computeShader("microrendering_request.comp.sprv");
+    microrendering.alloc     = computeShader("microrendering_alloc.comp.sprv");
+    microrendering.freeList  = computeShader("microrendering_free_list.comp.sprv");
+    microrendering.newProbes = computeShader("microrendering_new.comp.sprv");
+    microrendering.clearHash = computeShader("microrendering_clear_hash.comp.sprv");
+    microrendering.hash      = computeShader("microrendering_probe_hash.comp.sprv");
+    microrendering.cull      = computeShader("microrendering_cull.comp.sprv");
+    microrendering.lighting  = computeShader("microrendering_lighting.comp.sprv");
+
     microrendering.coreInit     = computeShader("microrendering_core_init.comp.sprv");
     microrendering.fineClear    = computeShader("microrendering_fine_clear.comp.sprv");
     microrendering.fineRequest  = computeShader("microrendering_fine_request.comp.sprv");

@@ -5,49 +5,30 @@
 #include "scene.glsl"
 #include "lighting/microrendering/core_probe.glsl"
 
-layout(local_size_x = 64) in;
+layout(local_size_x = 8, local_size_y = 4, local_size_z = 2) in;
 
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
   };
-layout(binding = 1, std430) writeonly buffer Probes {
+layout(binding = 1, std430) buffer Probes {
   CoreProbe probes[];
   };
 layout(binding = 2, rgba32f) uniform readonly image2D skyIrradiance;
 
 layout(push_constant, std140) uniform Push {
-  uint gridSize;
+  uvec3 gridSize;
   };
 
-vec3 gridOrigin(float spacing) {
-  return (floor(scene.camPos / spacing) - float(gridSize / 2u)) * spacing;
-  }
-
 void main() {
-  const uint id = gl_GlobalInvocationID.x;
-  if(id >= probes.length())
+  const uvec3 coord = gl_GlobalInvocationID;
+  if(any(greaterThanEqual(coord, gridSize)))
     return;
 
-  const uint planeSize = gridSize * gridSize;
-  const uint gridVolume = planeSize * gridSize;
-  const uint level = id / gridVolume;
-  const uint cell = id % gridVolume;
-  const uvec3 coord = uvec3(cell % gridSize, cell / gridSize % gridSize, cell / planeSize);
-  const float spacing = 200.0 * float(1u << level);
-  const vec3 pos = gridOrigin(spacing) + vec3(coord) * spacing;
+  const uint id   = coreGridIndex(coord, gridSize);
+  const vec3 base = coreGridBase(scene.camPos, gridSize);
 
-  probes[id].pos = pos;
-  probes[id].spacing = spacing;
-
-  if(level > 0u) {
-    const float finerSpacing = spacing * 0.5;
-    const vec3 finerMin = gridOrigin(finerSpacing);
-    const vec3 finerMax = finerMin + float(gridSize - 1u) * finerSpacing;
-    if(all(greaterThanEqual(pos, finerMin)) && all(lessThanEqual(pos, finerMax))) {
-      probes[id].spacing = 0.0;
-      return;
-      }
-    }
+  probes[id].pos = (base + vec3(coord)) * CoreSpacing;
+  probes[id].spacing = CoreSpacing;
 
   for(int axis = 0; axis < 3; ++axis)
     for(int side = 0; side < 2; ++side)

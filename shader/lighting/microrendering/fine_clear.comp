@@ -6,12 +6,12 @@
 
 layout(local_size_x = 64) in;
 
-layout(binding = 2, std430) writeonly buffer FineProbes { FineProbe probes[]; };
-layout(binding = 3, std430) writeonly buffer Work { ProbeWork work; };
-layout(binding = 4, std430) writeonly buffer Requests {
+layout(binding = 2, std430) buffer FineProbes { FineProbe probes[]; };
+layout(binding = 3, std430) buffer Work { ProbeWork work; };
+layout(binding = 4, std430) buffer Requests {
   uint requests[];
   };
-layout(binding = 8, std430) writeonly buffer Votes { uint votes[]; };
+layout(binding = 8, std430) buffer Votes { uint votes[]; };
 layout(push_constant, std140) uniform Push {
   uint vertices;
   uint reset;

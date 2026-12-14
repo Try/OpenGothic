@@ -14,7 +14,7 @@ layout(binding = 3, std430) buffer Work { ProbeWork work; };
 layout(binding = 10, std430) readonly buffer NewProbes { uint newProbes[]; };
 layout(binding = 11, std430) readonly buffer Clusters { Cluster clusters[]; };
 layout(binding = 12, r32ui) uniform writeonly uimage2D visibility;
-layout(binding = 13, std430) writeonly buffer RasterPairs { uvec2 rasterPairs[]; };
+layout(binding = 13, std430) buffer RasterPairs { uvec2 rasterPairs[]; };
 layout(push_constant, std140) uniform Push {
   uint clusterCount;
   uint deferLarge;
@@ -87,14 +87,15 @@ void main() {
     const vec3  delta           = sphere.xyz - pos;
     const float d2              = dot(delta, delta);
     const float maxCoarseRadius = 8.0 / 16.0;
-    const float CullDist        = 50 * 100;
-    if(d2 > CullDist * CullDist)
-      continue;
 
     if(true && deferLarge != 0u && sphere.w * sphere.w >= d2 * maxCoarseRadius * maxCoarseRadius) {
       queueRasterPair(i, batch);
       continue;
       }
+
+    const float CullDist = 50 * 100 + sphere.w;
+    if(d2 > CullDist * CullDist)
+      continue;
 
 #if SINGLE_SAMPLE_SPLAT
     if(d2 == 0.0)

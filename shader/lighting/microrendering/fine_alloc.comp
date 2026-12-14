@@ -13,8 +13,8 @@ layout(binding = 0, std140) uniform UboScene {
 layout(binding = 2, std430) buffer FineProbes { FineProbe probes[]; };
 layout(binding = 3, std430) buffer Work { ProbeWork work; };
 layout(binding = 8, std430) readonly buffer Votes { uint votes[]; };
-layout(binding = 9, std430) writeonly buffer Visible { uint visible[]; };
-layout(binding = 10, std430) writeonly buffer NewProbes { uint newProbes[]; };
+layout(binding = 9, std430) buffer Visible { uint visible[]; };
+layout(binding = 10, std430) buffer NewProbes { uint newProbes[]; };
 layout(push_constant, std140) uniform Push { uint gridSize; };
 
 void main() {

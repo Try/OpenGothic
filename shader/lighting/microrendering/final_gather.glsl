@@ -8,14 +8,29 @@ layout(binding = 3, std430) readonly buffer CoreProbes { CoreProbe coreProbes[];
 layout(binding = 5) uniform sampler2D depth;
 layout(binding = 6, std430) readonly buffer FineProbes { FineProbe fineProbes[]; };
 layout(binding = 7, std430) readonly buffer Votes { uint votes[]; };
-layout(push_constant, std140) uniform Push { uint fineGridSize; };
+layout(push_constant, std140) uniform Push {
+  uvec3 coreGridSize;
+  uint  fineGridSize;
+  };
 
-vec3 coreIrradiance(vec3 n) {
+vec3 coreIrradiance(vec3 pos, vec3 n) {
   const ivec3 side = ivec3(greaterThanEqual(n, vec3(0)));
   const vec3  w   = n * n;
-  return coreProbes[0].irradiance[0][side.x].rgb * w.x +
-         coreProbes[0].irradiance[1][side.y].rgb * w.y +
-         coreProbes[0].irradiance[2][side.z].rgb * w.z;
+  const vec3  grid = clamp(pos / CoreSpacing - coreGridBase(scene.camPos, coreGridSize),
+                           vec3(0), vec3(coreGridSize - 1u));
+  const uvec3 low  = min(uvec3(grid), coreGridSize - 2u);
+  const vec3  f    = grid - vec3(low);
+  vec3 color = vec3(0);
+  for(uint i = 0u; i < 8u; ++i) {
+    const uvec3 offset = uvec3(probeCageOffset(i));
+    const uint  id     = coreGridIndex(low + offset, coreGridSize);
+    const vec3  tri    = mix(1.0 - f, f, vec3(offset));
+    const vec3  light  = coreProbes[id].irradiance[0][side.x].rgb * w.x +
+                         coreProbes[id].irradiance[1][side.y].rgb * w.y +
+                         coreProbes[id].irradiance[2][side.z].rgb * w.z;
+    color += light * (tri.x * tri.y * tri.z);
+    }
+  return color;
   }
 
 vec3 finalGather(ivec2 pixel, vec3 normal) {
@@ -26,7 +41,7 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
   const ivec3 low  = ivec3(floor(grid));
   const ivec3 base = fineGridBase(scene.camPos, fineGridSize);
   const vec3  f    = fract(grid);
-  const vec3  core = coreIrradiance(normal);
+  const vec3  core = coreIrradiance(pos, normal);
   if(any(lessThan(low, base - 1)) || any(greaterThanEqual(low, base + ivec3(fineGridSize))))
     return core;
 
@@ -40,7 +55,7 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
   float weight   = 0.0;
   float coverage = 0.0;
   for(uint i = 0u; i < 8u; ++i) {
-    const ivec3 offset = ivec3(i & 1u, (i >> 1u) & 1u, i >> 2u);
+    const ivec3 offset = probeCageOffset(i);
     const ivec3 cell   = low + offset;
     const ivec3 local  = cell - base;
     if(any(lessThan(local, ivec3(0))) || any(greaterThanEqual(local, ivec3(fineGridSize))))

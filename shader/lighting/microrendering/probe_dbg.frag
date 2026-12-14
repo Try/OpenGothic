@@ -4,16 +4,11 @@
 
 #include "common.glsl"
 #include "scene.glsl"
+#include "lighting/microrendering/microrendering.glsl"
+#include "lighting/microrendering/fine_probe.glsl"
 
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
-#if defined(FINE)
-#include "lighting/microrendering/fine_probe.glsl"
-layout(binding = 3) uniform sampler2D diffuse;
-layout(binding = 4) uniform sampler2D skyLut;
-#else
-#include "lighting/microrendering/core_probe.glsl"
-layout(binding = 1, std430) readonly buffer Probes { CoreProbe probes[]; };
-#endif
+layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
 
 layout(location = 0) in vec3 proxy;
 layout(location = 1) flat in vec4 sphere;
@@ -34,21 +29,10 @@ void main() {
     discard;
   gl_FragDepth = clip.z / clip.w;
 
-#if defined(FINE)
-  const uint  sampleId   = probeSampleIndex(direction);
-  const ivec2 pixel      = probeSamplePixel(surfaceIndex, sampleId, uint(textureSize(diffuse, 0).x));
-  const vec4  sampleData = texelFetch(diffuse, pixel, 0);
-  vec3        color      = sampleData.rgb;
-  if(sampleData.a == 0.0) {
-    const vec3 rayDir = probeSampleVector(sampleId);
-    color = textureSkyLUT(skyLut, vec3(0, RPlanet, 0), rayDir, scene.sunDir) * scene.GSunIntensity * scene.exposure;
-    }
-#else
-  const ivec3 side  = ivec3(greaterThanEqual(direction, vec3(0.0)));
-  const vec3  w     = direction * direction;
-  const vec3  color = (probes[surfaceIndex].irradiance[0][side.x].rgb * w.x +
-                       probes[surfaceIndex].irradiance[1][side.y].rgb * w.y +
-                       probes[surfaceIndex].irradiance[2][side.z].rgb * w.z) * scene.exposure;
-#endif
-  outColor = vec4(color, 1.0);
+  const vec4 basis = vec4(probeShBasis(0u, direction), probeShBasis(1u, direction),
+                          probeShBasis(2u, direction), probeShBasis(3u, direction));
+  const vec3 color = vec3(dot(probes[surfaceIndex].sh2R, basis),
+                          dot(probes[surfaceIndex].sh2G, basis),
+                          dot(probes[surfaceIndex].sh2B, basis));
+  outColor = vec4(max(color, vec3(0)) * scene.exposure, 1.0);
   }

@@ -1,0 +1,20 @@
+#version 450
+
+layout(local_size_x = 256) in;
+
+layout(binding = 0, std430) buffer b0 { uint reuseBit[]; };
+layout(binding = 1, std430) buffer b1 { uint count; ivec4 request[]; } queue;
+layout(binding = 2, std430) buffer b2 { uint count; uint  indices[]; } freeList;
+layout(binding = 3, std430) buffer b3 { uint count; uint  ids[]; } clusters;
+
+void main() {
+  const uint id = gl_GlobalInvocationID.x;
+  if(id==0) {
+    queue.count    = 0u;
+    freeList.count = 0u;
+    clusters.count = 0u;
+    }
+
+  if(id < reuseBit.length())
+    reuseBit[id] = 0u;
+  }

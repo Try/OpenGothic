@@ -104,7 +104,9 @@ class Shaders {
     Tempest::RenderPipeline  probeAmbient;
 
     struct {
-      Tempest::RenderPipeline  coreDbg, fineDbg, finalGather;
+      Tempest::ComputePipeline init, request, alloc, freeList, newProbes, clearHash, hash, cull, lighting;
+
+      Tempest::RenderPipeline  probeDbg, finalGather;
       Tempest::ComputePipeline coreInit;
       Tempest::ComputePipeline fineClear, fineRequest, fineVote, fineAlloc;
       Tempest::ComputePipeline coarseRaster, fineRaster, fineResolve, fineConvolve;
