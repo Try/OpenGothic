@@ -1261,8 +1261,9 @@ void MainWindow::tickUpdate() {
   }
 
 void MainWindow::onUpdateTimer() {
-  tickUpdate();
-  isGameStateUpdated = true;
+  if(!renderedSinceTimer)
+    tickUpdate();
+  renderedSinceTimer = false;
   }
 
 void MainWindow::render(){
@@ -1283,10 +1284,8 @@ void MainWindow::render(){
         }
       }
 
-    if(!isGameStateUpdated) {
-      // multiplayer: game might be alowed to also execute ticks in background
-      tickUpdate();
-      }
+    tickUpdate();
+    renderedSinceTimer = true;
 
     auto& sync = fence[cmdId];
     if(!sync.wait(0)) {
@@ -1296,7 +1295,7 @@ void MainWindow::render(){
       }
 
     const uint64_t now = Application::tickCount();
-    // the wait returns late, counting from the late update would drop below 30 updates per second
+    // after a wait without an image the due time keeps its phase, so a late wait does not stretch the interval
     const uint64_t next = (imageMissed ? std::min(updateDue, lastTick) : lastTick) + updateInterval;
     updateDue           = next >= lastTick ? next : lastTick + updateInterval;
     auto& backbuf       = swapchain.acquire(updateDue > now ? updateDue - now : 0);
@@ -1346,8 +1345,7 @@ void MainWindow::render(){
     fps.push(t-time);
     if(Gothic::inst().isBenchmarkMode() && Gothic::inst().world()!=nullptr && Gothic::inst().world()->currentCs()!=nullptr)
       benchmark.push(t-time);
-    time               = t;
-    isGameStateUpdated = false;
+    time = t;
     }
   catch(const Tempest::SwapchainSuboptimal&) {
     Log::e("swapchain is outdated - reset renderer");

@@ -167,7 +167,7 @@ class MainWindow : public Tempest::Window {
     uint64_t                  lastTick=0;
     uint64_t                  updateDue          = 0;
     bool                      imageMissed        = false;
-    bool                      isGameStateUpdated = false;
+    bool                      renderedSinceTimer = false;
     Tempest::Timer            updateTimer;
 
     Tempest::Shortcut         funcKey[11];
