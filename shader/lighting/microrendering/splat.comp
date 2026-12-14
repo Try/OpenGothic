@@ -1,0 +1,59 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "common.glsl"
+#include "scene.glsl"
+#include "microrendering.glsl"
+#include "samples.glsl"
+
+const uint Miss           = 0xFFFFFFFFu;
+
+layout(local_size_x = SamplesPerTile) in;
+
+layout(binding = 0, std430) readonly buffer b0 { Cluster clusters[]; };
+layout(binding = 1, std430) readonly buffer b1 { uint count; uint clusterIds[]; } landscape;
+layout(binding = 2, r32ui) uniform uimage2D visibility;
+layout(binding = 7, std430) readonly buffer b7 { uint count; ivec4 request[]; } queue;
+layout(binding = 10, std430) readonly buffer b10 { ProbeBounds probeBounds; };
+
+shared uint hits[SamplesPerTile];
+
+void splatSphere(vec3 delta, float radius) {
+  const float d2    = dot(delta, delta);
+  const float reach = probeRayDistance + radius;
+  if(radius <= 0.0 || d2 == 0.0 || d2 > reach * reach)
+    return;
+
+  const uint  halfTile = TileSize / 2u;
+  const float d        = sqrt(d2);
+  const float angle    = delta.x != 0.0 ? atan(delta.z, abs(delta.x)) : 0.5 * M_PI * sign(delta.z);
+  const uint  sector   = uint(clamp((angle / M_PI + 0.5) * float(halfTile), 0.0, float(halfTile - 1u)));
+  const uint  x        = delta.x < 0.0 ? halfTile - 1u - sector : halfTile + sector;
+  const uint  y        = uint(clamp((1.0 - delta.y / d) * float(halfTile), 0.0, float(TileSize - 1u)));
+  const float depth    = max(d - radius, 0.0);
+  atomicMin(hits[y * TileSize + x], floatBitsToUint(depth * depth));
+  }
+
+void main() {
+  const uint batch = gl_WorkGroupID.x;
+  if(batch >= probeBounds.allocationCount)
+    return;
+
+  const uint  lane  = gl_LocalInvocationIndex;
+  const uvec2 pixel = uvec2(lane % TileSize, lane / TileSize);
+  hits[lane] = Miss;
+  barrier();
+
+  const vec3 origin = vec3(queue.request[batch].xyz) * probeGridStep;
+  const uint count  = min(landscape.count, uint(landscape.clusterIds.length()));
+  for(uint i = lane; i < count; i += SamplesPerTile) {
+    const vec4 sphere = clusters[landscape.clusterIds[i]].sphere;
+    splatSphere(sphere.xyz - origin, sphere.w);
+    }
+  barrier();
+
+  const uint  tilesPerRow = uint(imageSize(visibility).x) / TileSize;
+  const uvec2 tile        = uvec2(batch % tilesPerRow, batch / tilesPerRow);
+  imageStore(visibility, ivec2(tile * TileSize + pixel), uvec4(hits[lane]));
+  }

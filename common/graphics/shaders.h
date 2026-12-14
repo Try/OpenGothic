@@ -104,12 +104,9 @@ class Shaders {
     Tempest::RenderPipeline  probeAmbient;
 
     struct {
-      Tempest::ComputePipeline init, request, alloc, freeList, newProbes, clearHash, hash, cull, lighting;
+      Tempest::ComputePipeline init, request, alloc, freeList, newProbes, clearHash, hash, cull, splat, lighting;
 
       Tempest::RenderPipeline  probeDbg, finalGather;
-      Tempest::ComputePipeline coreInit;
-      Tempest::ComputePipeline fineClear, fineRequest, fineVote, fineAlloc;
-      Tempest::ComputePipeline coarseRaster, fineRaster, fineResolve, fineConvolve;
       } microrendering;
 
     // GI-Surf

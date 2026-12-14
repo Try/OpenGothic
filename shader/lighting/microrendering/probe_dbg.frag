@@ -5,7 +5,6 @@
 #include "common.glsl"
 #include "scene.glsl"
 #include "lighting/microrendering/microrendering.glsl"
-#include "lighting/microrendering/fine_probe.glsl"
 
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
 layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
@@ -29,8 +28,7 @@ void main() {
     discard;
   gl_FragDepth = clip.z / clip.w;
 
-  const vec4 basis = vec4(probeShBasis(0u, direction), probeShBasis(1u, direction),
-                          probeShBasis(2u, direction), probeShBasis(3u, direction));
+  const vec4 basis = probeSh2Basis(direction);
   const vec3 color = vec3(dot(probes[surfaceIndex].sh2R, basis),
                           dot(probes[surfaceIndex].sh2G, basis),
                           dot(probes[surfaceIndex].sh2B, basis));

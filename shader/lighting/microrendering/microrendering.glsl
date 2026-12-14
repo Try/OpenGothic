@@ -15,6 +15,16 @@ struct probe {
   vec4 sh2B;
   };
 
+struct ProbeBounds {
+  ivec3 minPos;
+  uint  allocationCount;
+  ivec4 maxPos;
+  };
+
+vec4 probeSh2Basis(vec3 direction) {
+  return vec4(0.282095, 0.488603 * direction.yzx);
+  }
+
 uint probeGridPosHash(ivec3 gridPos) {
   return (gridPos.x * 18397) + (gridPos.y * 20483) + (gridPos.z * 29303);
   }

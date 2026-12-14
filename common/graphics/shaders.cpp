@@ -272,19 +272,10 @@ void Shaders::compileShaders() noexcept {
     microrendering.clearHash = computeShader("microrendering_clear_hash.comp.sprv");
     microrendering.hash      = computeShader("microrendering_probe_hash.comp.sprv");
     microrendering.cull      = computeShader("microrendering_cull.comp.sprv");
+    microrendering.splat     = computeShader("microrendering_splat.comp.sprv");
     microrendering.lighting  = computeShader("microrendering_lighting.comp.sprv");
 
-    microrendering.coreInit     = computeShader("microrendering_core_init.comp.sprv");
-    microrendering.fineClear    = computeShader("microrendering_fine_clear.comp.sprv");
-    microrendering.fineRequest  = computeShader("microrendering_fine_request.comp.sprv");
-    microrendering.fineVote     = computeShader("microrendering_fine_vote.comp.sprv");
-    microrendering.fineAlloc    = computeShader("microrendering_fine_alloc.comp.sprv");
-    microrendering.coarseRaster = computeShader("microrendering_coarse_raster.comp.sprv");
-    if(opts.doBindless && device.properties().hasAtomicFormat(TextureFormat::R32U))
-      microrendering.fineRaster = computeShader("microrendering_fine_raster.comp.sprv");
-    microrendering.fineResolve  = computeShader("microrendering_fine_resolve.comp.sprv");
-    microrendering.fineConvolve = computeShader("microrendering_fine_convolve.comp.sprv");
-    microrendering.finalGather  = ambientLightShader("microrendering_final_gather");
+    microrendering.finalGather = ambientLightShader("microrendering_final_gather");
     }
 
   if(isGi1Supported()) {

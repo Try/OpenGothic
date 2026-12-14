@@ -5,16 +5,16 @@
 #include "common.glsl"
 #include "scene.glsl"
 #include "lighting/microrendering/microrendering.glsl"
-#include "lighting/microrendering/fine_probe.glsl"
+#include "lighting/microrendering/samples.glsl"
 
-layout(local_size_x = ProbeSamples) in;
+layout(local_size_x = SamplesPerTile) in;
 
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
 layout(binding = 1, std430) buffer b6 { uint numProbes; probe probes[]; };
 layout(binding = 2) uniform sampler2D skyLut;
 
-shared vec3 directions[ProbeSamples];
-shared vec3 radiance[ProbeSamples];
+shared vec4 basis[SamplesPerTile];
+shared vec3 radiance[SamplesPerTile];
 shared vec3 sh2[4];
 
 void main() {
@@ -22,16 +22,16 @@ void main() {
     return;
 
   const uint lane = gl_LocalInvocationIndex;
-  const vec3 dir  = probeSampleVector(lane);
-  directions[lane] = dir;
+  const vec3 dir  = sampleDirection(uvec2(lane % TileSize, lane / TileSize));
+  basis[lane]      = probeSh2Basis(dir);
   radiance[lane]   = textureSkyLUT(skyLut, vec3(0, RPlanet, 0), dir, scene.sunDir) * scene.GSunIntensity;
   barrier();
 
   if(lane < 4u) {
     vec3 sum = vec3(0);
-    for(uint i = 0u; i < ProbeSamples; ++i)
-      sum += radiance[i] * probeShBasis(lane, directions[i]);
-    sh2[lane] = sum * (4.0 * M_PI / float(ProbeSamples));
+    for(uint i = 0u; i < SamplesPerTile; ++i)
+      sum += radiance[i] * basis[i][lane];
+    sh2[lane] = sum * (4.0 * M_PI / float(SamplesPerTile));
     }
   barrier();
 
