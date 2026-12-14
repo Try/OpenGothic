@@ -38,8 +38,9 @@ vec3 unprojectDepth(const float z) {
   }
 
 int probeGridComputeLod() {
-  const float z = texelFetch(depth, fragCoord, 0).x;
-  return probeGridComputeLod(fragCoord, screenSize, z, scene.viewProjectInv, scene.probeGridBias);
+  const float z  = texelFetch(depth, fragCoord, 0).x;
+  const int  lod = probeGridComputeLod(fragCoord, screenSize, z, scene.viewProjectInv, scene.probeGridBias);
+  return max(coreLod, lod); //TODO: finer lod
   }
 
 bool reuseProbe(ivec3 gridPos, const uint h) {
@@ -64,13 +65,14 @@ void processProbe(ivec3 gridPos, vec3 pos, int lod, vec3 pixelPos, vec3 pixelNor
   if(reuseProbe(gridPos, h))
     return;
 
-  const uint value = (threadId << 4) | dirID | 0x80000000u;
-  const uint h2    = h % hashTable.length();
-  atomicMax(voteTable[h2], value);
+  const uint value    = (threadId << 4) | dirID | 0x80000000u;
+  const uint voteHash = pcg3d(uvec3(gridPos)).x;
+  const uint bucket   = voteHash % uint(voteTable.length());
+  atomicMax(voteTable[bucket], value);
 
   /*
   for(int i=0; i<8; ++i) {
-    const uint h2  = (h + i) % hashTable.length();
+    const uint h2  = (voteHash + uint(i)) % uint(voteTable.length());
     const uint old = atomicMax(voteTable[h2], value);
     if(old == 0u || old == value)
       break;

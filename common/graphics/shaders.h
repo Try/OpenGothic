@@ -104,7 +104,7 @@ class Shaders {
     Tempest::RenderPipeline  probeAmbient;
 
     struct {
-      Tempest::ComputePipeline init, request, alloc, freeList, newProbes, clearHash, hash, cull, splat, lighting;
+      Tempest::ComputePipeline init, request, alloc, freeList, newProbes, clearHash, hash, cull, splat, resolve, lighting;
 
       Tempest::RenderPipeline  probeDbg, finalGather;
       } microrendering;

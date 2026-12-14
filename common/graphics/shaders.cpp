@@ -273,6 +273,7 @@ void Shaders::compileShaders() noexcept {
     microrendering.hash      = computeShader("microrendering_probe_hash.comp.sprv");
     microrendering.cull      = computeShader("microrendering_cull.comp.sprv");
     microrendering.splat     = computeShader("microrendering_splat.comp.sprv");
+    microrendering.resolve   = computeShader("microrendering_resolve.comp.sprv");
     microrendering.lighting  = computeShader("microrendering_lighting.comp.sprv");
 
     microrendering.finalGather = ambientLightShader("microrendering_final_gather");

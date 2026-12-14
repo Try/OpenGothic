@@ -1,0 +1,34 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "microrendering.glsl"
+#include "samples.glsl"
+
+layout(local_size_x = SamplesPerTile) in;
+
+layout(binding = 2, r32ui) uniform readonly uimage2D visibility;
+layout(binding = 3, rgba8) uniform image2D gbufDiff;
+layout(binding = 4, rgba8) uniform image2D gbufNorm;
+layout(binding = 6, std430) readonly buffer b6 { uint numProbes; probe probes[]; };
+layout(binding = 7, std430) readonly buffer b7 { uint count; ivec4 request[]; } queue;
+layout(binding = 10, std430) readonly buffer b10 { ProbeBounds probeBounds; };
+
+void main() {
+  const uint batch = gl_WorkGroupID.x;
+  if(batch >= probeBounds.allocationCount)
+    return;
+
+  const uint  lane  = gl_LocalInvocationIndex;
+  const uvec2 pixel = uvec2(lane % TileSize, lane / TileSize);
+  const uint  src   = imageLoad(visibility, probeTilePixel(batch, pixel, uint(imageSize(visibility).x))).r;
+  const uint  id    = uint(queue.request[batch].w);
+  const uint  tile  = probes[id].gbuffer;
+  const bool  hit   = src != ProbeMiss;
+  const vec4  albedo = hit ? vec4(vec3(0.1), 1.0) : vec4(0.0);
+  const vec3  normal = hit ? 0.5 - 0.5 * sampleDirection(pixel) : vec3(0.5);
+
+  const ivec2 dst = probeTilePixel(tile, pixel, uint(imageSize(gbufDiff).x));
+  imageStore(gbufDiff, dst, albedo);
+  imageStore(gbufNorm, dst, vec4(normal, 1.0));
+  }

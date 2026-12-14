@@ -27,7 +27,7 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
   const vec2 ndc  = (vec2(pixel) + 0.5) * (2.0 / vec2(size)) - 1.0;
   const vec4 wpos = scene.viewProjectInv * vec4(ndc, z, 1.0);
   const vec3 pos  = wpos.xyz / wpos.w;
-  const int  lod  = probeGridComputeLod(pixel, size, z, scene.viewProjectInv, scene.probeGridBias);
+  const int  lod  = max(probeGridComputeLod(pixel, size, z, scene.viewProjectInv, scene.probeGridBias), coreLod);
 
   probeQuery cage;
   probeQueryInitialize(cage, pos, lod);

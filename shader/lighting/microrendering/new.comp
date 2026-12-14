@@ -7,7 +7,7 @@
 layout(local_size_x = 256) in;
 
 layout(binding = 6, std430) buffer          b6 { uint numProbes; probe probes[]; };
-layout(binding = 7, std430) readonly buffer b7 { uint count; ivec4 request[]; } queue;
+layout(binding = 7, std430) buffer          b7 { uint count; ivec4 request[]; } queue;
 layout(binding = 9, std430) buffer          b9 { uint count; uint indices[]; } freeList;
 layout(binding = 10, std430) buffer          b10 { ProbeBounds probeBounds; };
 
@@ -43,7 +43,8 @@ void main() {
   for(uint i = lane; i < allocationCount; i += gl_WorkGroupSize.x) {
     const uint  id  = i < freshCount ? firstFresh + i : freeList.indices[firstReuse + i - freshCount];
     const ivec3 pos = queue.request[i].xyz;
-    probes[id] = probe(NULL, pos, vec4(0), vec4(0), vec4(0));
+    probes[id] = probe(NULL, id, pos, vec4(0), vec4(0), vec4(0));
+    queue.request[i].w = int(id);
     lo = min(lo, pos);
     hi = max(hi, pos);
     }

@@ -2389,6 +2389,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   const uint32_t tilesPerRow = vbufferSize / visTileSize;
   const uint32_t maxAlloc    = tilesPerRow * tilesPerRow;
   const uint32_t maxProbes   = microrendering.maxProbes;
+  const uint32_t gbufferSize = microrendering.atlasDim * visTileSize;
   // const bool     fisrtFrame = gi.voteTable.isEmpty();
 
   const auto& scene    = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
@@ -2407,6 +2408,8 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   auto& visClusters = usesSsbo(microrendering.visClusters, shaders.microrendering.cull.sizeofBuffer(1, maxMeshlets));
   auto& probeBounds = usesSsbo(microrendering.probeBounds, shaders.microrendering.newProbes.sizeofBuffer(10));
   auto& vbuffer     = usesImage2d(microrendering.vbuffer, TextureFormat::R32U, vbufferSize, vbufferSize);
+  auto& gbufDiff    = usesImage2d(microrendering.gbufDiff, TextureFormat::RGBA8, gbufferSize, gbufferSize);
+  auto& gbufNorm    = usesImage2d(microrendering.gbufNorm, TextureFormat::RGBA8, gbufferSize, gbufferSize);
 
   cmd.setFramebuffer({});
 
@@ -2463,6 +2466,11 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.dispatchThreads(clusters.size());
 
     cmd.setPipeline(shaders.microrendering.splat);
+    cmd.dispatch(maxAlloc);
+
+    cmd.setBinding(3, gbufDiff);
+    cmd.setBinding(4, gbufNorm);
+    cmd.setPipeline(shaders.microrendering.resolve);
     cmd.dispatch(maxAlloc);
   }
 
@@ -2786,12 +2794,16 @@ void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldVie
   if(!enable)
     return;
 
-  const uint32_t probeVerts = 36;
+  static int viewMode = 0;
+
   cmd.setDebugMarker("Microrendering Debug");
   cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(3, microrendering.gbufDiff, Sampler::nearest());
+  cmd.setBinding(4, sky.viewCldLut, sky.sampler);
   cmd.setBinding(6, microrendering.probes);
+  cmd.setPushData(int32_t(viewMode));
   cmd.setPipeline(shaders.microrendering.probeDbg);
-  cmd.draw(nullptr, 0, probeVerts, 0, microrendering.maxProbes - 1);
+  cmd.draw(nullptr, 0, 36, 0, microrendering.maxProbes - 1);
   }
 
 void Renderer::drawProbesHitDbg(Encoder<CommandBuffer>& cmd) {

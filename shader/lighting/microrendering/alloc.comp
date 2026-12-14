@@ -19,7 +19,8 @@ layout(binding = 6, std430) buffer b7 { uint numProbes; probe probes[]; };
 layout(binding = 7, std430) buffer b8 { uint count; ivec4 request[]; } queue;
 
 int probeGridComputeLod(ivec2 fragCoord, ivec2 screenSize, float z) {
-  return probeGridComputeLod(fragCoord, screenSize, z, scene.viewProjectInv, scene.probeGridBias);
+  const int lod = probeGridComputeLod(fragCoord, screenSize, z, scene.viewProjectInv, scene.probeGridBias);
+  return max(coreLod, lod); //TODO: finer lod
   }
 
 vec3 unprojectDepth(ivec2 fragCoord, ivec2 screenSize, const float z) {

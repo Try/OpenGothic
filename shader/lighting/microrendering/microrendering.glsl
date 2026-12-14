@@ -2,12 +2,14 @@
 #define MICRORENDERING_CORE_PROBE_GLSL
 
 const uint  NULL             = 0;
-const float probeGridStep    = 200;
+const float probeGridStep    = 25;
+const int   coreLod          = 3;
 const float SKY_DEPTH        = 0.999995;
 const float probeRayDistance = 200*100; // Lumen rt-probe uses 200-meters range
 
 struct probe {
-  uint  pNext; // linked list
+  uint  pNext;   // linked list
+  uint  gbuffer; // G-buffer atlas tile index.
   ivec3 pos;
 
   vec4 sh2R;
