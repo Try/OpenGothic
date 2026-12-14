@@ -40,6 +40,7 @@ class Item : public Vob {
     void    setObjMatrix (const Tempest::Matrix4x4& m);
 
     bool    isMission() const;
+    bool    isLootable() const;
     bool    isEquipped() const { return equipped>0; }
     uint8_t equipCount() const { return equipped;   }
     void    setAsEquipped(bool e);
