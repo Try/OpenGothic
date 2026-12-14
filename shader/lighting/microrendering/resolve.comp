@@ -17,8 +17,7 @@ layout(binding = 2, r32ui) uniform readonly uimage2D visibility;
 layout(binding = 3, rgba8) uniform image2D gbufDiff;
 layout(binding = 4, rgba8) uniform image2D gbufNorm;
 layout(binding = 6, std430) readonly buffer b6 { uint numProbes; probe probes[]; };
-layout(binding = 7, std430) readonly buffer b7 { uint count; ivec4 request[]; } queue;
-layout(binding = 10, std430) readonly buffer b10 { ProbeBounds probeBounds; };
+layout(binding = 10, std430) readonly buffer b10 { ProbeBounds probeBounds; ivec4 renderRequests[]; };
 
 #ifdef BINDLESS
 layout(binding = 0,  std430) readonly buffer b0 { Cluster clusters[]; };
@@ -60,7 +59,7 @@ void main() {
   const uint  lane  = gl_LocalInvocationIndex;
   const uvec2 pixel = uvec2(lane % TileSize, lane / TileSize);
   const uint  src   = imageLoad(visibility, probeTilePixel(batch, pixel, uint(imageSize(visibility).x))).r;
-  const uint  id    = uint(queue.request[batch].w);
+  const uint  id    = uint(renderRequests[batch].w);
   const uint  tile  = probes[id].gbuffer;
   const bool  hit   = src != ProbeMiss;
   const vec4  albedo = hit ? vec4(resolveAlbedo(src), 1.0) : vec4(0.0);

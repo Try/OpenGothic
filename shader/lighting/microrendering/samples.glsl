@@ -15,10 +15,18 @@ uint packProbeHit(uint meshlet, uint prim, float distance) {
   }
 
 bool needsFineRaster(float distance2, float radius, float rayDistance) {
-  const float fineRadius = 2.0 / float(TileSize);
+  const float mul        = 1;
+  const float fineRadius = mul * 2.0 / float(TileSize);
   const float reach      = rayDistance + radius;
-  return distance2 > 200.0 * 200.0 && distance2 <= reach * reach &&
-         radius * radius >= distance2 * fineRadius * fineRadius;
+  const float near       = 200 + radius;
+
+  if(distance2 > near * near)
+    return false; // only close by
+
+  if(distance2 > reach * reach)
+    return false;
+
+  return radius * radius >= distance2 * fineRadius * fineRadius;
   }
 
 ivec2 probeTilePixel(uint tile, uvec2 pixel, uint width) {

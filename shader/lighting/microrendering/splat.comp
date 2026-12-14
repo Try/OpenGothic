@@ -12,8 +12,7 @@ layout(local_size_x = SamplesPerTile) in;
 layout(binding = 0,  std430) readonly buffer b0  { Cluster clusters[]; };
 layout(binding = 1,  std430) readonly buffer b1  { uint count; uint clusterIds[]; } landscape;
 layout(binding = 2,  r32ui)  uniform uimage2D visibility;
-layout(binding = 7,  std430) readonly buffer b7  { uint count; ivec4 request[]; } queue;
-layout(binding = 10, std430) readonly buffer b10 { ProbeBounds probeBounds; };
+layout(binding = 10, std430) readonly buffer b10 { ProbeBounds probeBounds; ivec4 renderRequests[]; };
 layout(binding = 11, std430) buffer          b11 { uint count, one1, one2, padd; uint meshletIds[]; } fineQueue;
 layout(binding = 12, std430) buffer          b12 { uint fineMask[]; };
 layout(push_constant, std140) uniform Push { uint deferLarge; };
@@ -53,7 +52,7 @@ void main() {
   hits[lane] = ProbeMiss;
   barrier();
 
-  const vec3 origin = vec3(queue.request[batch].xyz) * probeGridStep;
+  const vec3 origin = vec3(renderRequests[batch].xyz) * probeGridStep;
   const uint count  = min(landscape.count, uint(landscape.clusterIds.length()));
   for(uint i = lane; i < count; i += SamplesPerTile) {
     const uint clusterId = landscape.clusterIds[i];

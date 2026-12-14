@@ -4,44 +4,62 @@
 
 #include "common.glsl"
 #include "scene.glsl"
+#include "lighting/tonemapping.glsl"
 #include "lighting/microrendering/microrendering.glsl"
 #include "lighting/microrendering/samples.glsl"
 
-layout(local_size_x = SamplesPerTile) in;
+layout(local_size_x = 64) in;
 
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
-layout(binding = 1, std430) buffer b6 { uint numProbes; probe probes[]; };
+layout(binding = 1, std430) buffer Probes { uint numProbes; probe probes[]; };
 layout(binding = 2) uniform sampler2D skyLut;
+layout(binding = 3) uniform sampler2D gbufDiff;
+layout(binding = 4) uniform sampler2D gbufNorm;
+layout(binding = 5) uniform sampler2D skyIrradiance;
+layout(binding = 9, std430) readonly buffer LightingQueue { uint count, one1, one2, padd; uvec2 tiles[]; } lightingQueue;
 
-shared vec4 basis[SamplesPerTile];
-shared vec3 radiance[SamplesPerTile];
-shared vec3 sh2[4];
+shared mat3x4 sh[gl_WorkGroupSize.x];
+
+vec3 sampleRadiance(ivec2 texel, vec3 dir) {
+  const vec4 albedo = texelFetch(gbufDiff, texel, 0);
+  if(albedo.a == 0.0)
+    return textureSkyLUT(skyLut, vec3(0, RPlanet, 0), dir, scene.sunDir) * scene.GSunIntensity;
+
+  const vec3 n     = normalize(texelFetch(gbufNorm, texel, 0).rgb * 2.0 - 1.0);
+  const ivec3 side = ivec3(greaterThanEqual(n, vec3(0.0)));
+  const vec3 sky   = texelFetch(skyIrradiance, ivec2(0, side.x), 0).rgb * n.x * n.x +
+                     texelFetch(skyIrradiance, ivec2(1, side.y), 0).rgb * n.y * n.y +
+                     texelFetch(skyIrradiance, ivec2(2, side.z), 0).rgb * n.z * n.z;
+  return textureAlbedo(albedo.rgb) * (scene.ambient + sky * 0.8);
+  }
 
 void main() {
-  if(numProbes == 0u)
-    return;
-
-  const uint lane = gl_LocalInvocationIndex;
-  const vec3 dir  = sampleDirection(uvec2(lane % TileSize, lane / TileSize));
-  basis[lane]      = probeSh2Basis(dir);
-  radiance[lane]   = textureSkyLUT(skyLut, vec3(0, RPlanet, 0), dir, scene.sunDir) * scene.GSunIntensity;
-  barrier();
-
-  if(lane < 4u) {
-    vec3 sum = vec3(0);
-    for(uint i = 0u; i < SamplesPerTile; ++i)
-      sum += radiance[i] * basis[i][lane];
-    sh2[lane] = sum * (4.0 * M_PI / float(SamplesPerTile));
+  const uvec2 task = lightingQueue.tiles[gl_WorkGroupID.x];
+  const uint id    = task.x;
+  const uint tile  = task.y;
+  const uint lane  = gl_LocalInvocationIndex;
+  const uint width = uint(textureSize(gbufDiff, 0).x);
+  mat3x4 sum = mat3x4(0.0);
+  for(uint i = lane; i < SamplesPerTile; i += gl_WorkGroupSize.x) {
+    const uvec2 pixel = uvec2(i % TileSize, i / TileSize);
+    const vec3  dir   = sampleDirection(pixel);
+    const vec3  light = sampleRadiance(probeTilePixel(tile, pixel, width), dir);
+    const vec4  basis = probeSh2Basis(dir);
+    sum += mat3x4(light.r * basis, light.g * basis, light.b * basis);
     }
+  sh[lane] = sum;
   barrier();
 
-  const vec4 red   = vec4(sh2[0].r, sh2[1].r, sh2[2].r, sh2[3].r);
-  const vec4 green = vec4(sh2[0].g, sh2[1].g, sh2[2].g, sh2[3].g);
-  const vec4 blue  = vec4(sh2[0].b, sh2[1].b, sh2[2].b, sh2[3].b);
-  const uint end   = min(numProbes + 1u, uint(probes.length()));
-  for(uint id = lane + 1u; id < end; id += gl_WorkGroupSize.x) {
-    probes[id].sh2R = red;
-    probes[id].sh2G = green;
-    probes[id].sh2B = blue;
+  for(uint stride = gl_WorkGroupSize.x / 2u; stride > 0u; stride /= 2u) {
+    if(lane < stride)
+      sh[lane] += sh[lane + stride];
+    barrier();
+    }
+
+  if(lane == 0u) {
+    const vec4 kernel = vec4(1.0, vec3(2.0 / 3.0)) * (4.0 * M_PI / float(SamplesPerTile));
+    probes[id].sh2R = sh[0][0] * kernel;
+    probes[id].sh2G = sh[0][1] * kernel;
+    probes[id].sh2B = sh[0][2] * kernel;
     }
   }

@@ -332,6 +332,7 @@ add_shader(microrendering_raster.comp     lighting/microrendering/raster.comp)
 add_shader(microrendering_resolve.comp    lighting/microrendering/resolve.comp)
 add_shader(microrendering_resolve_bindless.comp lighting/microrendering/resolve.comp -DBINDLESS)
 add_shader(microrendering_lighting.comp   lighting/microrendering/lighting.comp)
+add_shader(microrendering_lighting_task.comp lighting/microrendering/lighting_task.comp)
 
 add_shader(microrendering_final_gather.frag        lighting/ambient_light.frag -DSSAO -DMICRORENDERING)
 add_shader(microrendering_probe_dbg.vert           lighting/microrendering/probe_dbg.vert)

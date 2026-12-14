@@ -34,7 +34,7 @@ void main() {
     return;
     }
 
-  sphere      = vec4(vec3(probes[id].pos) * probeGridStep, 1.0 * probeGridStep);
+  sphere      = vec4(vec3(probes[id].pos) * probeGridStep, 0.7 * probeGridStep);
   proxy       = cubeCorner(index[gl_VertexIndex]);
   gl_Position = scene.viewProject * vec4(sphere.xyz + proxy * sphere.w, 1.0);
   surfaceIndex = id;

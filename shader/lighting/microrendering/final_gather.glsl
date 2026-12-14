@@ -33,8 +33,7 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
   probeQueryInitialize(cage, pos, lod);
 
   const vec3 f = fract(pos / cage.step);
-  // The probe stores radiance SH. Apply the normalized Lambert kernel for diffuse shading.
-  const vec4 basis = probeSh2Basis(normal) * vec4(1.0, vec3(2.0 / 3.0));
+  const vec4 basis = probeSh2Basis(normal);
   vec3  light  = vec3(0);
   float weight = 0.0;
   while(probeQueryProceed(cage)) {

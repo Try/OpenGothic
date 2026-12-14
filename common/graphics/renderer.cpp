@@ -244,6 +244,7 @@ void Renderer::onWorldChanged() {
   Resources::recycle(std::move(microrendering.probes));
   Resources::recycle(std::move(microrendering.hashTable));
   Resources::recycle(std::move(microrendering.voteTable));
+  Resources::recycle(std::move(microrendering.renderQueue));
   sky.lutIsInitialized = false;
   resetSkyFog();
   }
@@ -2384,6 +2385,8 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   if(settings.giMethod!=GiMethod::Microrendering)
     return;
 
+  static bool dbgRendering = true;
+
   const uint32_t vbufferSize  = 512;
   const uint32_t visTileSize  = 16;
   const uint32_t tilesPerRow  = vbufferSize / visTileSize;
@@ -2409,15 +2412,18 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   auto& reuseBit    = usesSsboInit(microrendering.reuseBit, (maxProbes + 31) / 32 * sizeof(uint32_t));
   auto& freeList    = usesSsbo(microrendering.freeList,    shaders.microrendering.freeList.sizeofBuffer(9, maxProbes));
   auto& visClusters = usesSsbo(microrendering.visClusters, shaders.microrendering.cull.sizeofBuffer(1, maxMeshlets));
-  auto& probeBounds = usesSsbo(microrendering.probeBounds, shaders.microrendering.newProbes.sizeofBuffer(10));
+  auto& renderQueue =
+      usesSsboInit(microrendering.renderQueue, shaders.microrendering.newProbes.sizeofBuffer(10, maxAlloc));
   auto& fineQueue   = usesSsbo(microrendering.fineQueue, shaders.microrendering.splat.sizeofBuffer(11, maxMeshlets));
   auto& fineMask    = usesSsbo(microrendering.fineMask, std::max(size_t(1), (maxMeshlets + 31) / 32) * sizeof(uint32_t));
+  auto& lightingQueue =
+      usesSsbo(microrendering.lightingQueue, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes - 1));
   auto& vbuffer     = usesImage2d(microrendering.vbuffer, TextureFormat::R32U, vbufferSize, vbufferSize);
   auto& gbufDiff    = usesImage2d(microrendering.gbufDiff, TextureFormat::RGBA8, gbufferSize, gbufferSize);
   auto& gbufNorm    = usesImage2d(microrendering.gbufNorm, TextureFormat::RGBA8, gbufferSize, gbufferSize);
 
-  cmd.setFramebuffer({});
 
+  cmd.setFramebuffer({});
   cmd.setDebugMarker("GI-Init");
   {
     cmd.setBinding(0, reuseBit);
@@ -2426,6 +2432,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(3, visClusters);
     cmd.setBinding(4, fineQueue);
     cmd.setBinding(5, fineMask);
+    cmd.setBinding(6, lightingQueue);
     cmd.setPipeline(shaders.microrendering.init);
     cmd.dispatchThreads(std::max(reuseBit.byteSize(), fineMask.byteSize()) / sizeof(uint32_t));
   }
@@ -2441,7 +2448,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(7, allocQueue);
     cmd.setBinding(8, reuseBit);
     cmd.setBinding(9, freeList);
-    cmd.setBinding(10, probeBounds);
+    cmd.setBinding(10, renderQueue);
 
     cmd.setPipeline(shaders.microrendering.request);
     cmd.dispatchThreads(zbuffer.size());
@@ -2452,6 +2459,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setPipeline(shaders.microrendering.freeList);
     cmd.dispatchThreads(microrendering.maxProbes);
 
+    cmd.setPushData(uint32_t(dbgRendering));
     cmd.setPipeline(shaders.microrendering.newProbes);
     cmd.dispatch(1);
 
@@ -2504,11 +2512,19 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   cmd.setDebugMarker("GI-Lighting");
   {
-    cmd.setBinding(0, scene);
     cmd.setBinding(1, probes);
+    cmd.setBinding(8, reuseBit);
+    cmd.setBinding(9, lightingQueue);
+    cmd.setPipeline(shaders.microrendering.lightingTask);
+    cmd.dispatchThreads(reuseBit.byteSize() / sizeof(uint32_t));
+
+    cmd.setBinding(0, scene);
     cmd.setBinding(2, sky.viewCldLut, sky.sampler);
+    cmd.setBinding(3, gbufDiff, Sampler::nearest());
+    cmd.setBinding(4, gbufNorm, Sampler::nearest());
+    cmd.setBinding(5, sky.irradianceLut, Sampler::nearest());
     cmd.setPipeline(shaders.microrendering.lighting);
-    cmd.dispatch(1);
+    cmd.dispatchIndirect(lightingQueue, 0);
   }
   }
 

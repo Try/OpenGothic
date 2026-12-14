@@ -65,14 +65,14 @@ vec3 luminance(ivec2 fragCoord, vec3 norm) {
 #else
   vec3 ambient = scene.ambient;
 #if defined(MICRORENDERING)
-  vec3 sky     = finalGather(fragCoord, norm);
+  vec3 indirect = finalGather(fragCoord, norm);
 #else
-  vec3 sky     = skyIrradiance(norm);
+  vec3 indirect = skyIrradiance(norm);
 #endif
 
   vec3 ret  = vec3(0);
   ret += ambient;
-  ret += sky*0.8;
+  ret += indirect*0.8;
   ret += (norm.y*0.25+0.75) * NightAmbient * Fd_Lambert;
   return ret;
 #endif
