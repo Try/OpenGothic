@@ -237,8 +237,9 @@ void Renderer::toggleRtsm() {
   setShadowMethod(settings.shadowMethod==ShadowMethod::SoftwareRayTracing ? ShadowMethod::ShadowMap : ShadowMethod::SoftwareRayTracing);
   }
 
-void Renderer::togglePathtrace() {
+void Renderer::togglePathtrace(int numBounces) {
   settings.pathTraceEnabled = !settings.pathTraceEnabled;
+  settings.ptBounces        = numBounces;
   resetPathtrace();
   setupSettings();
   }
@@ -2593,10 +2594,11 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
 
   struct Push {
     uint32_t numFrames;
+    int32_t numBounces;
     };
   Push push;
   push.numFrames = pt.numFrames++;
-
+  push.numBounces = settings.ptBounces;
   if(useNrd) {
     cmd.setFramebuffer({
       {pt.frame,           Vec4(0),           Tempest::Preserve},

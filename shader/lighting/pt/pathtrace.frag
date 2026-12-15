@@ -37,6 +37,7 @@ layout(location = 0) out vec4 outColor;
 #endif
 layout(std140, push_constant) uniform Push {
   uint frameId;
+  int numBounces;
   };
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
@@ -249,7 +250,6 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
   }
 
 vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
-  const int numBounces = 3;
 
   Random rngState   = srand(uvec2(gl_FragCoord.xy), scene.tickCount32);
   vec3   thruput    = vec3(1);
@@ -375,16 +375,15 @@ void main() {
     const vec2 subpixel = (halton(srand(uvec2(gl_FragCoord.xy),frameId).state)-0.5) * scene.screenResInv;
   #endif
 
-  const mat4 inv = scene.viewProjectInv;
-  const vec2 uv  = inUV + subpixel;
-  const vec4 s   = inv*vec4(uv * 2.0 - 1.0, 0.0, 1);
-  const vec4 e   = inv*vec4(uv * 2.0 - 1.0, 1.0, 1);
-
-  const vec3 origin = s.xyz/s.w;
-  const vec3 dir    = normalize(e.xyz/e.w - origin);
+  // Keep the ray direction independent of large world-space translations.
+  const vec2 uv         = inUV + subpixel;
+  const vec4 s          = scene.viewProjectLwcInv * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+  const vec3 nearOffset = s.xyz/s.w;
+  const vec3 origin     = scene.camPos + nearOffset;
+  const vec3 dir        = normalize(nearOffset);
 
   #ifdef PT_NRD
-    originGrad    = mat2x3(dFdx(origin), dFdy(origin));
+    originGrad    = mat2x3(dFdx(nearOffset), dFdy(nearOffset));
     directionGrad = mat2x3(dFdx(dir), dFdy(dir));
   #endif
   const vec4 pt = pathtrace(origin, dir);

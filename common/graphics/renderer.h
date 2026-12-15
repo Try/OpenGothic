@@ -143,7 +143,7 @@ class Renderer final {
     void toggleGi();
     void toggleVsm();
     void toggleRtsm();
-    void togglePathtrace();
+    void togglePathtrace(int numBounces = 5);
     void resetPathtrace();
 
     struct Settings {
@@ -175,6 +175,8 @@ class Renderer final {
       float vsmMipBias = 0.25; // TODO: set to lower, eventually
 
       bool nrdEnabled = true;
+
+      int ptBounces = 5;
       } settings;
 
     Frustrum                  frustrum[SceneGlobals::V_Count];
