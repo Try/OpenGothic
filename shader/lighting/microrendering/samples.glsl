@@ -18,7 +18,7 @@ bool needsFineRaster(float distance2, float radius, float rayDistance) {
   const float mul        = 1;
   const float fineRadius = mul * 2.0 / float(TileSize);
   const float reach      = rayDistance + radius;
-  const float near       = 200 + radius;
+  const float near       = 100 + radius;
 
   if(distance2 > near * near)
     return false; // only close by

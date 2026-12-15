@@ -2385,7 +2385,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   if(settings.giMethod!=GiMethod::Microrendering)
     return;
 
-  static bool dbgRendering = true;
+  static bool dbgRendering = false;
 
   const uint32_t vbufferSize  = 512;
   const uint32_t visTileSize  = 16;
