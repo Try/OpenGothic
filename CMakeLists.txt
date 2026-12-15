@@ -80,6 +80,19 @@ file(GLOB_RECURSE SPACER_SOURCES "spacer/*.h" "spacer/*.cpp")
 target_sources(${PROJECT_NAME} PRIVATE game/build.h ${OPENGOTHIC_SOURCES} ${ObjCSOURCES})
 target_include_directories(${PROJECT_NAME} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/game")
 
+#NRD
+set(NRD_STATIC_LIBRARY ON CACHE BOOL "")
+set(NRD_EMBEDS_SPIRV_SHADERS ON CACHE BOOL "")
+set(NRD_EMBEDS_DXIL_SHADERS OFF CACHE BOOL "")
+set(NRD_EMBEDS_DXBC_SHADERS OFF CACHE BOOL "")
+set(NRD_SUPPORTS_QUAD_INTRINSICS OFF CACHE BOOL "")
+
+add_subdirectory(lib/NRD)
+if(MSVC AND CMAKE_GENERATOR MATCHES "^Ninja")
+  # VS Ninja 1.13.2 can assert when reloading CXX.dd on incremental builds.
+  set_target_properties(NRD ShaderMakeBlob PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+endif()
+target_link_libraries(${PROJECT_NAME} NRD)
 # shaders
 add_subdirectory(shader)
 target_link_libraries(${PROJECT_NAME} GothicShaders)

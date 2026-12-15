@@ -66,13 +66,13 @@ function(add_shader OUTPUT SOURCE)
   set(GLSL_CMD ${GLSLANGVALIDATOR})
   list(APPEND GLSL_CMD "-V")
   list(APPEND GLSL_CMD ${VARS})
+  list(APPEND GLSL_CMD "-I${CMAKE_SOURCE_DIR}/lib/NRD/Shaders")
   list(APPEND GLSL_CMD "--P")
   list(APPEND GLSL_CMD "#extension GL_GOOGLE_include_directive:enable")
   list(APPEND GLSL_CMD "-I${CMAKE_SOURCE_DIR}/shader")
   list(APPEND GLSL_CMD ${SOURCE_FILE})
   list(APPEND GLSL_CMD "-o")
   list(APPEND GLSL_CMD ${OUTPUT_FILE})
-
   add_custom_command(
     OUTPUT     ${OUTPUT_FILE}
     DEPENDS    ${SOURCE_FILE} ${GLSL_SOURCES}
@@ -280,6 +280,7 @@ add_shader(triangle.vert             triangle.vert)
 add_shader(triangle_uv.vert          triangle.vert -DHAS_UV)
 add_shader(draw_dbg_number.frag      draw_dbg_number.frag)
 add_shader(copy.frag                 copy.frag)
+add_shader(copy_nrd.frag             copy.frag -DPT_NRD)
 add_shader(copy.comp                 copy.comp)
 add_shader(copy_img.comp             copy_img.comp)
 add_shader(patch.comp                patch.comp)
@@ -343,7 +344,7 @@ add_shader(surf_lighting.comp        lighting/surfels/surf_lighting.comp)
 
 # Pathtracing
 add_shader(pathtrace.frag        lighting/pt/pathtrace.frag -DRAY_QUERY -DRAY_QUERY_AT)
-
+add_shader(pathtrace_nrd.frag    lighting/pt/pathtrace.frag -DRAY_QUERY -DRAY_QUERY_AT -DPT_NRD)
 add_shader(lights_morton.comp    lighting/lightstree/lights_morton.comp)
 add_shader(lights_topology.comp  lighting/lightstree/lights_topology.comp)
 add_shader(lights_tree.comp      lighting/lightstree/lights_tree.comp)

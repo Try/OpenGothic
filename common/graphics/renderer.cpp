@@ -110,6 +110,12 @@ Renderer::~Renderer() {
   }
 
 void Renderer::setupSettings() {
+  const bool nrdEnabled = Gothic::settingsGetI("RENDERER_D3D","zPathTraceNRD")!=0;
+  if(settings.nrdEnabled!=nrdEnabled) {
+    settings.nrdEnabled = nrdEnabled;
+    resetPathtrace();
+    }
+
   settings.zEnvMappingEnabled = Gothic::settingsGetI("ENGINE","zEnvMappingEnabled")!=0;
   settings.zCloudShadowScale  = Gothic::settingsGetI("ENGINE","zCloudShadowScale") !=0;
   settings.zFogRadial         = Gothic::settingsGetI("RENDERER_D3D","zFogRadial")!=0;
@@ -233,11 +239,18 @@ void Renderer::toggleRtsm() {
 
 void Renderer::togglePathtrace() {
   settings.pathTraceEnabled = !settings.pathTraceEnabled;
-  pt.numFrames = 0;
+  resetPathtrace();
   setupSettings();
   }
 
+void Renderer::resetPathtrace() {
+  pt.numFrames = 0;
+  if(pt.denoiser)
+    pt.denoiser->resetHistory();
+  }
+
 void Renderer::onWorldChanged() {
+  resetPathtrace();
   sky.lutIsInitialized = false;
   resetSkyFog();
   }
@@ -2539,9 +2552,20 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
   if(!settings.pathTraceEnabled)
     return;
 
+  auto& device = Resources::device();
+  if(settings.nrdEnabled && !pt.denoiser && device.properties().render.maxColorAttachments>=5)
+    pt.denoiser.emplace();
+  const bool useNrd = settings.nrdEnabled && pt.denoiser && pt.denoiser->isValid();
   if(pt.frame.size()!=sceneLinear.size()) {
     Resources::recycle(std::move(pt.frame));
-    pt.frame = Resources::device().attachment(Tempest::RGBA16F, sceneLinear.size());
+    pt.frame = device.attachment(Tempest::RGBA16F, sceneLinear.size());
+    resetPathtrace();
+    }
+  if(useNrd && pt.normalRoughness.size()!=sceneLinear.size()) {
+    Resources::recycle(std::move(pt.normalRoughness));
+    Resources::recycle(std::move(pt.motionVectors));
+    pt.normalRoughness = device.attachment(Tempest::RGBA16F, sceneLinear.size());
+    pt.motionVectors   = device.attachment(Tempest::RGBA16F, sceneLinear.size());
     }
 
   wview.visibilityPass(cmd, 0);
@@ -2571,11 +2595,23 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
     uint32_t numFrames;
     };
   Push push;
-  push.numFrames = pt.numFrames; ++pt.numFrames;
+  push.numFrames = pt.numFrames++;
 
-  if(push.numFrames==0)
-    cmd.setFramebuffer({{pt.frame, Vec4(0), Tempest::Preserve}}, {zbuffer, 1, Tempest::Preserve}); else
+  if(useNrd) {
+    cmd.setFramebuffer({
+      {pt.frame,           Vec4(0),           Tempest::Preserve},
+      {pt.normalRoughness, Vec4(0),           Tempest::Preserve},
+      {sceneDepth,         Vec4(1e6f,0,0,0), Tempest::Preserve},
+      {pt.motionVectors,   Vec4(0),           Tempest::Preserve},
+      {gbufDiffuse,        Vec4(0),           Tempest::Preserve}
+      }, {zbuffer, 1, Tempest::Preserve});
+    }
+  else if(push.numFrames==0) {
+    cmd.setFramebuffer({{pt.frame, Vec4(0), Tempest::Preserve}}, {zbuffer, 1, Tempest::Preserve});
+    }
+  else {
     cmd.setFramebuffer({{pt.frame, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, 1, Tempest::Preserve});
+    }
   auto& scene = wview.sceneGlobals();
   cmd.setDebugMarker("Pathtrace");
   cmd.setPushData(push);
@@ -2592,19 +2628,34 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
   cmd.setBinding(9, scene.rtScene.vbo);
   cmd.setBinding(10,scene.rtScene.ibo);
   cmd.setBinding(11,scene.rtScene.rtDesc);
-
-  cmd.setPipeline(shaders.rtPathtrace);
+  cmd.setPipeline(useNrd ? shaders.rtPathtraceNrd : shaders.rtPathtrace);
   cmd.draw(nullptr, 0, 3);
+
+  bool ok = false;
+  if(useNrd) {
+    cmd.setFramebuffer({});
+    ok = pt.denoiser->denoise(cmd, pt.frame, pt.normalRoughness, sceneDepth, pt.motionVectors, scene.view, scene.proj,
+                              fId);
+    if(!ok)
+      pt.denoiser->resetHistory();
+    }
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}});
   cmd.setDebugMarker("Blit");
-  cmd.setBinding(0, pt.frame, Sampler::nearest());
-  cmd.setPipeline(shaders.copy);
+  if(ok)
+    cmd.setBinding(0, pt.denoiser->output(), Sampler::nearest());
+  else
+    cmd.setBinding(0, pt.frame, Sampler::nearest());
+  if(useNrd) {
+    cmd.setBinding(1, scene.uboGlobal[SceneGlobals::V_Main]);
+    cmd.setBinding(2, gbufDiffuse, Sampler::nearest());
+    }
+  cmd.setPipeline(useNrd ? shaders.copyNrd : shaders.copy);
   cmd.draw(nullptr, 0, 3);
 
   prepareFog(cmd,wview);
 
-  cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
+  cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
   cmd.setDebugMarker("Sky");
   drawSky(cmd,wview);
   drawSunMoon(cmd,wview);

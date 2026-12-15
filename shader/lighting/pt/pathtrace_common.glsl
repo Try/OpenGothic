@@ -12,6 +12,17 @@ struct HitResolve {
   bool  water;
   };
 
+#ifdef PT_NRD
+mat2x3 originGrad;
+mat2x3 directionGrad;
+
+vec3 ptPosition(uint id, uint index) {
+  uint at = index*9;
+  return vec3(vbo[nonuniformEXT(id)].vert[at], vbo[nonuniformEXT(id)].vert[at+1],
+              vbo[nonuniformEXT(id)].vert[at+2]);
+  }
+#endif
+
 float rayPathTextureLOD(float dist, vec3 dir, vec3 norm) {
   dist /= 500.0;
   float mip = 0;
@@ -97,7 +108,23 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
   norm = normalize(matrix*norm);
 
   const float mip    = mipOverride>=0 ? mipOverride : rayPathTextureLOD(rayT,rayDirection,norm);
-  const vec4  diff   = textureLod(sampler2D(textures[nonuniformEXT(id)], smp),uv,mip);
+  vec4 diff;
+#ifdef PT_NRD
+  if(mipOverride==0.0) {
+    // Intersect the camera ray differentials with the same triangle, even at UV seams.
+    vec3 p0 = ptPosition(id, index.x);
+    vec3 e1 = matrix * (ptPosition(id, index.y) - p0);
+    vec3 e2 = matrix * (ptPosition(id, index.z) - p0);
+    vec3 u  = cross(rayDirection, e2);
+    vec3 v  = cross(e1, rayDirection);
+    float det = dot(e1,u);
+    mat2x3 dp = originGrad + rayT*directionGrad;
+    mat2 duv = mat2(uv1-uv0, uv2-uv0) * (transpose(mat2x3(u,v)) * dp);
+    duv *= abs(det)>1e-10 ? 1.0/det : 0.0;
+    diff = textureGrad(sampler2D(textures[nonuniformEXT(id)], smp),uv,duv[0],duv[1]);
+    } else
+#endif
+    diff = textureLod(sampler2D(textures[nonuniformEXT(id)], smp),uv,mip);
 
   HitResolve ret;
   ret.diff  = diff;

@@ -16,3 +16,6 @@
 [submodule "lib/rapidjson"]
 	path = lib/rapidjson
 	url = https://github.com/Tencent/rapidjson.git
+[submodule "lib/NRD"]
+	path = lib/NRD
+	url = https://github.com/NVIDIA-RTX/NRD.git

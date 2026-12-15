@@ -107,6 +107,7 @@ void Shaders::compileShaders() noexcept {
   copyBuf   = computeShader("copy.comp.sprv");
   copyImg   = computeShader("copy_img.comp.sprv");
   copy      = postEffect("copy");
+  copyNrd   = postEffect("copy_nrd");
 
   patch     = computeShader("patch.comp.sprv");
 
@@ -242,14 +243,21 @@ void Shaders::compileShaders() noexcept {
     RenderState state;
     state.setZTestMode    (RenderState::ZTestMode::Always);
     state.setZWriteEnabled(true);
-    state.setBlendSource  (RenderState::BlendMode::SrcAlpha);
-    state.setBlendDest    (RenderState::BlendMode::OneMinusSrcAlpha);
 
     auto sh = GothicShader::get(string_frm("triangle_uv",".vert.sprv"));
     auto vs = device.shader(sh.data,sh.len);
 
     sh      = GothicShader::get(string_frm("pathtrace",".frag.sprv"));
     auto fs = device.shader(sh.data,sh.len);
+
+    sh = GothicShader::get(string_frm("pathtrace_nrd", ".frag.sprv"));
+    auto fsNrd = device.shader(sh.data, sh.len);
+
+    // NRD w/o blending
+    rtPathtraceNrd = device.pipeline(Triangles, state, vs, fsNrd);
+
+    state.setBlendSource(RenderState::BlendMode::SrcAlpha);
+    state.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
     rtPathtrace = device.pipeline(Triangles,state,vs,fs);
     }
 
