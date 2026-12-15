@@ -30,7 +30,7 @@ vec3 sampleRadiance(ivec2 texel, vec3 dir) {
   const vec3 sky   = texelFetch(skyIrradiance, ivec2(0, side.x), 0).rgb * n.x * n.x +
                      texelFetch(skyIrradiance, ivec2(1, side.y), 0).rgb * n.y * n.y +
                      texelFetch(skyIrradiance, ivec2(2, side.z), 0).rgb * n.z * n.z;
-  return textureAlbedo(albedo.rgb) * (scene.ambient + sky * 0.8);
+  return textureAlbedo(albedo.rgb) * (scene.ambient + sky * 0.2);
   }
 
 void main() {

@@ -27,6 +27,9 @@ layout(binding = 9, std430) buffer          b9 { uint count; uint indices[]; } f
 
 // shared uint tileRequests[NumThreads];
 
+shared ivec3 pLow, pHigh;
+shared uint  tidSh;
+
 ivec2 screenSize, fragCoord;
 uint  threadId;
 
@@ -96,6 +99,9 @@ void probeLoop(in probeQuery pq, const vec3 basePos, const vec3 norm, const int 
 void main() {
   const uint laneID = gl_LocalInvocationIndex;
 
+  tidSh = 0xFFFFFFFF;
+  barrier();
+
   //tileRequests[laneID] = Empty;
   //barrier();
 
@@ -114,9 +120,26 @@ void main() {
   const vec3 basePos = unprojectDepth(z);
   const vec3 pos     = basePos;
 
+  probeQuery pq;
+  probeQueryInitialize(pq, pos, lod);
+
+  if(valid)
+    atomicMin(tidSh, gl_LocalInvocationIndex);
+  barrier();
+
+  if(gl_LocalInvocationIndex==tidSh) {
+    pLow  = pq.pLow;
+    pHigh = pq.pHigh;
+    }
+  barrier();
+
+  if(pLow==pq.pLow && pHigh==pq.pHigh) {
+    if(gl_LocalInvocationIndex!=tidSh)
+      return;
+    norm = vec3(0); // full cage
+    }
+
   if(!sky) {
-    probeQuery pq;
-    probeQueryInitialize(pq, pos, lod);
     probeLoop(pq, basePos, norm, lod);
     }
   }

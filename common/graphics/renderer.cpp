@@ -166,7 +166,7 @@ void Renderer::setupSettings() {
   else if(gi==GiMethod::IrrC && Shaders::isGi2Supported() && Shaders::options().doRtScene) {
     settings.giMethod = GiMethod::IrrC;
     }
-  else if(gi==GiMethod::Microrendering) {
+  else if(gi==GiMethod::Microrendering && Shaders::isGi3Supported()) {
     settings.giMethod = GiMethod::Microrendering;
     }
   else {
@@ -2387,6 +2387,8 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   static bool dbgRendering = false;
 
+  static int  renderCase = 1;
+
   const uint32_t vbufferSize  = 512;
   const uint32_t visTileSize  = 16;
   const uint32_t tilesPerRow  = vbufferSize / visTileSize;
@@ -2399,6 +2401,8 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   const auto& clusters = wview.clusters();
   const auto& drawCmd  = wview.drawCommands();
   const auto& buckets  = wview.drawBuckets();
+  const auto& bvh      = wview.landscape().bvh();
+  const bool  raycast  = renderCase == 1 && !bvh.isEmpty();
   //const auto& instanceSsbo = wview.instanceSsbo();
   const auto maxGroupsX = size_t(Resources::device().properties().compute.maxGroups.x);
   const auto maxMeshlets = std::min({drawCmd.maxMeshlets(), size_t(1u << 16u), maxGroupsX});
@@ -2471,10 +2475,11 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   }
 
   cmd.setDebugMarker("GI-Microrender");
-  {
+  if(!raycast) {
     cmd.setBinding(0, clusters.ssbo());
     cmd.setBinding(1, visClusters);
     cmd.setBinding(2, vbuffer);
+    cmd.setBinding(10, renderQueue);
     cmd.setBinding(11, fineQueue);
     cmd.setBinding(12, fineMask);
     cmd.setPushData(uint32_t(clusters.size()));
@@ -2493,10 +2498,21 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
       cmd.setPipeline(shaders.microrendering.fineRaster);
       cmd.dispatchIndirect(fineQueue, 0);
       }
+    }
+  else {
+    cmd.setBinding(0, vbuffer);
+    cmd.setBinding(1, bvh);
+    cmd.setBinding(2, renderQueue);
+    cmd.setPipeline(shaders.microrendering.raycast);
+    cmd.dispatch(maxAlloc);
+    }
 
+  cmd.setDebugMarker("GI-Microrender-resolve");
+  {
+    cmd.setBinding(2, vbuffer);
     cmd.setBinding(3, gbufDiff);
     cmd.setBinding(4, gbufNorm);
-    if(!shaders.microrendering.resolveBindless.isEmpty() && !buckets.textures().isEmpty() &&
+    if(!raycast && !shaders.microrendering.resolveBindless.isEmpty() && !buckets.textures().isEmpty() &&
        !buckets.ibo().isEmpty() && !buckets.vbo().isEmpty()) {
       cmd.setBinding(1, buckets.ibo());
       cmd.setBinding(5, buckets.vbo());
@@ -2834,7 +2850,7 @@ void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldVie
   if(settings.giMethod!=GiMethod::Microrendering || microrendering.probes.isEmpty())
     return;
 
-  static bool enable = true;
+  static bool enable = false;
   if(!enable)
     return;
 

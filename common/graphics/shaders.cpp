@@ -254,6 +254,7 @@ void Shaders::compileShaders() noexcept {
     rtPathtrace = device.pipeline(Triangles,state,vs,fs);
     }
 
+  if(isGi3Supported())
   {
     RenderState state;
     state.setCullFaceMode(RenderState::CullMode::NoCull);
@@ -271,15 +272,19 @@ void Shaders::compileShaders() noexcept {
     microrendering.newProbes = computeShader("microrendering_new.comp.sprv");
     microrendering.clearHash = computeShader("microrendering_clear_hash.comp.sprv");
     microrendering.hash      = computeShader("microrendering_probe_hash.comp.sprv");
+
+    microrendering.raycast   = computeShader("microrendering_raycast.comp.sprv");
+
     microrendering.cull      = computeShader("microrendering_cull.comp.sprv");
     microrendering.splat     = computeShader("microrendering_splat.comp.sprv");
     microrendering.resolve   = computeShader("microrendering_resolve.comp.sprv");
-    microrendering.lighting  = computeShader("microrendering_lighting.comp.sprv");
-    microrendering.lightingTask = computeShader("microrendering_lighting_task.comp.sprv");
     if(opts.doBindless)
       microrendering.resolveBindless = computeShader("microrendering_resolve_bindless.comp.sprv");
     if(opts.doBindless && device.properties().hasAtomicFormat(TextureFormat::R32U))
       microrendering.fineRaster = computeShader("microrendering_raster.comp.sprv");
+
+    microrendering.lighting     = computeShader("microrendering_lighting.comp.sprv");
+    microrendering.lightingTask = computeShader("microrendering_lighting_task.comp.sprv");
 
     microrendering.finalGather = ambientLightShader("microrendering_final_gather");
     }
@@ -513,6 +518,11 @@ bool Shaders::isGi2Supported() {
   if(!gpu.hasStorageFormat(RGBA16F))
     return false;
   return true;
+  }
+
+bool Shaders::isGi3Supported() {
+  auto& gpu = Resources::device().properties();
+  return gpu.compute.maxInvocations >= 256 && gpu.hasStorageFormat(R32U) && gpu.hasStorageFormat(RGBA8);
   }
 
 const RenderPipeline* Shaders::materialPipeline(const Material& mat, DrawCommands::Type t, PipelineType pt, bool bl) const {
