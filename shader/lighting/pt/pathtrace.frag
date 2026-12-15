@@ -177,8 +177,8 @@ float samplePointLight(vec3 norm, vec3 rayOrigin, vec3 lightPos, float range, bo
   const vec3    ldir         = lightPos - rayOrigin;
   const float   dirLength    = length(ldir);
   const vec3    rayDirection = ldir/dirLength;
-
-  const float   threshold    = 0.001;
+  //conservative value, empirically chosen to be small enough to preserve intensity
+  const float   threshold    = 0.005;
   const float   intensity    = lightIntensityPT(norm, dirLength, -rayDirection, range);
   if(!shadowed || intensity<=0)
     return 0;
