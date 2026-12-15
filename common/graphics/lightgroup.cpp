@@ -56,7 +56,7 @@ void LightGroup::Light::setEnabled(bool e) {
   data.setEnabled(e);
 
   auto& ssbo = owner->lightSourceData[id];
-  ssbo.range = 0;
+  ssbo.range = e ? clampRange(data.range()) : 0;
   owner->markAsDurty(id);
   }
 
