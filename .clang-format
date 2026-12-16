@@ -1,7 +1,7 @@
 BasedOnStyle: LLVM
 IndentWidth: 2
-IndentAccessModifiers: false
-AccessModifierOffset: 0
+IndentAccessModifiers: true
+IndentCaseLabels: true
 UseTab: Never
 ColumnLimit: 120
 
