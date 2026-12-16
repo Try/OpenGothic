@@ -73,26 +73,44 @@ endif()
 
 ## OpenGothic
 
+# NRD and ShaderMake require CMake 3.30 and fetch build dependencies.
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.30 AND NOT FETCHCONTENT_FULLY_DISCONNECTED
+   AND NOT CMAKE_CROSSCOMPILING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/NRD/CMakeLists.txt"
+   AND (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64)$")))
+  option(OPENGOTHIC_ENABLE_NRD "Build the NRD path tracing denoiser" ON)
+else()
+  option(OPENGOTHIC_ENABLE_NRD "Build the NRD path tracing denoiser" OFF)
+endif()
+message(STATUS "OpenGothic NRD: ${OPENGOTHIC_ENABLE_NRD}")
+
 # sources
 file(GLOB_RECURSE OPENGOTHIC_SOURCES "common/*.h" "common/*.cpp")
 file(GLOB_RECURSE SPACER_SOURCES "spacer/*.h" "spacer/*.cpp")
+if(NOT OPENGOTHIC_ENABLE_NRD)
+  list(FILTER OPENGOTHIC_SOURCES EXCLUDE REGEX "/graphics/nrd(denoiser|tempest)\\.(h|cpp)$")
+endif()
 
 target_sources(${PROJECT_NAME} PRIVATE game/build.h ${OPENGOTHIC_SOURCES} ${ObjCSOURCES})
 target_include_directories(${PROJECT_NAME} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/game")
 
-#NRD
-set(NRD_STATIC_LIBRARY ON CACHE BOOL "")
-set(NRD_EMBEDS_SPIRV_SHADERS ON CACHE BOOL "")
-set(NRD_EMBEDS_DXIL_SHADERS OFF CACHE BOOL "")
-set(NRD_EMBEDS_DXBC_SHADERS OFF CACHE BOOL "")
-set(NRD_SUPPORTS_QUAD_INTRINSICS OFF CACHE BOOL "")
-
-add_subdirectory(lib/NRD)
-if(MSVC AND CMAKE_GENERATOR MATCHES "^Ninja")
-  # VS Ninja 1.13.2 can assert when reloading CXX.dd on incremental builds.
-  set_target_properties(NRD ShaderMakeBlob PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+if(OPENGOTHIC_ENABLE_NRD)
+  set(NRD_STATIC_LIBRARY ON CACHE BOOL "")
+  set(NRD_EMBEDS_SPIRV_SHADERS ON CACHE BOOL "")
+  set(NRD_EMBEDS_DXIL_SHADERS OFF CACHE BOOL "")
+  set(NRD_EMBEDS_DXBC_SHADERS OFF CACHE BOOL "")
+  set(NRD_SUPPORTS_QUAD_INTRINSICS OFF CACHE BOOL "")
+  add_subdirectory(lib/NRD)
+  if(MSVC AND CMAKE_GENERATOR MATCHES "^Ninja")
+    # VS Ninja 1.13.2 can assert when reloading CXX.dd on incremental builds.
+    set_target_properties(NRD ShaderMakeBlob PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  elseif(MINGW)
+    # Expose the floating-point overloads of ::abs used by MathLib's ml.hlsli.
+    target_compile_options(NRD PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-include;stdlib.h>")
+  endif()
+  target_compile_definitions(${PROJECT_NAME} PUBLIC OPENGOTHIC_ENABLE_NRD)
+  target_link_libraries(${PROJECT_NAME} NRD)
 endif()
-target_link_libraries(${PROJECT_NAME} NRD)
+
 # shaders
 add_subdirectory(shader)
 target_link_libraries(${PROJECT_NAME} GothicShaders)

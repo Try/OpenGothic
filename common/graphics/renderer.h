@@ -9,11 +9,14 @@
 #include <Tempest/VectorImage>
 
 #include <functional>
-#include <optional>
 
 #include "worldview.h"
 #include "shaders.h"
+
+#ifdef OPENGOTHIC_ENABLE_NRD
+#include <optional>
 #include "nrddenoiser.h"
+#endif
 
 class Camera;
 class InventoryMenu;
@@ -175,9 +178,6 @@ class Renderer final {
       float vidResIndex = 0;
 
       float vsmMipBias = 0.25; // TODO: set to lower, eventually
-      /// <summary>
-      /// Enable NRD pathtracing denoiser
-      /// </summary>
       bool nrdEnabled = false;
 
       int ptBounces = 5;
@@ -294,7 +294,9 @@ class Renderer final {
       Tempest::Attachment        frame;
       Tempest::Attachment        normalRoughness;
       Tempest::Attachment        motionVectors;
+#ifdef OPENGOTHIC_ENABLE_NRD
       std::optional<NrdDenoiser> denoiser;
+#endif
       uint32_t                   numFrames = 0;
       Tempest::Matrix4x4         mvpLast;
       } pt;

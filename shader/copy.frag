@@ -18,7 +18,9 @@ void main() {
   vec4 pixel = texelFetch(src, ivec2(gl_FragCoord.xy), 0);
   #ifdef PT_NRD
     vec4 material = texelFetch(surface, ivec2(gl_FragCoord.xy), 0);
-    outColor = vec4(pixel.rgb * ptDiffuseFactor(material) * (scene.exposure / PtRadianceScale), 1.0);
+   
+    outColor = vec4(pixel.rgb * ptDiffuseFactor(material) * //restore albedo
+    (scene.exposure / PtRadianceScale), 1.0); //To restore the original values scale, divide by PtRadianceScale
   #else
     outColor = pixel;
   #endif

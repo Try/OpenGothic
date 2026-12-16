@@ -391,7 +391,9 @@ void main() {
     discard;
 
   #ifdef PT_NRD
-    vec3 lighting = pt.rgb * PtRadianceScale / ptDiffuseFactor(outSurface);
+    
+    vec3 lighting = pt.rgb * PtRadianceScale//RELAX computes variance using FP16 whose max value is 65504, so we scale down the radiance here
+    / ptDiffuseFactor(outSurface);// Remove albedo before denoising
     outColor = RELAX_FrontEnd_PackRadianceAndHitDist(lighting, hitDist, true);
     outMotionVectors = vec4(0.0);//zeroes, only for static
     vec3 hitPos = origin + dir * pt.a;

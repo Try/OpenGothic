@@ -108,7 +108,9 @@ void Shaders::compileShaders() noexcept {
   copyBuf   = computeShader("copy.comp.sprv");
   copyImg   = computeShader("copy_img.comp.sprv");
   copy      = postEffect("copy");
+#ifdef OPENGOTHIC_ENABLE_NRD
   copyNrd   = postEffect("copy_nrd");
+#endif
 
   patch     = computeShader("patch.comp.sprv");
 
@@ -251,11 +253,13 @@ void Shaders::compileShaders() noexcept {
     sh      = GothicShader::get(string_frm("pathtrace",".frag.sprv"));
     auto fs = device.shader(sh.data,sh.len);
 
+#ifdef OPENGOTHIC_ENABLE_NRD
     sh = GothicShader::get(string_frm("pathtrace_nrd", ".frag.sprv"));
     auto fsNrd = device.shader(sh.data, sh.len);
 
     // NRD w/o blending
     rtPathtraceNrd = device.pipeline(Triangles, state, vs, fsNrd);
+#endif
 
     state.setBlendSource(RenderState::BlendMode::SrcAlpha);
     state.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);

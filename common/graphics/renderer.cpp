@@ -113,7 +113,12 @@ void Renderer::setupSettings() {
   const bool nrdEnabled = Gothic::settingsGetI("RENDERER_D3D","zPathTraceNRD")!=0;
   if(settings.nrdEnabled!=nrdEnabled) {
     settings.nrdEnabled = nrdEnabled;
+#ifdef OPENGOTHIC_ENABLE_NRD
     resetPathtrace();
+#else
+    if(nrdEnabled)
+      Log::i("Ignoring zPathTraceNRD: OpenGothic was built without NRD");
+#endif
     }
 
   settings.zEnvMappingEnabled = Gothic::settingsGetI("ENGINE","zEnvMappingEnabled")!=0;
@@ -249,8 +254,10 @@ void Renderer::togglePathtrace(int numBounces) {
 
 void Renderer::resetPathtrace() {
   pt.numFrames = 0;
+#ifdef OPENGOTHIC_ENABLE_NRD
   if(pt.denoiser)
     pt.denoiser->resetHistory();
+#endif
   }
 
 void Renderer::onWorldChanged() {
@@ -2726,9 +2733,13 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
     return;
 
   auto& device = Resources::device();
+#ifdef OPENGOTHIC_ENABLE_NRD
   if(settings.nrdEnabled && !pt.denoiser && device.properties().render.maxColorAttachments>=5)
     pt.denoiser.emplace();
   const bool useNrd = settings.nrdEnabled && pt.denoiser && pt.denoiser->isValid();
+#else
+  const bool useNrd = false;
+#endif
   if(pt.frame.size()!=sceneLinear.size()) {
     Resources::recycle(std::move(pt.frame));
     pt.frame = device.attachment(Tempest::RGBA16F, sceneLinear.size());
@@ -2805,19 +2816,23 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
   cmd.setPipeline(useNrd ? shaders.rtPathtraceNrd : shaders.rtPathtrace);
   cmd.draw(nullptr, 0, 3);
 
-  bool ok = false;
+  const Tempest::StorageImage* denoised = nullptr;
+#ifdef OPENGOTHIC_ENABLE_NRD
   if(useNrd) {
     cmd.setFramebuffer({});
-    ok = pt.denoiser->denoise(cmd, pt.frame, pt.normalRoughness, sceneDepth, pt.motionVectors, scene.view, scene.proj,
-                              fId);
-    if(!ok)
+    const bool ok = pt.denoiser->denoise(cmd, pt.frame, pt.normalRoughness, sceneDepth, pt.motionVectors, scene.view,
+                                         scene.proj, fId);
+    if(ok)
+      denoised = &pt.denoiser->output();
+    else
       pt.denoiser->resetHistory();
     }
+#endif
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}});
   cmd.setDebugMarker("Blit");
-  if(ok)
-    cmd.setBinding(0, pt.denoiser->output(), Sampler::nearest());
+  if(denoised != nullptr)
+    cmd.setBinding(0, *denoised, Sampler::nearest());
   else
     cmd.setBinding(0, pt.frame, Sampler::nearest());
   if(useNrd) {
