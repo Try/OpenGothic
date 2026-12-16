@@ -18,22 +18,10 @@ layout(binding = 4, std430) buffer b4 { uint voteTable[]; };
 layout(binding = 6, std430) buffer b7 { uint numProbes; probe probes[]; };
 layout(binding = 7, std430) buffer b8 { uint count; ivec4 request[]; } queue;
 
-int probeGridComputeLod(ivec2 fragCoord, ivec2 screenSize, float z) {
-  const int lod = probeGridComputeLod(fragCoord, screenSize, z, scene.viewProjectInv, scene.probeGridBias);
-  return max(coreLod, lod); //TODO: finer lod
-  }
-
-vec3 unprojectDepth(ivec2 fragCoord, ivec2 screenSize, const float z) {
-  const vec2  inPos = vec2(2*fragCoord+ivec2(1,1))/vec2(screenSize)-vec2(1,1);
-  const vec4  pos   = vec4(inPos.xy, z, 1);
-  const vec4  ret   = scene.viewProjectInv*pos;
-  return (ret.xyz/ret.w);
-  }
-
 ivec4 constructProbe(ivec2 fragCoord, ivec2 screenSize, int dirId) {
   const float z       = texelFetch(depth, fragCoord, 0).x;
-  const int   lod     = probeGridComputeLod(fragCoord, screenSize, z);
-  const vec3  basePos = unprojectDepth(fragCoord, screenSize, z);
+  const vec3  basePos = probeWorldPos(fragCoord, screenSize, z, scene.viewProjectInv);
+  const int   lod     = probeGridComputeLod(distance(basePos, scene.camPos), scene.project[1][1], screenSize);
   probeQuery pq;
   probeQueryInitialize(pq, basePos, lod);
   // request.comp packs the iterator after probeQueryProceed increments it.

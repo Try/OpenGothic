@@ -3,7 +3,7 @@
 
 const uint  NULL             = 0;
 const float probeGridStep    = 25;
-const int   coreLod          = 3;
+const int   coreLod          = 3; // 25 cm grid units, 2 m core spacing
 const float SKY_DEPTH        = 0.999995;
 const float probeRayDistance = 200*100; // Lumen rt-probe uses 200-meters range
 
@@ -17,11 +17,11 @@ struct probe {
   vec4 sh2B;
   };
 
-struct ProbeBounds {
-  ivec3 minPos;
-  uint  allocationCount;
-  ivec4 maxPos;
-  };
+probe mkProbe(ivec3 pos, uint gptr) {
+  probe ret;
+  ret = probe(NULL, gptr, pos, vec4(0), vec4(0), vec4(0));
+  return ret;
+  }
 
 vec4 probeSh2Basis(vec3 direction) {
   return vec4(0.282095, 0.488603 * direction.yzx);
@@ -31,17 +31,28 @@ uint probeGridPosHash(ivec3 gridPos) {
   return (gridPos.x * 18397) + (gridPos.y * 20483) + (gridPos.z * 29303);
   }
 
-int probeGridComputeLod(ivec2 fragCoord, ivec2 screenSize, float z, mat4 viewProjectInv, float bias) {
-  const vec2  inPosL = vec2(2*(fragCoord+ivec2(-1,0))+ivec2(1,1))/vec2(screenSize) - vec2(1,1);
-  const vec2  inPosR = vec2(2*(fragCoord+ivec2(+1,0))+ivec2(1,1))/vec2(screenSize) - vec2(1,1);
+float computeTargetCellSize(float d, float aperture, vec2 resolution, float pixelFeatureSize) {
+  // Equation 2: Evaluate the angular factor based on resolution aspect ratio
+  float term1 = aperture / resolution.x;
+  float term2 = (aperture * resolution.x) / (resolution.y * resolution.y);
+  float maxFactor = max(term1, term2);
 
-  const vec4  posL   = viewProjectInv*vec4(inPosL.xy,z,1);
-  const vec4  posR   = viewProjectInv*vec4(inPosR.xy,z,1);
+  // Compute target feature size in world space
+  float sw = d * tan(maxFactor * pixelFeatureSize);
+  return sw;
+  }
 
-  const float dp     = distance(posL.xyz/posL.w, posR.xyz/posR.w)/probeGridStep;
+vec3 probeWorldPos(ivec2 pixel, ivec2 size, float z, mat4 viewProjectInv) {
+  const vec2 ndc = vec2(2 * pixel + 1) / vec2(size) - 1.0;
+  const vec4 pos = viewProjectInv * vec4(ndc, z, 1.0);
+  return pos.xyz / pos.w;
+  }
 
-  const int ilog     = max(0, int(bias + log2(dp)));
-  return int(ilog);
+int probeGridComputeLod(float d, float projectionY, ivec2 size) {
+  const float aperture = 2.0 * atan(1.0, abs(projectionY));
+  const float target   = computeTargetCellSize(d, aperture, vec2(size), 8.0);
+  const float minSize  = probeGridStep * (1 << coreLod);
+  return coreLod + int(floor(log2(max(1.0, target / minSize))));
   }
 
 struct probeQuery {

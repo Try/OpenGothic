@@ -106,8 +106,7 @@ class Shaders {
 
     struct {
       Tempest::ComputePipeline init, request, alloc, freeList, newProbes, clearHash, hash;
-      Tempest::ComputePipeline raycast;
-      Tempest::ComputePipeline cull, splat, fineRaster, resolve, resolveBindless;
+      Tempest::ComputePipeline raycast, resolve;
       Tempest::ComputePipeline lightingTask, lighting;
 
       Tempest::RenderPipeline  probeDbg, finalGather;

@@ -28,23 +28,11 @@ layout(binding = 9, std430) buffer          b9 { uint count; uint indices[]; } f
 // shared uint tileRequests[NumThreads];
 
 shared ivec3 pLow, pHigh;
+shared int   tileLod;
 shared uint  tidSh;
 
 ivec2 screenSize, fragCoord;
 uint  threadId;
-
-vec3 unprojectDepth(const float z) {
-  const vec2  inPos = vec2(2*fragCoord+ivec2(1,1))/vec2(screenSize)-vec2(1,1);
-  const vec4  pos   = vec4(inPos.xy,z,1);
-  const vec4  ret   = scene.viewProjectInv*pos;
-  return (ret.xyz/ret.w);
-  }
-
-int probeGridComputeLod() {
-  const float z  = texelFetch(depth, fragCoord, 0).x;
-  const int  lod = probeGridComputeLod(fragCoord, screenSize, z, scene.viewProjectInv, scene.probeGridBias);
-  return max(coreLod, lod); //TODO: finer lod
-  }
 
 bool reuseProbe(ivec3 gridPos, const uint h) {
   uint probeId = hashTable[h % hashTable.length()];
@@ -99,7 +87,8 @@ void probeLoop(in probeQuery pq, const vec3 basePos, const vec3 norm, const int 
 void main() {
   const uint laneID = gl_LocalInvocationIndex;
 
-  tidSh = 0xFFFFFFFF;
+  if(laneID == 0u)
+    tidSh = 0xFFFFFFFFu;
   barrier();
 
   //tileRequests[laneID] = Empty;
@@ -116,24 +105,25 @@ void main() {
   const float z    = valid ? texelFetch(depth,fragCoord,0).x : 1.0;
   const bool  sky  = (z>=SKY_DEPTH);
 
-  const int  lod     = probeGridComputeLod();
-  const vec3 basePos = unprojectDepth(z);
-  const vec3 pos     = basePos;
-
-  probeQuery pq;
-  probeQueryInitialize(pq, pos, lod);
-
-  if(valid)
+  if(!sky)
     atomicMin(tidSh, gl_LocalInvocationIndex);
   barrier();
+  if(tidSh == 0xFFFFFFFFu)
+    return;
+
+  const vec3 basePos = sky ? vec3(0) : probeWorldPos(fragCoord, screenSize, z, scene.viewProjectInv);
+  const int  lod     = probeGridComputeLod(distance(basePos, scene.camPos), scene.project[1][1], screenSize);
+  probeQuery pq;
+  probeQueryInitialize(pq, basePos, lod);
 
   if(gl_LocalInvocationIndex==tidSh) {
+    tileLod = lod;
     pLow  = pq.pLow;
     pHigh = pq.pHigh;
     }
   barrier();
 
-  if(pLow==pq.pLow && pHigh==pq.pHigh) {
+  if(tileLod==lod && pLow==pq.pLow && pHigh==pq.pHigh) {
     if(gl_LocalInvocationIndex!=tidSh)
       return;
     norm = vec3(0); // full cage

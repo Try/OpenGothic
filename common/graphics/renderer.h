@@ -253,9 +253,8 @@ class Renderer final {
       Tempest::StorageBuffer    voteTable, hashTable, freeList;
       Tempest::StorageBuffer    allocQueue, reuseBit;
       Tempest::StorageBuffer    probes;
-      Tempest::StorageBuffer    visClusters;
       Tempest::StorageBuffer    renderQueue;
-      Tempest::StorageBuffer    fineQueue, fineMask, lightingQueue;
+      Tempest::StorageBuffer    lightingQueue;
 
       Tempest::StorageImage     vbuffer, gbufDiff, gbufNorm;
       } microrendering;

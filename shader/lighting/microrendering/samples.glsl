@@ -8,27 +8,6 @@ const uint TileSize       = 16u;
 const uint SamplesPerTile = TileSize * TileSize;
 const uint ProbeMiss      = 0xFFFFFFFFu;
 
-uint packProbeHit(uint meshlet, uint prim, float distance) {
-  // Keep depth in the high bits for atomicMin and reserve code 1023 for misses.
-  const uint depth = uint(clamp(distance / probeRayDistance, 0.0, 1.0) * 1022.0 + 0.5);
-  return (depth << 22u) | (prim << 16u) | meshlet;
-  }
-
-bool needsFineRaster(float distance2, float radius, float rayDistance) {
-  const float mul        = 1;
-  const float fineRadius = mul * 2.0 / float(TileSize);
-  const float reach      = rayDistance + radius;
-  const float near       = 100 + radius;
-
-  if(distance2 > near * near)
-    return false; // only close by
-
-  if(distance2 > reach * reach)
-    return false;
-
-  return radius * radius >= distance2 * fineRadius * fineRadius;
-  }
-
 ivec2 probeTilePixel(uint tile, uvec2 pixel, uint width) {
   const uint tilesPerRow = width / TileSize;
   return ivec2(uvec2(tile % tilesPerRow, tile / tilesPerRow) * TileSize + pixel);

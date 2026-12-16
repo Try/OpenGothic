@@ -10,7 +10,7 @@ layout(local_size_x = SamplesPerTile) in;
 
 layout(binding = 0, r32ui)  uniform uimage2D visibility;
 layout(binding = 1, std430) readonly buffer BVH { BVHNode node[];  } nodeData;
-layout(binding = 2, std430) readonly buffer b10 { ProbeBounds probeBounds; ivec4 renderRequests[]; };
+layout(binding = 2, std430) readonly buffer b10 { uint renderCount; ivec4 renderRequests[]; };
 
 uvec2 bvhIntersectBox(const Ray ray, const BVHNode n, const float tMax) {
   const vec4 lmin = n.lmin, lmax = n.lmax;
@@ -59,7 +59,7 @@ float traverseBVH2(const Ray ray, const float tMax) {
 
 void main() {
   const uint batch = gl_WorkGroupID.x;
-  if(batch >= probeBounds.allocationCount)
+  if(batch >= renderCount)
     return;
 
   const uint  lane  = gl_LocalInvocationIndex;
@@ -71,6 +71,6 @@ void main() {
   ray.oriDir = -(ray.origin * ray.invDir);
 
   const float depth = traverseBVH2(ray, probeRayDistance);
-  const uint  vhit  = depth < probeRayDistance ? packProbeHit(0u, 0u, depth) : ProbeMiss;
+  const uint  vhit  = depth < probeRayDistance ? floatBitsToUint(depth) : ProbeMiss;
   imageStore(visibility, probeTilePixel(batch, pixel, uint(imageSize(visibility).x)), uvec4(vhit));
   }
