@@ -3,6 +3,7 @@
 #extension GL_GOOGLE_include_directive          : enable
 #extension GL_EXT_samplerless_texture_functions : enable
 
+
 #include "lighting/tonemapping.glsl"
 #include "lighting/purkinje_shift.glsl"
 #include "scene.glsl"
@@ -15,12 +16,16 @@ layout(binding  = 1) uniform texture2D  gbufDiffuse;
 layout(binding  = 2) uniform usampler2D gbufNormal;
 #if defined(SURFEL_GI)
 layout(binding  = 3) uniform sampler2D  surfGi;
-layout(binding  = 4) uniform sampler2D  ssao;
-#elif defined(SSAO)
-layout(binding  = 3) uniform texture2D  irradiance;
-layout(binding  = 4) uniform sampler2D  ssao;
 #else
 layout(binding  = 3) uniform texture2D  irradiance;
+#endif
+#if defined(SSAO)
+layout(binding  = 4) uniform sampler2D  ssao;
+#endif
+
+#if defined(MICRORENDERING)
+vec3 skyIrradiance(vec3 n);
+#include "lighting/microrendering/final_gather.glsl"
 #endif
 
 layout(location = 0) out vec4 outColor;
@@ -55,17 +60,21 @@ float grayscale(vec3 color) {
   return dot(color, vec3(0.2125, 0.7154, 0.0721));
   }
 
-vec3 luminance(vec3 norm) {
+vec3 luminance(ivec2 fragCoord, vec3 norm) {
 #if defined(SURFEL_GI)
   vec3 ambient = textureLod(surfGi, uv, 0).rgb;
   return ambient;
 #else
   vec3 ambient = scene.ambient;
-  vec3 sky     = skyIrradiance(norm);
+#if defined(MICRORENDERING)
+  vec3 indirect = finalGather(fragCoord, norm);
+#else
+  vec3 indirect = skyIrradiance(norm);
+#endif
 
   vec3 ret  = vec3(0);
   ret += ambient;
-  ret += sky*0.8;
+  ret += indirect*0.8;
   ret += (norm.y*0.25+0.75) * NightAmbient * Fd_Lambert;
   return ret;
 #endif
@@ -82,7 +91,7 @@ void main() {
   const float ao     = textureSsao();
 
   vec3 color = linear;
-  color *= luminance(norm);
+  color *= luminance(fragCoord, norm);
 #if defined(SURFEL_GI)
   //NOTE: pre-exposed already
   color *= ao;

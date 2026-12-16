@@ -406,7 +406,7 @@ void PackedMesh::Meshlet::merge(const Meshlet& other) {
 
 
 PackedMesh::PackedMesh(const zenkit::Mesh& mesh, PkgType type) {
-  if(type==PK_VisualLnd && Shaders::options().doSoftwareRT) {
+  if(type==PK_VisualLnd && (Shaders::options().doSoftwareRT || Shaders::isGi3Supported())) {
     packBVH(mesh);
     }
 
@@ -808,11 +808,20 @@ void PackedMesh::computeBbox(Tempest::Vec3& bbmin, Tempest::Vec3& bbmax, const F
 
 void PackedMesh::packBVH2(const zenkit::Mesh& mesh) {
   auto frag = packQuads(mesh);
+  if(frag.empty())
+    return;
 
   std::vector<BVHNode> nodes;
-  packBVH2(mesh, nodes, frag.data(), frag.size(), size_t(-1));
+  if(frag.size() == 1) {
+    nodes.emplace_back();
+    const auto leaf = packBVH2(mesh, nodes, frag.data(), frag.size(), size_t(-1));
+    nodes[0].left = leaf;
+    nodes[0].lmin = frag[0].bbmin;
+    nodes[0].lmax = frag[0].bbmax;
+    } else {
+    packBVH2(mesh, nodes, frag.data(), frag.size(), size_t(-1));
+    }
 
-  //TODO: ensure, that first node is a box node
   bvhNodes = std::move(nodes);
   }
 
