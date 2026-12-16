@@ -44,7 +44,11 @@ vec3 rayTriangleTest(const Ray ray, const vec3 v0, const vec3 e1, const vec3 e2)
   const vec3  s1    = cross(ray.dir, e2);
   const float denom = dot(s1, e1);
 
+#ifdef BVH_TWO_SIDED
+  if(denom == 0.0)
+#else
   if(denom >= 0.0)
+#endif
     return vec3(TMax);
 
   const float invDemom = 1.0 / denom;
@@ -59,6 +63,10 @@ vec3 rayTriangleTest(const Ray ray, const vec3 v0, const vec3 e1, const vec3 e2)
     }
 
   float t0 = dot(e2, s2) * invDemom;
+#ifdef BVH_TWO_SIDED
+  if(t0 <= 0.0)
+    return vec3(TMax);
+#endif
   return vec3(t0, u, v);
   }
 

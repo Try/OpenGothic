@@ -1,0 +1,145 @@
+#version 450
+
+#extension GL_EXT_control_flow_attributes : enable
+#extension GL_GOOGLE_include_directive    : enable
+
+#include "microrendering.glsl"
+
+#include "scene.glsl"
+#include "common.glsl"
+
+layout(local_size_x = 16, local_size_y = 8) in;
+
+const uint NumThreads = gl_WorkGroupSize.x * gl_WorkGroupSize.y * gl_WorkGroupSize.z;
+
+layout(binding = 0, std140) uniform UboScene {
+  SceneDesc scene;
+  };
+// layout(binding = 1) uniform sampler2D  gbufDiffuse;
+layout(binding = 2) uniform usampler2D gbufNormal;
+layout(binding = 3) uniform sampler2D  depth;
+layout(binding = 4, std430) buffer          b4 { uint voteTable[]; };
+layout(binding = 5, std430) readonly buffer b5 { uint hashTable[]; };
+layout(binding = 6, std430) readonly buffer b6 { uint numProbes; probe probes[]; };
+layout(binding = 7, std430) buffer          b7 { uint count; ivec4 request[]; } queue;
+layout(binding = 8, std430) buffer          b8 { uint reuseBit[]; };
+layout(binding = 9, std430) buffer          b9 { uint count; uint indices[]; } freeList;
+
+// shared uint tileRequests[NumThreads];
+
+shared ivec3 pLow, pHigh;
+shared uint  tidSh;
+
+ivec2 screenSize, fragCoord;
+uint  threadId;
+
+vec3 unprojectDepth(const float z) {
+  const vec2  inPos = vec2(2*fragCoord+ivec2(1,1))/vec2(screenSize)-vec2(1,1);
+  const vec4  pos   = vec4(inPos.xy,z,1);
+  const vec4  ret   = scene.viewProjectInv*pos;
+  return (ret.xyz/ret.w);
+  }
+
+int probeGridComputeLod() {
+  const float z  = texelFetch(depth, fragCoord, 0).x;
+  const int  lod = probeGridComputeLod(fragCoord, screenSize, z, scene.viewProjectInv, scene.probeGridBias);
+  return max(coreLod, lod); //TODO: finer lod
+  }
+
+bool reuseProbe(ivec3 gridPos, const uint h) {
+  uint probeId = hashTable[h % hashTable.length()];
+  for(int i=0; i<8; ++i) {
+    if(probeId==0)
+      break;
+    probe p = probes[probeId];
+    if(p.pos == gridPos) {
+      atomicOr(reuseBit[probeId / 32u], 1u << (probeId % 32u));
+      return true;
+      }
+    probeId = p.pNext;
+    }
+  return false;
+  }
+
+void processProbe(ivec3 gridPos, vec3 pos, int lod, vec3 pixelPos, vec3 pixelNorm, uint dirID) {
+  const uint h     = probeGridPosHash(gridPos);
+  const uint count = min(numProbes, uint(probes.length()));
+
+  if(reuseProbe(gridPos, h))
+    return;
+
+  const uint value    = (threadId << 4) | dirID | 0x80000000u;
+  const uint voteHash = pcg3d(uvec3(gridPos)).x;
+  const uint bucket   = voteHash % uint(voteTable.length());
+  atomicMax(voteTable[bucket], value);
+
+  /*
+  for(int i=0; i<8; ++i) {
+    const uint h2  = (voteHash + uint(i)) % uint(voteTable.length());
+    const uint old = atomicMax(voteTable[h2], value);
+    if(old == 0u || old == value)
+      break;
+    value = min(value, old);
+    }
+  */
+  }
+
+void probeLoop(in probeQuery pq, const vec3 basePos, const vec3 norm, const int lod) {
+  while(probeQueryProceed(pq)) {
+    vec3 wpos = probeQueryWorldPos(pq);
+    vec3 dir  = (wpos-basePos);
+    if(dot(dir,norm) < -0.1)
+      continue;
+
+    ivec3 gPos = probeQueryGridPos(pq);
+    processProbe(gPos, wpos, lod, basePos, norm, pq.iterator - 1);
+    }
+  }
+
+void main() {
+  const uint laneID = gl_LocalInvocationIndex;
+
+  tidSh = 0xFFFFFFFF;
+  barrier();
+
+  //tileRequests[laneID] = Empty;
+  //barrier();
+
+  fragCoord  = ivec2(gl_GlobalInvocationID.xy);
+  screenSize = ivec2(textureSize(depth,0));
+
+  const bool valid = all(lessThan(fragCoord, screenSize));
+  fragCoord = min(fragCoord, screenSize-1);
+  threadId  = fragCoord.x + fragCoord.y * screenSize.x;
+
+  vec3        norm = normalFetch(gbufNormal, fragCoord);
+  const float z    = valid ? texelFetch(depth,fragCoord,0).x : 1.0;
+  const bool  sky  = (z>=SKY_DEPTH);
+
+  const int  lod     = probeGridComputeLod();
+  const vec3 basePos = unprojectDepth(z);
+  const vec3 pos     = basePos;
+
+  probeQuery pq;
+  probeQueryInitialize(pq, pos, lod);
+
+  if(valid)
+    atomicMin(tidSh, gl_LocalInvocationIndex);
+  barrier();
+
+  if(gl_LocalInvocationIndex==tidSh) {
+    pLow  = pq.pLow;
+    pHigh = pq.pHigh;
+    }
+  barrier();
+
+  if(pLow==pq.pLow && pHigh==pq.pHigh) {
+    if(gl_LocalInvocationIndex!=tidSh)
+      return;
+    norm = vec3(0); // full cage
+    }
+
+  if(!sky) {
+    probeLoop(pq, basePos, norm, lod);
+    }
+  }

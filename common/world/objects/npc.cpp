@@ -2510,7 +2510,7 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         }
       break;
     case AI_StartState:
-      // NOTE: a new state can be stater within a daly routiine, such as TA_Sleep, with: ZS_GotoBed -> ZS_Sleep.
+      // NOTE: a new state can be started within a daily routine, such as TA_Sleep, with: ZS_GotoBed -> ZS_Sleep.
       // In such cases it's important to preserve aiState.eTime.
       if(startState(act.func,act.s0,aiState.eTime,act.i0==0)) {
         setOther(act.target);
@@ -3022,8 +3022,8 @@ void Npc::tickRoutine() {
       }
 
     if(aiState.eTime<=owner.time()) {
-      // Avoid interruption of ZS_TALK/ZS_ATTACK
-      if(currentTarget==nullptr && outputPipe->isFinished())
+      // Avoid interruption of non-daily routine states
+      if(isInDailyRoutine())
         loop = LOOP_END;
       }
 
@@ -3034,6 +3034,16 @@ void Npc::tickRoutine() {
       }
     }
   }
+
+bool Npc::isInDailyRoutine() const {
+  // NOTE: a new state can be started within a daily routine, such as TA_Sleep, with: ZS_GotoBed -> ZS_Sleep.
+  // In vanilla ZS_Sleep is then treated as routine and takes over ZS_GotoBed's end time.
+  // Detect these cases with a heuristic.
+  ScriptFn fn = currentRoutine().callback;
+  if(fn.isValid() && aiState.funcIni==fn)
+    return true;
+  return (currentTarget==nullptr && outputPipe->isFinished());
+}
 
 void Npc::setTarget(Npc *t) {
   if(currentTarget==t)
@@ -4328,7 +4338,9 @@ void Npc::addRoutine(gtime s, gtime e, uint32_t callback, std::string_view point
 void Npc::excRoutine(size_t callback) {
   routines.clear();
   owner.script().invokeState(this,currentOther,currentVictim,callback);
-  // aiState.eTime = gtime();
+  // update npc state immediately if it's a daily routine
+  if(isInDailyRoutine())
+    aiState.eTime = owner.time();
   }
 
 void Npc::multSpeed(float s) {
@@ -4635,11 +4647,11 @@ bool Npc::canRayHitPoint(const Tempest::Vec3 self, const Tempest::Vec3 pos, floa
     return !w->ray(self, pos).hasCol;
     }
 
-  float dx  = self.x-pos.x, dz=self.z-pos.z;
+  float dx  = pos.x-self.x, dz=pos.z-self.z;
   float dir = angleDir(dx,dz);
   float da  = float(M_PI)*(visual.viewDirection()-dir)/180.f;
   auto  ca  = angOverride > 0 ? std::cos(angOverride*M_PI/180.0) : ref;
-  if(double(std::cos(da))<=ca) {
+  if(double(std::cos(da))>=ca) {
     if(!w->ray(self, pos).hasCol)
       return true;
     }
@@ -4689,7 +4701,7 @@ bool Npc::canSeeItem(const Item& it, bool freeLos) const {
     float dx  = dir.x, dz = dir.z;
     float dir = angleDir(dx,dz);
     float da  = float(M_PI)*(visual.viewDirection()-dir)/180.f;
-    if(double(std::cos(da))>ref)
+    if(double(std::cos(da))<ref)
       return false;
     }
 

@@ -1,0 +1,23 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "microrendering.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(binding = 6, std430) readonly buffer b6 { uint numProbes; probe probes[]; };
+layout(binding = 8, std430) readonly buffer b8 { uint reuseBit[]; };
+layout(binding = 9, std430) buffer          b9 { uint count; uint indices[]; } freeList;
+
+void main() {
+  const uint id = gl_GlobalInvocationID.x;
+  if(id == NULL || id > numProbes || id >= probes.length())
+    return;
+
+  if((reuseBit[id / 32u] & (1u << (id % 32u))) != 0u)
+    return;
+
+  const uint slot = atomicAdd(freeList.count, 1u);
+  freeList.indices[slot] = id;
+  }

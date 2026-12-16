@@ -1,0 +1,76 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#define BVH_TWO_SIDED
+#include "swrt/bvh_common.glsl"
+#include "samples.glsl"
+
+layout(local_size_x = SamplesPerTile) in;
+
+layout(binding = 0, r32ui)  uniform uimage2D visibility;
+layout(binding = 1, std430) readonly buffer BVH { BVHNode node[];  } nodeData;
+layout(binding = 2, std430) readonly buffer b10 { ProbeBounds probeBounds; ivec4 renderRequests[]; };
+
+uvec2 bvhIntersectBox(const Ray ray, const BVHNode n, const float tMax) {
+  const vec4 lmin = n.lmin, lmax = n.lmax;
+  const vec4 rmin = n.rmin, rmax = n.rmax;
+
+  float dist1 = rayBoxTest(ray, lmin.xyz, lmax.xyz, tMax);
+  float dist2 = rayBoxTest(ray, rmin.xyz, rmax.xyz, tMax);
+  uint  left  = dist1 != TMax ? floatBitsToUint(lmin.w) : BVH_NullNode;
+  uint  right = dist2 != TMax ? floatBitsToUint(lmax.w) : BVH_NullNode;
+
+  if(dist1 > dist2)
+    return uvec2(right, left);
+  return uvec2(left, right);
+  }
+
+uint stack[64];
+float traverseBVH2(const Ray ray, const float tMax) {
+  vec3 hit = vec3(tMax);
+  uint stackPtr = 0;
+
+  uint node = 0 | BVH_BoxNode;
+  while(true) {
+    const uint    type = bvhGetNodeType(node);
+    const BVHNode n    = nodeData.node[node & 0x0FFFFFFF];
+
+    if(type==BVH_BoxNode) {
+      const uvec2 ret = bvhIntersectBox(ray, n, hit.x);
+      if(ret.y!=BVH_NullNode)
+        stack[stackPtr++] = ret.y;
+      if(ret.x!=BVH_NullNode) {
+        node = ret.x;
+        continue;
+        }
+      }
+    else if(type==BVH_Tri1Node || type==BVH_Tri2Node) {
+      bvhIntersectTri(ray, n, type, hit);
+      }
+
+    if(stackPtr == 0)
+      break;
+    node = stack[--stackPtr];
+    }
+
+  return hit.x;
+  }
+
+void main() {
+  const uint batch = gl_WorkGroupID.x;
+  if(batch >= probeBounds.allocationCount)
+    return;
+
+  const uint  lane  = gl_LocalInvocationIndex;
+  const uvec2 pixel = uvec2(lane % TileSize, lane / TileSize);
+  Ray ray;
+  ray.origin = vec3(renderRequests[batch].xyz) * probeGridStep;
+  ray.dir    = sampleDirection(pixel);
+  ray.invDir = 1.0 / ray.dir;
+  ray.oriDir = -(ray.origin * ray.invDir);
+
+  const float depth = traverseBVH2(ray, probeRayDistance);
+  const uint  vhit  = depth < probeRayDistance ? packProbeHit(0u, 0u, depth) : ProbeMiss;
+  imageStore(visibility, probeTilePixel(batch, pixel, uint(imageSize(visibility).x)), uvec4(vhit));
+  }

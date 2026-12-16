@@ -1479,6 +1479,16 @@ void GameScript::tick(uint64_t dt) {
     dma->tick(dt);
   }
 
+void GameScript::setUiSize(int w, int h) {
+  if(dma != nullptr)
+    dma->setUiSize(w, h);
+  }
+
+void GameScript::drawUi(Painter& p, const Rect& area, float scale) {
+  if(dma != nullptr)
+    dma->tickUi(p, area, scale);
+  }
+
 uint32_t GameScript::rand(uint32_t max) {
   return uint32_t(randGen())%max;
   }

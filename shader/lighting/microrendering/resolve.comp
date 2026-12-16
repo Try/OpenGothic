@@ -1,0 +1,71 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+#ifdef BINDLESS
+#extension GL_EXT_nonuniform_qualifier : require
+#endif
+
+#include "microrendering.glsl"
+#include "samples.glsl"
+#ifdef BINDLESS
+#include "scene.glsl"
+#endif
+
+layout(local_size_x = SamplesPerTile) in;
+
+layout(binding = 2, r32ui) uniform readonly uimage2D visibility;
+layout(binding = 3, rgba8) uniform image2D gbufDiff;
+layout(binding = 4, rgba8) uniform image2D gbufNorm;
+layout(binding = 6, std430) readonly buffer b6 { uint numProbes; probe probes[]; };
+layout(binding = 10, std430) readonly buffer b10 { ProbeBounds probeBounds; ivec4 renderRequests[]; };
+
+#ifdef BINDLESS
+layout(binding = 0,  std430) readonly buffer b0 { Cluster clusters[]; };
+layout(binding = 1,  std430) readonly buffer Indices { uint indices[]; } ibo[];
+layout(binding = 5,  std430) readonly buffer Vertices { float vertices[]; } vbo[];
+layout(binding = 8)  uniform texture2D diffuse[];
+layout(binding = 9)  uniform sampler diffuseSampler;
+layout(binding = 12, std430) readonly buffer b12 { uint count; uint clusterIds[]; } landscape;
+
+const uint MaxVert = 64u;
+const uint MaxPrim = 64u;
+#endif
+
+vec3 resolveAlbedo(uint hit) {
+#ifdef BINDLESS
+  const uint meshlet = bitfieldExtract(hit, 0, 16);
+  const uint prim    = bitfieldExtract(hit, 16, 6);
+  const Cluster cx   = clusters[landscape.clusterIds[meshlet]];
+  const uint bucket  = cx.bucketId_commandId >> 16u;
+  const uint packed  = ibo[nonuniformEXT(bucket)].indices[cx.firstMeshlet * MaxPrim + prim];
+  const uvec3 tri    = unpackUint4x8(packed).xyz;
+  vec2 uv = vec2(0.0);
+  for(int i = 0; i < 3; ++i) {
+    const uint at = (cx.firstMeshlet * MaxVert + tri[i]) * 9u + 6u;
+    uv += vec2(vbo[nonuniformEXT(bucket)].vertices[at],
+               vbo[nonuniformEXT(bucket)].vertices[at + 1u]);
+    }
+  return textureLod(sampler2D(diffuse[nonuniformEXT(bucket)], diffuseSampler), uv / 3.0, 4.0).rgb;
+#else
+  return vec3(0.1);
+#endif
+  }
+
+void main() {
+  const uint batch = gl_WorkGroupID.x;
+  if(batch >= probeBounds.allocationCount)
+    return;
+
+  const uint  lane  = gl_LocalInvocationIndex;
+  const uvec2 pixel = uvec2(lane % TileSize, lane / TileSize);
+  const uint  src   = imageLoad(visibility, probeTilePixel(batch, pixel, uint(imageSize(visibility).x))).r;
+  const uint  id    = uint(renderRequests[batch].w);
+  const uint  tile  = probes[id].gbuffer;
+  const bool  hit   = src != ProbeMiss;
+  const vec4  albedo = hit ? vec4(resolveAlbedo(src), 1.0) : vec4(0.0);
+  const vec3  normal = hit ? 0.5 - 0.5 * sampleDirection(pixel) : vec3(0.5);
+
+  const ivec2 dst = probeTilePixel(tile, pixel, uint(imageSize(gbufDiff).x));
+  imageStore(gbufDiff, dst, albedo);
+  imageStore(gbufNorm, dst, vec4(normal, 1.0));
+  }

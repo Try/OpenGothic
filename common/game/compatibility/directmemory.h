@@ -20,6 +20,8 @@ class DirectMemory {
 
     // hooks
     void        tick(uint64_t dt);
+    void        setUiSize(int w, int h);
+    void        tickUi(Tempest::Painter& p, const Tempest::Rect& area, float scale);
     void        eventPlayAni(std::string_view ani);
 
   private:
@@ -167,7 +169,6 @@ class DirectMemory {
     // gothic-ui
     void        setupUiFunctions();
     void        setupFontFunctions();
-    void        tickUi(uint64_t dt);
     //
     void        setupNpcFunctions();
     void        setupWorldFunctions();
