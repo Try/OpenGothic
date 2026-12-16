@@ -197,9 +197,6 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
   uint  node = 0 | BVH_BoxNode;
 
   while(true) {
-    if(pdf < 0.001)   // pdf can only decrease, so return here
-      return vec3(0); // numerically unstable + fireflys
-
     const uint type = bvhGetNodeType(node);
     if(type==BVH_LightNode) {
       // light
@@ -230,6 +227,8 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
   PTreeNode n         = bvhData.node[node & 0x0FFFFFFF];
   vec3      color     = n.centerR;
   float     intensity = samplePointLight(norm, rayOrigin, n.centerL, n.weightR, true, 0, rngState);
+  if(pdf < 0.001)
+    return vec3(0); // numerically unstable + fireflys
   return (intensity * color) / pdf;
   }
 
