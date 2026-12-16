@@ -177,8 +177,8 @@ float samplePointLight(vec3 norm, vec3 rayOrigin, vec3 lightPos, float range, bo
   const vec3    ldir         = lightPos - rayOrigin;
   const float   dirLength    = length(ldir);
   const vec3    rayDirection = ldir/dirLength;
-  //conservative value, empirically chosen to be small enough to preserve intensity
-  const float   threshold    = 0.005;
+  const vec3    shRay        = randomizeRay(rayDirection, 0.0375, rngState);
+
   const float   intensity    = lightIntensityPT(norm, dirLength, -rayDirection, range);
   if(!shadowed || intensity<=0)
     return 0;
@@ -187,14 +187,8 @@ float samplePointLight(vec3 norm, vec3 rayOrigin, vec3 lightPos, float range, bo
   if(rayDistance<=0)
     return intensity;
 
-  // Russian Roulette
-  float prob = min(intensity / threshold, 1.0);
-  if(randf(rngState) > prob)
-    return 0;
-
-  const vec3 shRay  = randomizeRay(rayDirection, 0.0375, rngState);
-  float      shadow = rayQueryProceedShadow(rayOrigin, shRay, rayDistance, rngState);
-  return (intensity / prob * shadow);
+  float shadow = rayQueryProceedShadow(rayOrigin, shRay, rayDistance, rngState);
+  return (intensity * shadow);
   }
 
 vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
@@ -203,6 +197,9 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
   uint  node = 0 | BVH_BoxNode;
 
   while(true) {
+    if(pdf < 0.001)   // pdf can only decrease, so return here
+      return vec3(0); // numerically unstable + fireflys
+
     const uint type = bvhGetNodeType(node);
     if(type==BVH_LightNode) {
       // light
@@ -233,8 +230,6 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
   PTreeNode n         = bvhData.node[node & 0x0FFFFFFF];
   vec3      color     = n.centerR;
   float     intensity = samplePointLight(norm, rayOrigin, n.centerL, n.weightR, true, 0, rngState);
-  if(pdf < 0.001)
-    return vec3(0); // numerically unstable + fireflys
   return (intensity * color) / pdf;
   }
 
