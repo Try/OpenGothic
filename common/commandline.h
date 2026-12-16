@@ -48,7 +48,6 @@ class CommandLine {
     bool                doForceG2NR()       const { return forceG2NR;    }
     bool                aaPreset()          const { return aaPresetId;   }
     std::string_view    defaultSave()       const { return saveDef;      }
-    std::u16string_view screenshotPath()    const { return screenshot;   }
 
     std::string         wrldDef;
 
@@ -60,7 +59,6 @@ class CommandLine {
     std::u16string      gscript;
     std::u16string      gcutscene;
     std::string         saveDef;
-    std::u16string      screenshot;
     bool                devmode       = false;
     bool                noMenu        = false;
     Benchmark           isBenchmark   = Benchmark::None;

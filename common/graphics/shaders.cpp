@@ -254,8 +254,7 @@ void Shaders::compileShaders() noexcept {
     rtPathtrace = device.pipeline(Triangles,state,vs,fs);
     }
 
-  if(isGi3Supported())
-  {
+  if(isGi3Supported()) {
     RenderState state;
     state.setCullFaceMode(RenderState::CullMode::NoCull);
     state.setZTestMode(RenderState::ZTestMode::Less);

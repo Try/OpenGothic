@@ -79,7 +79,6 @@ class MainWindow : public Tempest::Window {
     void startGame(std::string_view slot);
     void loadGame (std::string_view slot);
     void saveGame (std::string_view slot, std::string_view name);
-    void saveScreenshot(std::u16string_view path);
 
     void onVideo(std::string_view fname);
     void onStartLoading();
@@ -127,7 +126,6 @@ class MainWindow : public Tempest::Window {
     Tempest::Fence         fence   [Resources::MaxFramesInFlight];
     Tempest::CommandBuffer commands[Resources::MaxFramesInFlight];
     uint8_t                cmdId = 0;
-    bool                   screenshotDumped = false;
 
     Tempest::Texture2d        background;
     const Tempest::Texture2d* loadBox=nullptr;
