@@ -74,6 +74,8 @@ MainWindow::MainWindow(Device& device)
 
   Gothic::inst().onBenchmarkFinished.bind(this,&MainWindow::onBenchmarkFinished);
 
+  updateTimer.timeout.bind(this, &MainWindow::onUpdateTimer);
+
   if(!Gothic::inst().defaultSave().empty()){
     Gothic::inst().load(Gothic::inst().defaultSave());
     rootMenu.popMenu();
@@ -1240,6 +1242,30 @@ void MainWindow::setFullscreen(bool fs) {
   setCursorShape(fs ? CursorShape::Hidden : CursorShape::Arrow);
   }
 
+void MainWindow::setRunInBackground(bool run) {
+  if(run)
+    updateTimer.start(updateInterval); else
+    updateTimer.stop();
+  }
+
+void MainWindow::tickUpdate() {
+  /*
+    Note: game update goes first
+    once player position is updated, animation bones(cameraBone in particular) can be updated
+    lastly - camera position
+    */
+  const uint64_t dt = tick();
+  Gothic::inst().tickGlobalSounds();
+  updateAnimation(dt);
+  tickCamera(dt);
+  }
+
+void MainWindow::onUpdateTimer() {
+  if(!renderedSinceTimer)
+    tickUpdate();
+  renderedSinceTimer = false;
+  }
+
 void MainWindow::render(){
   try {
     static uint64_t time=Application::tickCount();
@@ -1258,15 +1284,8 @@ void MainWindow::render(){
         }
       }
 
-    /*
-      Note: game update goes first
-      once player position is updated, animation bones(cameraBone in particular) can be updated
-      lastly - camera position
-      */
-    const uint64_t dt = tick();
-    Gothic::inst().tickGlobalSounds();
-    updateAnimation(dt);
-    tickCamera(dt);
+    tickUpdate();
+    renderedSinceTimer = true;
 
     auto& sync = fence[cmdId];
     if(!sync.wait(0)) {
@@ -1274,9 +1293,17 @@ void MainWindow::render(){
       std::this_thread::yield();
       return;
       }
-    Resources::resetRecycled(cmdId);
 
-    auto& backbuf = swapchain.acquire();
+    const uint64_t now = Application::tickCount();
+    // after a wait without an image the due time keeps its phase, so a late wait does not stretch the interval
+    const uint64_t next = (imageMissed ? std::min(updateDue, lastTick) : lastTick) + updateInterval;
+    updateDue           = next >= lastTick ? next : lastTick + updateInterval;
+    auto& backbuf       = swapchain.acquire(updateDue > now ? updateDue - now : 0);
+    imageMissed         = backbuf.isEmpty();
+    // the last submitted frame may still use the recycled resources
+    if(imageMissed)
+      return;
+    Resources::resetRecycled(cmdId);
 
     if(video.isActive()) {
       video.paint(device,cmdId);
