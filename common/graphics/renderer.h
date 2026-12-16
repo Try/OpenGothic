@@ -175,8 +175,10 @@ class Renderer final {
       float vidResIndex = 0;
 
       float vsmMipBias = 0.25; // TODO: set to lower, eventually
-
-      bool nrdEnabled = true;
+      /// <summary>
+      /// Enable NRD pathtracing denoiser
+      /// </summary>
+      bool nrdEnabled = false;
 
       int ptBounces = 5;
       } settings;
