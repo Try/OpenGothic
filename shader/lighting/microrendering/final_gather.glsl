@@ -22,7 +22,7 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
   const ivec2 size = textureSize(depth, 0);
   const float z    = texelFetch(depth, pixel, 0).r;
   if(numProbes == 0u || z >= SKY_DEPTH)
-    return skyIrradiance(normal);
+    return skyIrradiance(normal); //TODO: store plain sky in probe zero
 
   const vec2 ndc  = (vec2(pixel) + 0.5) * (2.0 / vec2(size)) - 1.0;
   const vec4 wpos = scene.viewProjectInv * vec4(ndc, z, 1.0);

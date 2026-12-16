@@ -3,6 +3,7 @@
 #extension GL_GOOGLE_include_directive          : enable
 #extension GL_EXT_samplerless_texture_functions : enable
 
+
 #include "lighting/tonemapping.glsl"
 #include "lighting/purkinje_shift.glsl"
 #include "scene.glsl"
@@ -20,6 +21,11 @@ layout(binding  = 3) uniform texture2D  irradiance;
 #endif
 #if defined(SSAO)
 layout(binding  = 4) uniform sampler2D  ssao;
+#endif
+
+#if defined(MICRORENDERING)
+vec3 skyIrradiance(vec3 n);
+#include "lighting/microrendering/final_gather.glsl"
 #endif
 
 layout(location = 0) out vec4 outColor;
@@ -48,10 +54,6 @@ vec3 skyIrradiance(vec3 n) {
 
   return ret;
   }
-#endif
-
-#if defined(MICRORENDERING)
-#include "lighting/microrendering/final_gather.glsl"
 #endif
 
 float grayscale(vec3 color) {
