@@ -163,11 +163,10 @@ vec3 randomizeRay(vec3 ray, float off, inout Random rngState) {
   }
 
 float sampleDirectLight(vec3 norm, vec3 rayOrigin, vec3 rayDirection, bool shadowed, float softAngle, inout Random rngState) {
-  vec3  shRay = randomizeRay(rayDirection, tan(softAngle), rngState);
   float lamb  = max(dot(norm, rayDirection), 0);
   if(!shadowed || lamb==0)
     return lamb;
-
+  vec3  shRay = randomizeRay(rayDirection, tan(softAngle), rngState);
   float shadow = rayQueryProceedShadow(rayOrigin, shRay, rngState);
   // float shadow = shadowFactor(rayOrigin);
   return (lamb * shadow);
@@ -241,7 +240,7 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
   }
 
 vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
-  const int numBounces = 5;
+  const int numBounces = 3;//todo: to PushConstant
   Random rngState   = srand(uvec2(gl_FragCoord.xy), scene.tickCount32);
   vec3   thruput    = vec3(1);
   vec3   color      = vec3(0);
@@ -358,8 +357,8 @@ vec2 halton(uint index) {
   }
 
 void main() {
-  const vec2 subpixel = (halton(srand(uvec2(gl_FragCoord.xy),frameId).state)-0.5) * scene.screenResInv;
-
+  //const vec2 subpixel = (halton(srand(uvec2(gl_FragCoord.xy),frameId).state)-0.5) * scene.screenResInv;
+  const vec2 subpixel = vec2(0.0);//Can't use Halton with NRD
   const mat4 inv = scene.viewProjectInv;
   const vec2 uv  = inUV + subpixel;
   const vec4 s   = inv*vec4(uv * 2.0 - 1.0, 0.0, 1);

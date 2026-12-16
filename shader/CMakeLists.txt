@@ -363,6 +363,7 @@ add_shader(surf_lighting.comp        lighting/surfels/surf_lighting.comp)
 
 # Pathtracing
 add_shader(pathtrace.frag        lighting/pt/pathtrace.frag -DRAY_QUERY -DRAY_QUERY_AT)
+add_shader(pathtrace_ingame.frag        lighting/pt/pathtrace_ingame.frag -DRAY_QUERY -DRAY_QUERY_AT)
 
 add_shader(lights_morton.comp    lighting/lightstree/lights_morton.comp)
 add_shader(lights_topology.comp  lighting/lightstree/lights_topology.comp)
