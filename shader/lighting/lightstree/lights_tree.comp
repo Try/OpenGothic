@@ -32,22 +32,25 @@ layout(binding = 4, std430) buffer B2 {
 void computeHeirarchy(const LightSource light, uint nodeId) {
   float weight = light.range * grayscale(light.color) + 1;
   vec3  center = light.pos;
-
+  float radius = 0;
   nodes[nodeId].centerL = center;
   nodes[nodeId].weightL = weight;
   nodes[nodeId].centerR = light.color;
   nodes[nodeId].weightR = light.range;
-  //TODO: ball-tree?
 
   while(nodeId>0) {
     const uint parent  = alux[nodeId].parent;
     const uint parentL = nodes[parent].ptrL & 0x0FFFFFFF;
     if(parentL==nodeId) {
+
       nodes[parent].centerL = center;
       nodes[parent].weightL = weight;
+      nodes[parent].radiusL = radius;
+
       } else {
       nodes[parent].centerR = center;
       nodes[parent].weightR = weight;
+      nodes[parent].radiusR = radius;
       }
 
     const uint bit = 1u << (parent%32);
@@ -64,6 +67,8 @@ void computeHeirarchy(const LightSource light, uint nodeId) {
     if(weight>0) {
       center /= weight;
       }
+
+    radius = max(distance(center, node.centerL) + node.radiusL, distance(center, node.centerR) + node.radiusR);
     }
   }
 
@@ -74,6 +79,8 @@ void emitTrivialBVH() {
   nodes[0].centerR = vec3(0);
   nodes[0].weightR = 0;
   nodes[0].ptrR    = BVH_NullNode;
+  nodes[0].radiusR = 0;
+  nodes[0].radiusL = 0;
   }
 
 void emitTrivialBVH(const LightSource light) {
@@ -91,6 +98,8 @@ void emitTrivialBVH(const LightSource light) {
   nodes[0].centerR = vec3(0);
   nodes[0].weightR = 0;
   nodes[0].ptrR    = BVH_NullNode;
+  nodes[0].radiusR = 0;
+  nodes[0].radiusL = 0;
   }
 
 

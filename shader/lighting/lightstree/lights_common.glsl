@@ -9,9 +9,9 @@ const uint BVH_LightNode = 0x40000000;
 
 struct PTreeNode {
   vec3  centerL; float weightL;
-  uvec3 padd0;   uint  ptrL;
+  float radiusL; uint pad0; uint pad1;   uint  ptrL;
   vec3  centerR; float weightR;
-  uvec3 padd1;   uint  ptrR;
+  float radiusR; uint pad2; uint pad3; uint  ptrR;
   };
 
 struct BVHNode {
@@ -33,11 +33,15 @@ float grayscale(vec3 color) {
   return dot(color, vec3(0.2125, 0.7154, 0.0721));
   }
 
-float bvhLightsNodeWeight(const vec3 wpos, const vec3 norm, const vec3 cen, float wFlux) {
-  vec3  dlen                = wpos - cen;
-  float distSq              = max(dot(dlen, dlen), 0.0001f);
-  float distanceAttenuation = 1.0 / distSq;
-  return distanceAttenuation * wFlux;
+float bvhLightsNodeWeight(const vec3 wpos, const vec3 norm, const vec3 cen, float wFlux, float radius) {
+  vec3 dir = cen - wpos;
+
+  if(dot(norm, dir) + radius <= 0.0)
+    return 0.0;
+
+  float distSq = max(dot(dir, dir), 0.0001);
+
+  return wFlux / distSq;
   }
 
 float squareFalloffAttenuation(const float distance, const float lightInvRadius) {

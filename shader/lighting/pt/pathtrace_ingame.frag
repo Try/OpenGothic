@@ -215,8 +215,9 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
       }
 
     const PTreeNode n      = bvhData.node[node & 0x0FFFFFFF];
-    const float     wLeft  = bvhLightsNodeWeight(rayOrigin, norm, n.centerL, n.weightL);
-    const float     wRight = bvhLightsNodeWeight(rayOrigin, norm, n.centerR, n.weightR);
+    const float     wLeft  = bvhLightsNodeWeight(rayOrigin, norm, n.centerL, n.weightL, n.radiusL);
+    const float     wRight = bvhLightsNodeWeight(rayOrigin, norm, n.centerR, n.weightR, n.radiusR);
+    if (wLeft + wRight <= 0.0) return vec3(0.0);
     const float     pLeft  = wLeft /(wLeft + wRight);
     const float     pRight = wRight/(wLeft + wRight);
     if(key < pLeft) {
