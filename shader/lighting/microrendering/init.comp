@@ -1,0 +1,31 @@
+#version 450
+
+layout(local_size_x = 256) in;
+
+layout(binding = 0, std430) buffer b0 { uint reuseBit[]; };
+layout(binding = 1, std430) buffer b1 { uint count; ivec4 request[]; } queue;
+layout(binding = 2, std430) buffer b2 { uint count; uint  indices[]; } freeList;
+layout(binding = 3, std430) buffer b3 { uint count; uint  ids[]; } clusters;
+layout(binding = 4, std430) buffer b4 { uint count, one1, one2, padd; uint meshletIds[]; } fineQueue;
+layout(binding = 5, std430) buffer b5 { uint fineMask[]; };
+layout(binding = 6, std430) buffer LightingQueue { uint count, one1, one2, padd; uvec2 tiles[]; } lightingQueue;
+
+void main() {
+  const uint id = gl_GlobalInvocationID.x;
+  if(id==0) {
+    queue.count    = 0u;
+    freeList.count = 0u;
+    clusters.count = 0u;
+    fineQueue.count = 0u;
+    fineQueue.one1  = 1u;
+    fineQueue.one2  = 1u;
+    lightingQueue.count = 0u;
+    lightingQueue.one1  = 1u;
+    lightingQueue.one2  = 1u;
+    }
+
+  if(id < reuseBit.length())
+    reuseBit[id] = 0u;
+  if(id < fineMask.length())
+    fineMask[id] = 0u;
+  }

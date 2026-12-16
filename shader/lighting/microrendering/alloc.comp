@@ -1,0 +1,70 @@
+#version 450
+
+#extension GL_EXT_control_flow_attributes : enable
+#extension GL_GOOGLE_include_directive    : enable
+
+#include "microrendering.glsl"
+
+#include "scene.glsl"
+#include "common.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(binding = 0, std140) uniform UboScene {
+  SceneDesc scene;
+  };
+layout(binding = 3) uniform sampler2D  depth;
+layout(binding = 4, std430) buffer b4 { uint voteTable[]; };
+layout(binding = 6, std430) buffer b7 { uint numProbes; probe probes[]; };
+layout(binding = 7, std430) buffer b8 { uint count; ivec4 request[]; } queue;
+
+int probeGridComputeLod(ivec2 fragCoord, ivec2 screenSize, float z) {
+  const int lod = probeGridComputeLod(fragCoord, screenSize, z, scene.viewProjectInv, scene.probeGridBias);
+  return max(coreLod, lod); //TODO: finer lod
+  }
+
+vec3 unprojectDepth(ivec2 fragCoord, ivec2 screenSize, const float z) {
+  const vec2  inPos = vec2(2*fragCoord+ivec2(1,1))/vec2(screenSize)-vec2(1,1);
+  const vec4  pos   = vec4(inPos.xy, z, 1);
+  const vec4  ret   = scene.viewProjectInv*pos;
+  return (ret.xyz/ret.w);
+  }
+
+ivec4 constructProbe(ivec2 fragCoord, ivec2 screenSize, int dirId) {
+  const float z       = texelFetch(depth, fragCoord, 0).x;
+  const int   lod     = probeGridComputeLod(fragCoord, screenSize, z);
+  const vec3  basePos = unprojectDepth(fragCoord, screenSize, z);
+  probeQuery pq;
+  probeQueryInitialize(pq, basePos, lod);
+  // request.comp packs the iterator after probeQueryProceed increments it.
+  probeQueryProceed(pq, dirId);
+  return ivec4(probeQueryGridPos(pq), 0);
+  }
+
+void main() {
+  const uint id          = gl_GlobalInvocationID.x;
+  const ivec2 screenSize = ivec2(textureSize(depth,0));
+
+  if(id >= voteTable.length())
+    return;
+
+  const uint vote = voteTable[id];
+  if(vote == 0u)
+    return;
+
+  voteTable[id] = 0u;
+
+  const uint capacity = uint(queue.request.length());
+  const uint idx      = atomicAdd(queue.count, 1u);
+  if(idx >= capacity) {
+    // atomicMin(queue.count, capacity);
+    return;
+    }
+
+  const uint vId      = (vote & 0x7FFFFFFF);
+  const uint threadId = vId >> 4;
+  const int  dirId    = int(vote & 0xF);
+
+  queue.request[idx] = constructProbe(ivec2(threadId % uint(screenSize.x), threadId / uint(screenSize.x)),
+                                      screenSize, dirId);
+  }

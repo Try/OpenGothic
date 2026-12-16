@@ -1,0 +1,11 @@
+#version 450
+
+layout(local_size_x = 256) in;
+
+layout(binding = 5, std430) buffer b5 { uint hashTable[]; };
+
+void main() {
+  const uint id = gl_GlobalInvocationID.x;
+  if(id < hashTable.length())
+    hashTable[id] = 0u;
+  }

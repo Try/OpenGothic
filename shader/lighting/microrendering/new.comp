@@ -1,0 +1,75 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "microrendering.glsl"
+
+layout(local_size_x = 256) in;
+
+layout(binding = 6, std430) buffer          b6 { uint numProbes; probe probes[]; };
+layout(binding = 7, std430) readonly buffer b7 { uint count; ivec4 request[]; } queue;
+layout(binding = 8, std430) buffer          b8 { uint reuseBit[]; };
+layout(binding = 9, std430) buffer          b9 { uint count; uint indices[]; } freeList;
+layout(binding = 10, std430) buffer         b10 { ProbeBounds probeBounds; ivec4 renderRequests[]; };
+layout(push_constant, std140) uniform Push { uint dbgRendering; };
+
+shared uint firstFresh;
+shared uint freshCount;
+shared uint firstReuse;
+shared uint allocationCount;
+shared ivec3 minPos, maxPos;
+
+const int MaxCoord = 0x7FFFFFFF;
+const int MinCoord = -MaxCoord - 1;
+
+void main() {
+  const uint lane = gl_LocalInvocationIndex;
+  if(dbgRendering != 0u && probeBounds.allocationCount != 0u) {
+    for(uint i = lane; i < probeBounds.allocationCount; i += gl_WorkGroupSize.x) {
+      const uint id = uint(renderRequests[i].w);
+      atomicOr(reuseBit[id / 32u], 1u << (id % 32u));
+      }
+    return;
+    }
+
+  if(lane == 0u) {
+    const uint requested = min(queue.count, uint(queue.request.length()));
+    const uint capacity  = uint(probes.length());
+    firstFresh = numProbes + 1u;
+    freshCount = min(requested, capacity - min(firstFresh, capacity));
+
+    const uint reuseCount = min(requested - freshCount, freeList.count);
+    firstReuse      = freeList.count - reuseCount;
+    allocationCount = freshCount + reuseCount;
+    numProbes       += freshCount;
+    freeList.count  = firstReuse;
+    minPos = ivec3(MaxCoord);
+    maxPos = ivec3(MinCoord);
+    }
+  barrier();
+
+  ivec3 lo = ivec3(MaxCoord);
+  ivec3 hi = ivec3(MinCoord);
+  for(uint i = lane; i < allocationCount; i += gl_WorkGroupSize.x) {
+    const uint  id  = i < freshCount ? firstFresh + i : freeList.indices[firstReuse + i - freshCount];
+    const ivec3 pos = queue.request[i].xyz;
+    probes[id] = probe(NULL, id, pos, vec4(0), vec4(0), vec4(0));
+    renderRequests[i] = ivec4(pos, int(id));
+    atomicOr(reuseBit[id / 32u], 1u << (id % 32u));
+    lo = min(lo, pos);
+    hi = max(hi, pos);
+    }
+  if(lane < allocationCount) {
+    for(int axis = 0; axis < 3; ++axis) {
+      atomicMin(minPos[axis], lo[axis]);
+      atomicMax(maxPos[axis], hi[axis]);
+      }
+    }
+  barrier();
+
+  if(lane == 0u) {
+    probeBounds.minPos = minPos;
+    probeBounds.allocationCount = allocationCount;
+    probeBounds.maxPos = ivec4(maxPos, 0);
+    }
+  }

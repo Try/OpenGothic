@@ -87,6 +87,7 @@ class Renderer final {
     void prepareFog       (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareIrradiance(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareGi        (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
+    void prepareMicrorendering(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void prepareExposure  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareEpipolar  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
 
@@ -125,6 +126,7 @@ class Renderer final {
 
     void drawRayQueryDbg  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawProbesDbg    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void drawMicrorenderingDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSurfelsDbg   (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawProbesHitDbg (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawVsmDbg       (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
@@ -244,6 +246,19 @@ class Renderer final {
       Tempest::StorageImage     probesLighting;
       Tempest::StorageImage     probesLightingPrev;
       } gi;
+
+    struct Microrendering {
+      const uint32_t            atlasDim  = 256; // sqrt(maxProbes)
+      const uint32_t            maxProbes = atlasDim*atlasDim; // 65536
+      Tempest::StorageBuffer    voteTable, hashTable, freeList;
+      Tempest::StorageBuffer    allocQueue, reuseBit;
+      Tempest::StorageBuffer    probes;
+      Tempest::StorageBuffer    visClusters;
+      Tempest::StorageBuffer    renderQueue;
+      Tempest::StorageBuffer    fineQueue, fineMask, lightingQueue;
+
+      Tempest::StorageImage     vbuffer, gbufDiff, gbufNorm;
+      } microrendering;
 
     struct {
       const Tempest::IVec2      gbufTile   = {8};
