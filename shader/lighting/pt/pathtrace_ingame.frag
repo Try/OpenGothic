@@ -188,7 +188,9 @@ float samplePointLight(vec3 norm, vec3 rayOrigin, vec3 lightPos, float range, bo
     return intensity;
 
   // Russian Roulette
+
   float prob = min(intensity / threshold, 1.0);
+
   if(randf(rngState) > prob)
     return 0;
 
@@ -240,7 +242,6 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
 
 vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
   const int numBounces = 5;
-
   Random rngState   = srand(uvec2(gl_FragCoord.xy), scene.tickCount32);
   vec3   thruput    = vec3(1);
   vec3   color      = vec3(0);
@@ -248,8 +249,14 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
   float  depth      = 0;
 
   for(int bounce=0;; ++bounce) {
-    if(dot(thruput*scene.GSunIntensity*scene.exposure, vec3(0.2126, 0.7152, 0.0722)) < 0.01)
-      break;
+
+      if(bounce > 0){
+         float prob = min(max(thruput.r, max(thruput.g, thruput.b)), 1.0);
+         if(randf(rngState) >= prob)
+            break;
+
+         thruput /= prob;
+      }
 
     if(bounce>=numBounces) {
       // return 0.5*vec4(1,0,1,depth)*scene.GSunIntensity;
