@@ -402,16 +402,9 @@ void PackedMesh::Meshlet::merge(const Meshlet& other) {
 
 
 PackedMesh::PackedMesh(const zenkit::Mesh& mesh, PkgType type) {
-  if(type==PK_VisualLnd && (Shaders::options().doSoftwareRT || Shaders::isGi3Supported())) {
-    packBVH(mesh);
-    }
-
-  if(type==PK_VisualLnd) {
-    // dbgMesh(mesh);
-    }
-
   if(type==PK_VisualLnd || type==PK_Visual) {
-    packMeshletsLnd(mesh);
+    const bool buildClas = (type == PK_VisualLnd && (Shaders::options().doSoftwareRT || Shaders::isGi3Supported()));
+    packMeshletsLnd(mesh, buildClas);
     computeBbox();
     return;
     }
@@ -548,15 +541,26 @@ void PackedMesh::packPhysics(const zenkit::Mesh& mesh, PkgType type) {
     }
   }
 
-void PackedMesh::packBVH(const zenkit::Mesh& mesh) {
-  packBVH2(mesh, bvhNodes, nullptr);
-  // packCWBVH8(mesh);
-  }
+void PackedMesh::packCLAS(const zenkit::Mesh& mesh, uint32_t material, Fragment* frag, size_t size) {
+  static constexpr size_t CLAS_SZ = 64; // Each fragment contains one or two triangles.
+  if(size > CLAS_SZ) {
+    Block block[2] = {};
+    uint32_t count = 0;
+    packBlocks(block, count, 2, frag, size);
+    for(auto& b : block)
+      packCLAS(mesh, material, b.frag, b.size);
+    return;
+    }
 
-void PackedMesh::packBVH(const zenkit::Mesh& mesh, PrimitiveHeap& heap) {
-  std::vector<BVHNode> nodes;
-  packBVH2(mesh, nodes, &heap);
-  bvhNodes2.insert(bvhNodes2.end(), nodes.begin(), nodes.end());
+  const size_t root = bvhCLASSrc.size();
+  bvhCLASRoot.push_back(root);
+  bvhCLASSrc.emplace_back();
+  BVHNode obj = {};
+  computeBbox(obj.lmin, obj.lmax, frag, size);
+  obj.left        = packBVH2(&mesh, bvhCLASSrc, frag, size, root);
+  obj.right       = material;
+  obj.padd0       = uint32_t(bvhCLASSrc.size() - root); // Treelet length including the object node.
+  bvhCLASSrc[root] = obj;
   }
 
 void PackedMesh::quadAddPrim(Fragment& f, const zenkit::Mesh& mesh, uint32_t prim0, uint32_t prim1, uint32_t iMin, uint32_t iMax) {
@@ -595,7 +599,7 @@ void PackedMesh::quadAddPrim(Fragment& f, const zenkit::Mesh& mesh, uint32_t pri
   f.ibo[3] = i1;
   }
 
-auto PackedMesh::packQuads(const zenkit::Mesh& mesh, const PrimitiveHeap* heap) -> std::vector<Fragment> {
+auto PackedMesh::packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t count) -> std::vector<Fragment> {
   auto pullVert = [&](const zenkit::Mesh& mesh, uint32_t i) {
     auto v = mesh.vertices[i];
     return Tempest::Vec3(v.x, v.y, v.z);
@@ -604,8 +608,7 @@ auto PackedMesh::packQuads(const zenkit::Mesh& mesh, const PrimitiveHeap* heap) 
   auto& ibo  = mesh.polygons.vertex_indices;
   //auto& feat = mesh.polygons.feature_indices;
   auto& mid  = mesh.polygons.material_indices;
-  const size_t count = heap ? heap->data.size() / 3 : mid.size();
-  auto primitive = [heap](size_t i) { return heap ? heap->data[i * 3].second / 3u : uint32_t(i); };
+  auto primitive = [prim](size_t i) { return prim ? prim[i].primId / 3u : uint32_t(i); };
 
   // https://www.highperformancegraphics.org/posters23/Fast_Triangle_Pairing_for_Ray_Tracing.pdf
   std::vector<HalfEdge> edgeFrag;
@@ -813,26 +816,35 @@ void PackedMesh::computeBbox(Tempest::Vec3& bbmin, Tempest::Vec3& bbmax, const F
     }
   }
 
-void PackedMesh::packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& nodes, const PrimitiveHeap* heap) {
-  auto frag = packQuads(mesh, heap);
-  if(frag.empty())
+void PackedMesh::buildLandscapeBVH(std::vector<BVHNode>& nodes, const std::vector<size_t>& roots) {
+  if(roots.empty())
     return;
 
-  if(frag.size() == 1) {
-    nodes.emplace_back();
-    const auto leaf = packBVH2(mesh, nodes, frag.data(), frag.size(), size_t(-1));
-    nodes[0].left = leaf;
-    nodes[0].lmin = frag[0].bbmin;
-    nodes[0].lmax = frag[0].bbmax;
-    } else {
-    packBVH2(mesh, nodes, frag.data(), frag.size(), size_t(-1));
+  std::vector<Fragment> frag(roots.size());
+  for(size_t i = 0; i < roots.size(); ++i) {
+    const auto& obj  = nodes[roots[i]];
+    frag[i].bbmin    = obj.lmin;
+    frag[i].bbmax    = obj.lmax;
+    frag[i].centroid = (obj.lmin + obj.lmax) / 2.f;
+    frag[i].prim0    = uint32_t(roots[i]) | BVH_ObjNode;
     }
+
+  const size_t root = nodes.size();
+  if(frag.size() == 1) {
+    auto& box = nodes.emplace_back();
+    box.left  = frag[0].prim0;
+    box.lmin  = frag[0].bbmin;
+    box.lmax  = frag[0].bbmax;
+    } else {
+    packBVH2(nullptr, nodes, frag.data(), frag.size(), 0);
+    }
+  nodes[0] = nodes[root];
   }
 
-uint32_t PackedMesh::packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& nodes,
-                              Fragment* frag, size_t size, size_t parentSz) {
-  auto pullVert = [&](const zenkit::Mesh& mesh, uint32_t i) {
-    auto v = mesh.vertices[i];
+uint32_t PackedMesh::packBVH2(const zenkit::Mesh* mesh, std::vector<BVHNode>& nodes, Fragment* frag, size_t size,
+                              size_t base) {
+  auto pullVert = [&](uint32_t i) {
+    auto v = mesh->vertices[i];
     return Tempest::Vec3(v.x, v.y, v.z);
     };
 
@@ -843,18 +855,20 @@ uint32_t PackedMesh::packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& no
 
   if(size<=1) {
     const auto& f = frag[0];
+    if(mesh == nullptr)
+      return f.prim0;
     BVHNode node = {};
     node.padd0 = 0;
     node.padd1 = f.prim0;
-    node.lmin  = pullVert(mesh, f.ibo[0]);
-    node.lmax  = pullVert(mesh, f.ibo[1]);
-    node.rmin  = pullVert(mesh, f.ibo[2]);
+    node.lmin  = pullVert(f.ibo[0]);
+    node.lmax  = pullVert(f.ibo[1]);
+    node.rmin  = pullVert(f.ibo[2]);
     node.lmax -= node.lmin;
     node.rmin -= node.lmin;
 
-    const size_t nId = nodes.size();
+    const size_t nId = nodes.size() - base;
     if(true && frag[0].prim1!=0xFFFFFFFF) {
-      node.rmax  = pullVert(mesh, f.ibo[3]);
+      node.rmax = pullVert(f.ibo[3]);
       node.rmax -= node.lmin;
       nodes.emplace_back(node);
       return uint32_t(nId | BVH_Tri2Node);
@@ -874,23 +888,18 @@ uint32_t PackedMesh::packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& no
   nodes.emplace_back(); //reserve memory
 
   BVHNode node = {};
-  node.left  = packBVH2(mesh, nodes, block[0].frag, block[0].size, size);
-  node.right = packBVH2(mesh, nodes, block[1].frag, block[1].size, size);
+  node.padd0 = BVH_BoxNode; // Mark child pointers for linear CPU relocation.
+  node.left  = packBVH2(mesh, nodes, block[0].frag, block[0].size, base);
+  node.right = packBVH2(mesh, nodes, block[1].frag, block[1].size, base);
   node.lmin  = block[0].bbmin;
   node.lmax  = block[0].bbmax;
   node.rmin  = block[1].bbmin;
   node.rmax  = block[1].bbmax;
   nodes[nId] = node;
-  /*
-  if(size<=16 && parentSz>16) {
-    paintBvh(nodes.data(), (nId | BVH_BoxNode), counter);
-    ++counter;
-    }
-  */
-  return uint32_t(nId | BVH_BoxNode);
+  return uint32_t((nId - base) | BVH_BoxNode);
   }
 
-void PackedMesh::packMeshletsLnd(const zenkit::Mesh& mesh) {
+void PackedMesh::packMeshletsLnd(const zenkit::Mesh& mesh, bool buildClas) {
   auto& ibo  = mesh.polygons.vertex_indices;
   auto& feat = mesh.polygons.feature_indices;
   auto& mid  = mesh.polygons.material_indices;
@@ -931,7 +940,8 @@ void PackedMesh::packMeshletsLnd(const zenkit::Mesh& mesh) {
   indices8.reserve(ibo.size());
   meshletBounds.reserve(prim.size()/MaxPrim);
   for(size_t i=0; i<prim.size();) {
-    const auto mId = prim[i].mat;
+    const auto mId   = prim[i].mat;
+    const auto first = i;
 
     heap.clear();
     for(; i<prim.size() && prim[i].mat==mId; ++i) {
@@ -949,10 +959,11 @@ void PackedMesh::packMeshletsLnd(const zenkit::Mesh& mesh) {
     if(heap.size()==0)
       continue;
 
-    // Each primitive still occupies three consecutive entries before buildMeshlets sorts the heap.
-    size_t bvhOffset = bvhNodes2.size();
-    if(Shaders::isGi3Supported()) {
-      packBVH(mesh, heap);
+    const size_t bvhOffset = bvhCLASRoot.size();
+    if(buildClas) {
+      auto frag = packQuads(mesh, prim.data() + first, i - first);
+      if(!frag.empty())
+        packCLAS(mesh, mId, frag.data(), frag.size());
       }
 
     std::vector<Meshlet> meshlets = buildMeshlets(&mesh,nullptr,heap,used);
@@ -966,7 +977,7 @@ void PackedMesh::packMeshletsLnd(const zenkit::Mesh& mesh) {
       i.flush(vertices,indices,indices8,meshletBounds,mesh);
     pack.iboLength = indices.size() - pack.iboOffset;
     pack.bvhOffset = bvhOffset;
-    pack.bvhLength = bvhNodes2.size() - bvhOffset;
+    pack.bvhLength = bvhCLASRoot.size() - bvhOffset;
     if(pack.iboLength>0)
       subMeshes.push_back(std::move(pack));
     //dbgUtilization(meshlets);

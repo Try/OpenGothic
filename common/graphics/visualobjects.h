@@ -59,8 +59,9 @@ class VisualObjects final {
 
     Item   get(const StaticMesh& mesh, const Material& mat, size_t iboOffset, size_t iboLength, bool staticDraw);
     Item   get(const AnimMesh& mesh,   const Material& mat, size_t iboOff, size_t iboLen, const InstanceStorage::Id& anim);
-    Item   get(const StaticMesh& mesh, const Material& mat, size_t iboOff, size_t iboLen, const PackedMesh::Cluster* cluster,
-               const PackedMesh::BVHNode* bvhNode, size_t bvhLen, DrawCommands::Type type);
+    Item   get(const StaticMesh& mesh, const Material& mat, size_t iboOff, size_t iboLen,
+               const PackedMesh::Cluster* cluster, const PackedMesh::BVHNode* nodes, const size_t* clasRoot,
+               size_t clasRootNum, DrawCommands::Type type);
 
     InstanceStorage::Id alloc(size_t size);
     bool                realloc(InstanceStorage::Id& id, size_t size);
@@ -70,6 +71,7 @@ class VisualObjects final {
     const DrawCommands& drawCommands() const { return drawCmd; }
     const DrawBuckets&  drawBuckets()  const { return bucketsMem; };
 
+    auto landscapeBvh() const -> const Tempest::StorageBuffer& { return landscapeGpu; }
     void preFrameUpdate ();
     void prepareGlobals (Tempest::Encoder<Tempest::CommandBuffer>& cmd, uint8_t fId);
     void postFrameupdate();
@@ -152,6 +154,7 @@ class VisualObjects final {
     DrawCommands               drawCmd;
 
     std::vector<PackedMesh::BVHNode> landscapeCpu;
+    std::vector<size_t>              landscapeRoots;
     Tempest::StorageBuffer           landscapeGpu;
 
     std::vector<Object>        objects;

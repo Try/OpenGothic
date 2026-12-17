@@ -7,7 +7,7 @@
 - Never declare descriptors in any header file, including shared GLSL includes. Declare shader bindings in the shader entry point files.
 - Prefer private nested types for helper classes used by a single parent class.
 - Avoid nesting a struct inside an already nested type. Declare the helper alongside that type in the enclosing class.
-- Declare translation-unit-private functions at file scope with `static`.
+- Declare translation-unit-private functions at file scope with `static` before any class method definitions.
 - Avoid recursive lambdas. Use a named function for recursive traversal.
 - Use existing constants directly at the point of use. Avoid local `constexpr` aliases that only rename them.
 - In UI code, include the headers for the UI controls you use directly.

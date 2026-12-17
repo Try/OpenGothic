@@ -76,13 +76,14 @@ class PackedMesh {
 
     std::vector<SubMesh>  subMeshes;
     std::vector<Cluster>  meshletBounds;
-    std::vector<BVHNode>  bvhNodes2;
+    std::vector<BVHNode>  bvhCLASSrc;
+    std::vector<size_t>   bvhCLASRoot; // Untagged BVH_ObjNode offsets in bvhCLASSrc.
 
     std::vector<uint32_t> verticesId; // only for morph meshes
     bool                  isUsingAlphaTest = true;
 
-    // sw-raytracing
-    std::vector<BVHNode>  bvhNodes;
+    //FIXME: move into dedicated scene builder
+    static void buildLandscapeBVH(std::vector<BVHNode>& nodes, const std::vector<size_t>& roots);
 
     PackedMesh(const zenkit::MultiResolutionMesh& mesh, PkgType type);
     PackedMesh(const zenkit::Mesh& mesh, PkgType type);
@@ -167,20 +168,19 @@ class PackedMesh {
 
     // bvh
     static void quadAddPrim(Fragment& f, const zenkit::Mesh& shp, uint32_t prim0, uint32_t prim1, uint32_t iMin, uint32_t iMax);
-    static auto packQuads(const zenkit::Mesh& mesh, const PrimitiveHeap* heap) -> std::vector<Fragment>;
+    static auto packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t count) -> std::vector<Fragment>;
 
     static auto findNodeSplit(const Fragment* frag, size_t size, const bool useSah) -> std::pair<uint32_t, float>;
     static auto findNodeSplitSah(Fragment* frag, size_t size) -> std::pair<uint32_t, bool>;
     static void packBlocks(Block* out, uint32_t& outSz, uint8_t destSz, Fragment* frag, size_t size);
     static void computeBbox(Tempest::Vec3& bbmin, Tempest::Vec3& bbmax, const Fragment* frag, size_t size);
-    void        packBVH(const zenkit::Mesh& mesh);
-    void        packBVH(const zenkit::Mesh& mesh, PrimitiveHeap& heap);
+    void        packCLAS(const zenkit::Mesh& mesh, uint32_t material, Fragment* frag, size_t size);
 
-    void     packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& nodes, const PrimitiveHeap* heap);
-    uint32_t packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& nodes, Fragment* frag, size_t size, size_t parentSz);
+    static uint32_t packBVH2(const zenkit::Mesh* mesh, std::vector<BVHNode>& nodes, Fragment* frag, size_t size,
+                             size_t base);
 
     //
-    void   packMeshletsLnd(const zenkit::Mesh& mesh);
+    void   packMeshletsLnd(const zenkit::Mesh& mesh, bool buildClas);
     void   packMeshletsObj(const zenkit::MultiResolutionMesh& mesh, PkgType type,
                            const std::vector<SkeletalData>* skeletal);
 

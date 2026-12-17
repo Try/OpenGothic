@@ -961,7 +961,9 @@ void Renderer::drawSwRT(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const Wor
     return;
 
   const auto& scene     = wview.sceneGlobals();
-  const auto& bvh       = wview.landscape().bvh();
+  const auto& bvh       = wview.landscapeBvh();
+  if(bvh.isEmpty())
+    return;
   const auto  originLwc = scene.originLwc;
 
   if(swrt.outputImage.size()!=zbuffer.size()) {
@@ -2395,7 +2397,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   const uint32_t gbufferSize  = microrendering.atlasDim * visTileSize;
 
   const auto& scene = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
-  const auto& bvh   = wview.landscape().bvh();
+  const auto& bvh   = wview.landscapeBvh();
   if(bvh.isEmpty())
     return;
 

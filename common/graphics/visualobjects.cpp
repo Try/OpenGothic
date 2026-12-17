@@ -276,9 +276,9 @@ VisualObjects::Item VisualObjects::get(const AnimMesh& mesh, const Material& mat
   return Item(*this, id);
   }
 
-VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& mat,
-                                       size_t iboOff, size_t iboLen, const PackedMesh::Cluster* cluster,
-                                       const PackedMesh::BVHNode* bvhNode, size_t bvhLen,
+VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& mat, size_t iboOff, size_t iboLen,
+                                       const PackedMesh::Cluster* cluster, const PackedMesh::BVHNode* nodes,
+                                       const size_t* clasRoot, size_t clasRootNum,
                                        DrawCommands::Type type) {
   // return Item();
   // 64x64 meshlets
@@ -295,16 +295,34 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
   obj.bucketId  = bucketsMem.alloc(mat, mesh);
   obj.cmdId     = drawCmd.commandId(mat, type, obj.bucketId.toInt());
   obj.clusterId = clusterId(cluster, iboOff/PackedMesh::MaxInd, iboLen/PackedMesh::MaxInd, obj.bucketId.toInt(), obj.cmdId);
-  // obj.bvhId     = 0;
   obj.alpha     = mat.alpha;
   obj.timeShift = -scene.tickCount;
 
-  if(type == DrawCommands::Landscape && bvhLen > 0) {
-    landscapeCpu.insert(landscapeCpu.end(), bvhNode, bvhNode + bvhLen);
-    }
-
   if(obj.isEmpty())
     return Item(); // null command
+
+  if(type == DrawCommands::Landscape && clasRootNum > 0) {
+    if(landscapeCpu.empty())
+      landscapeCpu.emplace_back(); // Traversal starts at box zero.
+    const auto base = landscapeCpu.size();
+    const auto last = clasRoot[clasRootNum - 1];
+    landscapeCpu.insert(landscapeCpu.end(), nodes + clasRoot[0], nodes + last + nodes[last].padd0);
+    for(size_t i = 0; i < clasRootNum; ++i) {
+      const auto root = uint32_t(base + (clasRoot[i] - clasRoot[0]));
+      landscapeRoots.push_back(root);
+      auto& header = landscapeCpu[root];
+      header.left += root;
+      header.right = obj.bucketId.toInt();
+      for(uint32_t j = 1; j < header.padd0; ++j) {
+        auto& node = landscapeCpu[root + j];
+        if(node.padd0 == PackedMesh::BVH_BoxNode) {
+          node.left += root;
+          node.right += root;
+          }
+        }
+      }
+    }
+
   updateRtAs(id);
   return Item(*this, id);
   }
@@ -472,6 +490,12 @@ void VisualObjects::prepareGlobals(Encoder<CommandBuffer>& enc, uint8_t fId) {
   }
 
 void VisualObjects::preFrameUpdate() {
+  if(!landscapeRoots.empty()) {
+    PackedMesh::buildLandscapeBVH(landscapeCpu, landscapeRoots);
+    landscapeGpu = Resources::ssbo(landscapeCpu.data(), landscapeCpu.size() * sizeof(landscapeCpu[0]));
+    landscapeRoots.clear();
+    }
+
   preFrameUpdateWind();
   preFrameUpdateMorph();
   }
