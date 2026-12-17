@@ -484,27 +484,19 @@ bool Npc::resetPositionToTA() {
     return false;
 
   invent.clearSlot(*this,"",currentInteract!=nullptr);
-  if(!isPlayer())
-    setInteraction(nullptr,true);
-
-  // return monsters to their way-points
-  // if(routines.empty() && !isPlayer())
-  //   return currentTaPoint()!=nullptr;
-
-  attachToPoint(nullptr);
-  // sleeping queues AI_StopProcessInfos before Wld_SetTime: the player's queue must survive to close the dialog
-  if(!isPlayer())
-    clearAiQueue();
-
-  if(!isDead) {
-    // the player keeps using its mob (e.g. the bed while Wld_SetTime runs from the sleep dialog)
-    if(currentInteract == nullptr)
-      visual.stopAnim(*this, "");
-    clearState(true);
-    }
 
   if(isPlayer())
     return true;
+
+  setInteraction(nullptr, true);
+  attachToPoint(nullptr);
+  clearAiQueue();
+
+  if(!isDead) {
+    if(currentInteract != nullptr)
+      visual.stopAnim(*this, "");
+    clearState(true);
+    }
 
   auto at = currentTaPoint();
   if(at==nullptr)
