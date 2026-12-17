@@ -31,16 +31,20 @@ bool RtScene::isUpdateRequired() const {
   }
 
 uint32_t RtScene::aquireBucketId(const Material& mat, const StaticMesh& mesh) {
-  for(size_t i=build.tex.size(); i>0; ) {
-    --i;
-    if(mat.tex!=build.tex[i] || &mesh.vbo!=build.vbo[i] || &mesh.ibo!=build.ibo[i])
-      continue;
-    return uint32_t(i);
-    }
+
+  auto bKey = BucketKey{mat.tex, &mesh};
+  auto index = build.bucketIds.find(bKey);
+  if(index != build.bucketIds.end())
+    return index->second;
+
+
   build.tex.push_back(mat.tex);
   build.vbo.push_back(&mesh.vbo);
   build.ibo.push_back(&mesh.ibo);
-  return uint32_t(build.tex.size()-1);
+  uint32_t id = build.tex.size() - 1;
+  build.bucketIds.emplace(bKey, id);
+  return id;
+  ;
   }
 
 void RtScene::addInstance(const Matrix4x4& pos, const AccelerationStructure& blas,
@@ -141,5 +145,6 @@ void RtScene::buildTlas() {
   tlas   = device.tlas(build.inst);
 
   build = Build();
+  
   }
 

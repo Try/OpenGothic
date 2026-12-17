@@ -5,6 +5,7 @@
 #include <Tempest/StorageBuffer>
 #include <Tempest/Texture2d>
 #include <vector>
+#include <unordered_map>
 #include "graphics/material.h"
 
 class StaticMesh;
@@ -55,17 +56,41 @@ class RtScene {
       std::vector<RtObjectDesc>        rtDesc;
       };
 
+
+    struct BucketKey {
+      const Tempest::Texture2d* tex;
+      const StaticMesh*         mesh;
+      bool                      operator==(const BucketKey& other) const = default;
+      };
+
+    struct BucketHasher {
+      std::size_t operator()(const BucketKey& k) const{
+        std::hash<const void*> hash;
+
+        return ((hash(k.tex) ^ (hash(k.mesh) << 1)) >> 1);
+        }
+      };
+
+
+
     struct Build {
       std::vector<const Tempest::Texture2d*>     tex;
       std::vector<const Tempest::StorageBuffer*> vbo;
       std::vector<const Tempest::StorageBuffer*> ibo;
 
-      std::vector<RtObjectDesc>                  rtDesc;
-      std::vector<Tempest::RtInstance>           inst;
+      std::vector<RtObjectDesc>        rtDesc;
+      std::vector<Tempest::RtInstance> inst;
 
-      BuildBlas                                  staticOpaque;
-      BuildBlas                                  staticAt;
+
+
+      BuildBlas staticOpaque;
+      BuildBlas staticAt;
+
+      std::unordered_map<BucketKey, uint32_t, BucketHasher> bucketIds;
       };
+
+
+
 
     uint32_t aquireBucketId(const Material& mat, const StaticMesh& mesh);
     void     addInstance(const BuildBlas& build, Tempest::AccelerationStructure& blas, Tempest::RtInstanceFlags flags);
@@ -79,5 +104,6 @@ class RtScene {
 
     mutable bool                   needToUpdate = true;
     bool         inGamePt     = false;
+
   };
 
