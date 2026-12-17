@@ -112,8 +112,10 @@ void RtScene::addInstance(const BuildBlas& ctx, Tempest::AccelerationStructure& 
   }
 
 void RtScene::setInGamePt(bool isInGamePt){
+  if(isInGamePt != inGamePt)
+    needToUpdate = true;
   inGamePt = isInGamePt;
-  needToUpdate = true;
+  
   }
 
 void RtScene::buildTlas() {
