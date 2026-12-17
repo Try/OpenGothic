@@ -14,30 +14,13 @@
 #include "scene.glsl"
 #include "common.glsl"
 
-#ifdef PT_NRD
-  #extension GL_EXT_control_flow_attributes : require
-  // NRD 4.18 uses HLSL [flatten], GLSL requires [[flatten]].
-  #define flatten [flatten]
-  #define NRD_GLSL
-  #include "NRD.hlsli"
-  #undef flatten
-  #include "lighting/pt/pt_signal.glsl"
-  float hitDist = NRD_FP16_MAX;
-#endif
-
 const vec3  groundAlbedo = vec3(0.3f); // testing
 
 layout(location = 0) in  vec2 inUV;
 layout(location = 0) out vec4 outColor;
-#ifdef PT_NRD
-  layout(location = 1) out vec4  outNormalRoughness;
-  layout(location = 2) out float outViewZ;
-  layout(location = 3) out vec4 outMotionVectors;
-  layout(location = 4) out vec4 outSurface;
-#endif
+
 layout(std140, push_constant) uniform Push {
   uint frameId;
-  int numBounces;
   };
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
@@ -225,9 +208,8 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
       }
 
     const PTreeNode n      = bvhData.node[node & 0x0FFFFFFF];
-    const float     wLeft  = bvhLightsNodeWeight(rayOrigin, norm, n.centerL, n.weightL, n.radiusL);
-    const float     wRight = bvhLightsNodeWeight(rayOrigin, norm, n.centerR, n.weightR, n.radiusR);
-    if (wLeft + wRight <= 0.0) return vec3(0.0);
+    const float     wLeft  = bvhLightsNodeWeight(rayOrigin, norm, n.centerL, n.weightL);
+    const float     wRight = bvhLightsNodeWeight(rayOrigin, norm, n.centerR, n.weightR);
     const float     pLeft  = wLeft /(wLeft + wRight);
     const float     pRight = wRight/(wLeft + wRight);
     if(key < pLeft) {
@@ -251,6 +233,7 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
   }
 
 vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
+  const int numBounces = 5;
 
   Random rngState   = srand(uvec2(gl_FragCoord.xy), scene.tickCount32);
   vec3   thruput    = vec3(1);
@@ -292,14 +275,6 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
       break;
       }
 
-    #ifdef PT_NRD
-      if(bounce==0) {
-        outNormalRoughness = NRD_FrontEnd_PackNormalAndRoughness(hit.norm, 1.0, 0.0);
-        outSurface = vec4(hit.diff.rgb, hit.water ? 0.0 : 1.0);
-        }
-      if(bounce==1)
-        hitDist = hit.rayT;
-    #endif
     if(underWater) {
       thruput *= waterTransmittance(hit.rayT);
       }
@@ -370,39 +345,20 @@ vec2 halton(uint index) {
   }
 
 void main() {
-  #ifdef PT_NRD
-    const vec2 subpixel = vec2(0);
-  #else
-    const vec2 subpixel = (halton(srand(uvec2(gl_FragCoord.xy),frameId).state)-0.5) * scene.screenResInv;
-  #endif
+  const vec2 subpixel = (halton(srand(uvec2(gl_FragCoord.xy),frameId).state)-0.5) * scene.screenResInv;
 
-  // Keep the ray direction independent of large world-space translations.
-  const vec2 uv         = inUV + subpixel;
-  const vec4 s          = scene.viewProjectLwcInv * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
-  const vec3 nearOffset = s.xyz/s.w;
-  const vec3 origin     = scene.camPos + nearOffset;
-  const vec3 dir        = normalize(nearOffset);
+  const mat4 inv = scene.viewProjectInv;
+  const vec2 uv  = inUV + subpixel;
+  const vec4 s   = inv*vec4(uv * 2.0 - 1.0, 0.0, 1);
+  const vec4 e   = inv*vec4(uv * 2.0 - 1.0, 1.0, 1);
 
-  #ifdef PT_NRD
-    originGrad    = mat2x3(dFdx(nearOffset), dFdy(nearOffset));
-    directionGrad = mat2x3(dFdx(dir), dFdy(dir));
-  #endif
+  const vec3 origin = s.xyz/s.w;
+  const vec3 dir    = normalize(e.xyz/e.w - origin);
+
   const vec4 pt = pathtrace(origin, dir);
   if(pt.a==0)
     discard;
 
-  #ifdef PT_NRD
-    
-    vec3 lighting = pt.rgb * PtRadianceScale//RELAX computes variance using FP16 whose max value is 65504, so we scale down the radiance here
-    / ptDiffuseFactor(outSurface);// Remove albedo before denoising
-    outColor = RELAX_FrontEnd_PackRadianceAndHitDist(lighting, hitDist, true);
-    outMotionVectors = vec4(0.0);//zeroes, only for static
-    vec3 hitPos = origin + dir * pt.a;
-    vec4 clip = scene.viewProject * vec4(hitPos, 1.0);
-    outViewZ = clip.w;
-    gl_FragDepth = clip.z / clip.w;
-  #else
-    outColor = vec4(pt.rgb * scene.exposure, 1.0/(frameId+1.0));
-    gl_FragDepth = nonLinearDepth(pt.a, scene.clipInfo);
-  #endif
+  outColor = vec4(pt.rgb * scene.exposure, 1.0/(frameId+1.0));
+  gl_FragDepth = nonLinearDepth(pt.a, scene.clipInfo);
   }

@@ -8,10 +8,18 @@ const uint BVH_BoxNode   = 0x10000000;
 const uint BVH_LightNode = 0x40000000;
 
 struct PTreeNode {
+#ifdef PT_REFERENCE
   vec3  centerL; float weightL;
-  float radiusL; uint pad0; uint pad1;   uint  ptrL;
+  uvec3 padd0;   uint  ptrL;
   vec3  centerR; float weightR;
-  float radiusR; uint pad2; uint pad3; uint  ptrR;
+  uvec3 padd1;   uint  ptrR;
+#else
+  // The in-game tree stores both radii in the reference node's padding.
+  vec3  centerL; float weightL;
+  float radiusL; uint pad0; uint pad1; uint ptrL;
+  vec3  centerR; float weightR;
+  float radiusR; uint pad2; uint pad3; uint ptrR;
+#endif
   };
 
 struct BVHNode {
@@ -31,6 +39,13 @@ bool bvhIntersectBox(vec3 point, vec3 lo, vec3 hi){
 
 float grayscale(vec3 color) {
   return dot(color, vec3(0.2125, 0.7154, 0.0721));
+  }
+
+float bvhLightsNodeWeight(const vec3 wpos, const vec3 norm, const vec3 cen, float wFlux) {
+  vec3  dlen                = wpos - cen;
+  float distSq              = max(dot(dlen, dlen), 0.0001f);
+  float distanceAttenuation = 1.0 / distSq;
+  return distanceAttenuation * wFlux;
   }
 
 float bvhLightsNodeWeight(const vec3 wpos, const vec3 norm, const vec3 cen, float wFlux, float radius) {

@@ -247,23 +247,20 @@ void Shaders::compileShaders() noexcept {
     state.setZTestMode    (RenderState::ZTestMode::Always);
     state.setZWriteEnabled(true);
 
-    auto sh = GothicShader::get(string_frm("triangle_uv",".vert.sprv"));
+    auto sh = GothicShader::get("triangle_uv.vert.sprv");
     auto vs = device.shader(sh.data,sh.len);
-    //todo: for testing, need separated shaders
-    sh      = GothicShader::get(string_frm("pathtrace_ingame",".frag.sprv"));
-    auto fs = device.shader(sh.data,sh.len);
-
 #ifdef OPENGOTHIC_ENABLE_NRD
-    sh = GothicShader::get(string_frm("pathtrace_nrd", ".frag.sprv"));
-    auto fsNrd = device.shader(sh.data, sh.len);
-
-    // NRD w/o blending
-    rtPathtraceNrd = device.pipeline(Triangles, state, vs, fsNrd);
+    // RELAX owns the temporal history of the noisy single-frame input.
+    sh                   = GothicShader::get("pathtrace_ingame_nrd.frag.sprv");
+    rtPathtraceIngameNrd = device.pipeline(Triangles, state, vs, device.shader(sh.data, sh.len));
 #endif
 
     state.setBlendSource(RenderState::BlendMode::SrcAlpha);
     state.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
-    rtPathtrace = device.pipeline(Triangles,state,vs,fs);
+    sh                = GothicShader::get("pathtrace.frag.sprv");
+    rtPathtrace       = device.pipeline(Triangles, state, vs, device.shader(sh.data, sh.len));
+    sh                = GothicShader::get("pathtrace_ingame.frag.sprv");
+    rtPathtraceIngame = device.pipeline(Triangles, state, vs, device.shader(sh.data, sh.len));
     }
 
   if(isGi3Supported()) {

@@ -36,6 +36,7 @@ class CommandLine {
     bool                isValidationMode()  const { return isDebug;      }
     bool                isWindowMode()      const { return isWindow;     }
     bool                isRayQuery()        const { return isRQuery;     }
+    bool                isPathTrace()       const { return isPt;         }
     GiMethod            isRtGi()            const { return isGi;         }
     bool                isMeshShading()     const { return isMeshSh;     }
     bool                isBindless()        const { return isBindlessSh; }
@@ -72,6 +73,7 @@ class CommandLine {
     bool                isMeshSh      = true;
 #endif
     bool                isBindlessSh  = true;
+    bool                isPt          = false;
     GiMethod            isGi          = GiMethod::None;
     ShadowMethod        shadowEnable  = ShadowMethod::None;
     ShadowMethod        shadowDisable = ShadowMethod::None;

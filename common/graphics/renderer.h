@@ -148,7 +148,7 @@ class Renderer final {
     void toggleGi();
     void toggleVsm();
     void toggleRtsm();
-    void togglePathtrace(int numBounces = 5);
+    void togglePathtrace();
     void resetPathtrace();
 
     struct Settings {
@@ -180,7 +180,7 @@ class Renderer final {
       float vsmMipBias = 0.25; // TODO: set to lower, eventually
       bool nrdEnabled = false;
 
-      int ptBounces = 5;
+      int ptBounces = 0;
       } settings;
 
     Frustrum                  frustrum[SceneGlobals::V_Count];
@@ -297,6 +297,7 @@ class Renderer final {
 #ifdef OPENGOTHIC_ENABLE_NRD
       std::optional<NrdDenoiser> denoiser;
 #endif
+      bool                       reference = false;
       uint32_t                   numFrames = 0;
       Tempest::Matrix4x4         mvpLast;
       } pt;

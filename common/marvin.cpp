@@ -149,9 +149,8 @@ Marvin::Marvin() {
     {"toggle gi",                  C_ToggleGI},
     {"toggle vsm",                 C_ToggleVsm},
     {"toggle rtsm",                C_ToggleRtsm},
-    {"toggle pathtrace %d",        C_TogglePathtrace},
     {"toggle pathtrace",           C_TogglePathtrace},
-  };
+    };
   }
 
 Marvin::CmdVal Marvin::isMatch(std::string_view inp, const Cmd& cmd) const {
@@ -475,13 +474,7 @@ bool Marvin::exec(std::string_view v) {
       Gothic::inst().toggleRtsm();
       return true;
     case C_TogglePathtrace:
-      int numBounces = 5;
-      if (!ret.argv[0].empty())
-      {
-        if(!fromString(ret.argv[0], numBounces))
-          return false;
-      }
-      Gothic::inst().togglePathtrace(numBounces);
+      Gothic::inst().togglePathtrace();
       return true;
     }
 

@@ -362,8 +362,13 @@ add_shader(surf_raycast.comp         lighting/surfels/surf_raycast.comp)
 add_shader(surf_lighting.comp        lighting/surfels/surf_lighting.comp)
 
 # Pathtracing
-add_shader(pathtrace.frag        lighting/pt/pathtrace.frag -DRAY_QUERY -DRAY_QUERY_AT)
-add_shader(pathtrace_ingame.frag        lighting/pt/pathtrace_ingame.frag -DRAY_QUERY -DRAY_QUERY_AT)
+add_shader(pathtrace.frag            lighting/pt/pathtrace.frag        -DRAY_QUERY -DRAY_QUERY_AT -DPT_REFERENCE)
+add_shader(pathtrace_ingame.frag     lighting/pt/pathtrace_ingame.frag -DRAY_QUERY -DRAY_QUERY_AT)
+if(OPENGOTHIC_ENABLE_NRD)
+  add_shader(copy_nrd.frag           copy.frag -DPT_NRD)
+  add_shader(pathtrace_ingame_nrd.frag lighting/pt/pathtrace_ingame.frag -DRAY_QUERY -DRAY_QUERY_AT -DPT_NRD
+             "-I${CMAKE_SOURCE_DIR}/lib/NRD/Shaders")
+endif()
 
 add_shader(lights_morton.comp    lighting/lightstree/lights_morton.comp)
 add_shader(lights_topology.comp  lighting/lightstree/lights_topology.comp)

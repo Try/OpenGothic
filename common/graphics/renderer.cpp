@@ -9,6 +9,7 @@
 #include "ui/inventorymenu.h"
 #include "ui/videowidget.h"
 #include "camera.h"
+#include "commandline.h"
 #include "gothic.h"
 #include "utils/string_frm.h"
 
@@ -110,15 +111,20 @@ Renderer::~Renderer() {
   }
 
 void Renderer::setupSettings() {
-  const bool nrdEnabled = Gothic::settingsGetI("RENDERER_D3D","zPathTraceNRD")!=0;
-  if(settings.nrdEnabled!=nrdEnabled) {
-    settings.nrdEnabled = nrdEnabled;
-#ifdef OPENGOTHIC_ENABLE_NRD
-    resetPathtrace();
-#else
-    if(nrdEnabled)
+  const bool supported  = Shaders::options().doRayQuery && Shaders::isLightsTreeSupported() &&
+                          Resources::device().properties().hasAttachFormat(Tempest::RGBA16F);
+  const bool enabled    = supported && (pt.reference || CommandLine::inst().isPathTrace());
+  const int  bounces    = std::max(1, Gothic::settingsGetI("RENDERER_D3D", "zPathTraceBounces"));
+  const bool nrdEnabled = Gothic::settingsGetI("RENDERER_D3D", "zPathTraceNRD") != 0;
+  if(settings.pathTraceEnabled != enabled || settings.ptBounces != bounces || settings.nrdEnabled != nrdEnabled) {
+#ifndef OPENGOTHIC_ENABLE_NRD
+    if(nrdEnabled && !settings.nrdEnabled)
       Log::i("Ignoring zPathTraceNRD: OpenGothic was built without NRD");
 #endif
+    settings.pathTraceEnabled = enabled;
+    settings.ptBounces        = bounces;
+    settings.nrdEnabled       = nrdEnabled;
+    resetPathtrace();
     }
 
   settings.zEnvMappingEnabled = Gothic::settingsGetI("ENGINE","zEnvMappingEnabled")!=0;
@@ -184,9 +190,6 @@ void Renderer::setupSettings() {
     settings.giMethod = GiMethod::None;
     }
 
-  if(settings.pathTraceEnabled && !Shaders::options().doRtScene)
-    settings.pathTraceEnabled = false;
-
   resetSkyFog();
   resetShadowmap();
   }
@@ -245,9 +248,8 @@ void Renderer::toggleRtsm() {
   setShadowMethod(settings.shadowMethod==ShadowMethod::SoftwareRayTracing ? ShadowMethod::ShadowMap : ShadowMethod::SoftwareRayTracing);
   }
 
-void Renderer::togglePathtrace(int numBounces) {
-  settings.pathTraceEnabled = !settings.pathTraceEnabled;
-  settings.ptBounces        = numBounces;
+void Renderer::togglePathtrace() {
+  pt.reference = !pt.reference;
   resetPathtrace();
   setupSettings();
   }
@@ -2722,21 +2724,13 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
   if(wview.sceneGlobals().rtScene.tlas.isEmpty())
     return;
 
-  if(!Resources::device().properties().hasAttachFormat(Tempest::RGBA16F))
-    return;
-
-  static bool enable = true;
-  if(!enable)
-    return;
-
-  if(!settings.pathTraceEnabled)
-    return;
-
   auto& device = Resources::device();
+  const bool reference = pt.reference;
 #ifdef OPENGOTHIC_ENABLE_NRD
-  if(settings.nrdEnabled && !pt.denoiser && device.properties().render.maxColorAttachments>=5)
+  const bool enableNrd = !reference && settings.nrdEnabled && device.properties().render.maxColorAttachments >= 5;
+  if(enableNrd && !pt.denoiser)
     pt.denoiser.emplace();
-  const bool useNrd = settings.nrdEnabled && pt.denoiser && pt.denoiser->isValid();
+  const bool useNrd = enableNrd && pt.denoiser->isValid();
 #else
   const bool useNrd = false;
 #endif
@@ -2798,8 +2792,11 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
     cmd.setFramebuffer({{pt.frame, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, 1, Tempest::Preserve});
     }
   auto& scene = wview.sceneGlobals();
-  cmd.setDebugMarker("Pathtrace");
-  cmd.setPushData(push);
+  cmd.setDebugMarker(reference ? "Pathtrace reference" : "Pathtrace in-game");
+  if(reference)
+    cmd.setPushData(push.numFrames);
+  else
+    cmd.setPushData(push);
   cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
   //cmd.setBinding(1, zbuffer);
   cmd.setBinding(2, sky.irradianceLut);
@@ -2813,7 +2810,10 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
   cmd.setBinding(9, scene.rtScene.vbo);
   cmd.setBinding(10,scene.rtScene.ibo);
   cmd.setBinding(11,scene.rtScene.rtDesc);
-  cmd.setPipeline(useNrd ? shaders.rtPathtraceNrd : shaders.rtPathtrace);
+  if(reference)
+    cmd.setPipeline(shaders.rtPathtrace);
+  else
+    cmd.setPipeline(useNrd ? shaders.rtPathtraceIngameNrd : shaders.rtPathtraceIngame);
   cmd.draw(nullptr, 0, 3);
 
   const Tempest::StorageImage* denoised = nullptr;

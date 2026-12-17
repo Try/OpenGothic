@@ -45,9 +45,12 @@ void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery, inout Random rng) {
   }
 
 float rayQueryProceedShadow(const vec3 rayOrigin, const vec3 rayDirection, float tMax, inout Random rngState) {
+#ifdef PT_INGAME
+  uint  flags = RayFlagsShadow;
+#else
   // CullBack due to vegetation
-  //uint  flags = gl_RayFlagsSkipAABBEXT | gl_RayFlagsCullBackFacingTrianglesEXT;
-  uint flags = RayFlagsShadow;
+  uint  flags = gl_RayFlagsSkipAABBEXT | gl_RayFlagsCullBackFacingTrianglesEXT;
+#endif
   float tMin  = 1;
   if(tMax<=tMin)
     return 1;
@@ -65,10 +68,6 @@ float rayQueryProceedShadow(const vec3 rayOrigin, const vec3 rayDirection, float
 float rayQueryProceedShadow(const vec3 rayOrigin, const vec3 rayDirection, inout Random rngState) {
   return rayQueryProceedShadow(rayOrigin, rayDirection, TMax, rngState);
   }
-
-// float rayQueryProceedShadowFirstExit(const vec3 rayOrigin, const vec3 rayDirection, float tMax, inout Random rngState){
-  
-// }
 
 HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection, float mipOverride, uint mask, inout Random rngState) {
   // CullBack due to vegetation

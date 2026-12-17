@@ -4,8 +4,8 @@
 #define RAY_QUERY_AT
 
 #define SOFT_SHADOW
-// #define RESCALE
 #define LOCAL_LIGHTS
+#define PT_INGAME
 
 #include "lighting/rt/rt_common.glsl"
 #include "lighting/pt/pathtrace_common.glsl"
@@ -14,13 +14,31 @@
 #include "scene.glsl"
 #include "common.glsl"
 
+#ifdef PT_NRD
+  #extension GL_EXT_control_flow_attributes : require
+  // NRD 4.18 uses HLSL [flatten], GLSL requires [[flatten]].
+  #define flatten [flatten]
+  #define NRD_GLSL
+  #include "NRD.hlsli"
+  #undef flatten
+  #include "lighting/pt/pt_signal.glsl"
+  float hitDist = NRD_FP16_MAX;
+#endif
+
 const vec3  groundAlbedo = vec3(0.3f); // testing
 
 layout(location = 0) in  vec2 inUV;
 layout(location = 0) out vec4 outColor;
+#ifdef PT_NRD
+  layout(location = 1) out vec4  outNormalRoughness;
+  layout(location = 2) out float outViewZ;
+  layout(location = 3) out vec4  outMotionVectors;
+  layout(location = 4) out vec4  outSurface;
+#endif
 
 layout(std140, push_constant) uniform Push {
   uint frameId;
+  int  numBounces;
   };
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
@@ -180,7 +198,7 @@ float samplePointLight(vec3 norm, vec3 rayOrigin, vec3 lightPos, float range, bo
   const float   threshold    = 0.005;
   const float   intensity    = lightIntensityPT(norm, dirLength, -rayDirection, range);
   if(!shadowed || intensity<=0)
-    return 0;
+    return intensity;
 
   float rayDistance = dirLength - range*0.0375; //NOTE: padding of ~3%, in case if light inside wall
   if(rayDistance<=0)
@@ -190,7 +208,7 @@ float samplePointLight(vec3 norm, vec3 rayOrigin, vec3 lightPos, float range, bo
 
   float prob = min(intensity / threshold, 1.0);
 
-  if(randf(rngState) > prob)
+  if(randf(rngState) >= prob)
     return 0;
 
   const vec3 shRay  = randomizeRay(rayDirection, 0.0375, rngState);
@@ -217,10 +235,12 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
     const PTreeNode n      = bvhData.node[node & 0x0FFFFFFF];
     const float     wLeft  = bvhLightsNodeWeight(rayOrigin, norm, n.centerL, n.weightL, n.radiusL);
     const float     wRight = bvhLightsNodeWeight(rayOrigin, norm, n.centerR, n.weightR, n.radiusR);
-    if (wLeft + wRight <= 0.0) return vec3(0.0);
-    const float     pLeft  = wLeft /(wLeft + wRight);
-    const float     pRight = wRight/(wLeft + wRight);
-    if(key < pLeft) {
+    const float     total  = wLeft + wRight;
+    if(total<=0.0)
+      return vec3(0);
+    const float pLeft  = wLeft /total;
+    const float pRight = wRight/total;
+    if(key < pLeft || wRight==0.0) {
       pdf *= pLeft;
       node = n.ptrL;
       key = key/pLeft;
@@ -241,32 +261,18 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
   }
 
 vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
-  const int numBounces = 3;//todo: to PushConstant
   Random rngState   = srand(uvec2(gl_FragCoord.xy), scene.tickCount32);
   vec3   thruput    = vec3(1);
   vec3   color      = vec3(0);
   bool   underWater = (scene.underWater!=0);
   float  depth      = 0;
 
-  for(int bounce=0;; ++bounce) {
-
-      if(bounce > 0){
-         float prob = min(max(thruput.r, max(thruput.g, thruput.b)), 1.0);
-         if(randf(rngState) >= prob)
-            break;
-
-         thruput /= prob;
-      }
-
-    if(bounce>=numBounces) {
-      // return 0.5*vec4(1,0,1,depth)*scene.GSunIntensity;
-#if defined(RESCALE)
-      // rescale to 100% thruput
-      vec3 scale = 1.0-thruput;
-      if(scale.r>0.01 && scale.g>0.01 && scale.b>0.01)
-        return vec4(color/scale, depth);
-#endif
-      return vec4(color, depth);
+  for(int bounce=0; bounce<numBounces; ++bounce) {
+    if(bounce>0) {
+      float prob = min(max(thruput.r, max(thruput.g, thruput.b)), 1.0);
+      if(randf(rngState)>=prob)
+        break;
+      thruput /= prob;
       }
 
     HitResolve hit = rayQueryProceedPrimary(rayOrigin, rayDirection, (bounce==0 ? 0 : -1), rngState);
@@ -287,6 +293,15 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
       color += thruput*(vec3(0.3, 0.26, 1)*0.15); //HACK for the night sky
       break;
       }
+
+#ifdef PT_NRD
+    if(bounce==0) {
+      outNormalRoughness = NRD_FrontEnd_PackNormalAndRoughness(hit.norm, 1.0, 0.0);
+      outSurface         = vec4(hit.diff.rgb, hit.water ? 0.0 : 1.0);
+      }
+    if(bounce==1)
+      hitDist = hit.rayT;
+#endif
 
     if(underWater) {
       thruput *= waterTransmittance(hit.rayT);
@@ -335,43 +350,31 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
   return vec4(color, depth);
   }
 
-float nonLinearDepth(float d, vec3 clipInfo) {
-  float near = 10.f;
-  float far  = 100000.f;
-  // return clipInfo[0]/(d*clipInfo[1]) - clipInfo[2]/clipInfo[1];
-  if(d <= near)
-    return 0.0;
-  return (far / (far - near)) * (1.0 - (near / d));
-  }
-
-// halton low discrepancy sequence, from https://www.shadertoy.com/view/wdXSW8
-vec2 halton(uint index) {
-  const vec2 coprimes = vec2(2.0f, 3.0f);
-  vec2 s = vec2(index, index);
-  vec4 a = vec4(1,1,0,0);
-  while(s.x > 0.0 && s.y > 0.0) {
-    a.xy  = a.xy/coprimes;
-    a.zw += a.xy*mod(s, coprimes);
-    s = floor(s/coprimes);
-    }
-  return a.zw;
-  }
-
 void main() {
-  //const vec2 subpixel = (halton(srand(uvec2(gl_FragCoord.xy),frameId).state)-0.5) * scene.screenResInv;
-  const vec2 subpixel = vec2(0.0);//Can't use Halton with NRD
-  const mat4 inv = scene.viewProjectInv;
-  const vec2 uv  = inUV + subpixel;
-  const vec4 s   = inv*vec4(uv * 2.0 - 1.0, 0.0, 1);
-  const vec4 e   = inv*vec4(uv * 2.0 - 1.0, 1.0, 1);
+  // Compute camera ray differentials before adding the world-space translation.
+  const vec4 s          = scene.viewProjectLwcInv * vec4(inUV * 2.0 - 1.0, 0.0, 1.0);
+  const vec3 nearOffset = s.xyz/s.w;
+  const vec3 origin     = scene.camPos + nearOffset;
+  const vec3 dir        = normalize(nearOffset);
 
-  const vec3 origin = s.xyz/s.w;
-  const vec3 dir    = normalize(e.xyz/e.w - origin);
-
+#ifdef PT_NRD
+  originGrad    = mat2x3(dFdx(nearOffset), dFdy(nearOffset));
+  directionGrad = mat2x3(dFdx(dir), dFdy(dir));
+#endif
   const vec4 pt = pathtrace(origin, dir);
   if(pt.a==0)
     discard;
 
+  const vec3 viewPos = mat3(scene.view) * (nearOffset + dir * pt.a);
+  const vec4 clip    = scene.project * vec4(viewPos, 1.0);
+  gl_FragDepth = clip.z / clip.w;
+#ifdef PT_NRD
+  // Remove primary albedo and keep RELAX's FP16 second moments in range.
+  vec3 lighting    = pt.rgb * PtRadianceScale / ptDiffuseFactor(outSurface);
+  outColor         = RELAX_FrontEnd_PackRadianceAndHitDist(lighting, hitDist, true);
+  outMotionVectors = vec4(0.0); // Static geometry, world-space motion.
+  outViewZ         = clip.w;
+#else
   outColor = vec4(pt.rgb * scene.exposure, 1.0/(frameId+1.0));
-  gl_FragDepth = nonLinearDepth(pt.a, scene.clipInfo);
+#endif
   }
