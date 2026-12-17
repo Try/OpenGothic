@@ -238,7 +238,8 @@ void Shaders::compileShaders() noexcept {
   hiZMip  = computeShader("hiz_mip.comp.sprv");
 
   if(opts.doRayQuery) {
-    rtDbg       = postEffect("triangle_uv", "rt_dbg", RenderState::ZTestMode::NoEqual);
+    rtSkinning = computeShader("rt_skinning.comp.sprv");
+    rtDbg      = postEffect("triangle_uv", "rt_dbg", RenderState::ZTestMode::NoEqual);
     }
   hashDbg = postEffect("triangle_uv", "hash_dbg");
 

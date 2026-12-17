@@ -251,6 +251,11 @@ bool WorldView::updateRtScene() {
   return true;
   }
 
+void WorldView::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<VisualObjects::RtSkinPart>& parts,
+                               float range, bool resetHistory) {
+  visuals.prepareRtSkins(cmd, parts, range, resetHistory);
+  }
+
 void WorldView::postFrameupdate() {
   visuals.postFrameupdate();
   }
