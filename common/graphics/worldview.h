@@ -53,7 +53,7 @@ class WorldView {
     void dbgLights      (DbgPainter& p) const;
 
     bool updateLights(const gtime gameTime);
-    bool updateRtScene();
+    bool updateRtScene(bool inGamePt = false);
     // Record once per frame after prepareGlobals. Parts borrow world-space vertex buffers for this frame.
     void prepareRtSkins(Tempest::Encoder<Tempest::CommandBuffer>& cmd, std::vector<VisualObjects::RtSkinPart>& parts,
                         float range, bool resetHistory);

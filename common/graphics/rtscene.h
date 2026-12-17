@@ -4,10 +4,9 @@
 #include <Tempest/DescriptorArray>
 #include <Tempest/StorageBuffer>
 #include <Tempest/Texture2d>
-
 #include <vector>
+#include "graphics/material.h"
 
-class Material;
 class StaticMesh;
 
 class RtScene {
@@ -40,6 +39,8 @@ class RtScene {
     void addInstance(const Tempest::Matrix4x4& pos, const Tempest::AccelerationStructure& blas,
                      const Material& mat, const StaticMesh& mesh, size_t firstIndex, size_t iboLength, Category cat);
     void buildTlas();
+    void setInGamePt(bool isInGame);
+
 
     Tempest::AccelerationStructure             tlas;
 
@@ -69,10 +70,14 @@ class RtScene {
     uint32_t aquireBucketId(const Material& mat, const StaticMesh& mesh);
     void     addInstance(const BuildBlas& build, Tempest::AccelerationStructure& blas, Tempest::RtInstanceFlags flags);
 
+    bool     isSupported(Material::AlphaFunc alpha, Category cat) const;
+
+
     Build                          build;
     Tempest::AccelerationStructure blasStaticOpaque;
     Tempest::AccelerationStructure blasStaticAt;
 
     mutable bool                   needToUpdate = true;
+    bool         inGamePt     = false;
   };
 

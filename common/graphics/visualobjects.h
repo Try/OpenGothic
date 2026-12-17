@@ -92,7 +92,7 @@ class VisualObjects final {
       const Material*               material = nullptr;
       };
 
-    bool updateRtScene(RtScene& out);
+    bool updateRtScene(RtScene& out, bool inGamePt = false);
     void prepareRtSkins(Tempest::Encoder<Tempest::CommandBuffer>& cmd, std::vector<RtSkinPart>& parts,
                         float range, bool resetHistory);
 

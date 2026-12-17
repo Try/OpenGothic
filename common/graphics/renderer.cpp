@@ -657,7 +657,7 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
     }
 
   if(requiresRtScene())
-    wview.updateRtScene();
+    wview.updateRtScene(settings.pathTraceEnabled && !pt.reference);
   wview.updateLights(gameTime);
 
   if(requiresLightsTree())

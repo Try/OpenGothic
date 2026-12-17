@@ -6,7 +6,10 @@
 
 using namespace Tempest;
 
-static bool isSupported(Material::AlphaFunc alpha, RtScene::Category cat) {
+bool RtScene:: isSupported(Material::AlphaFunc alpha, Category cat) const{
+  if(inGamePt)
+    return true;
+
   if(cat!=RtScene::Landscape && cat!=RtScene::Static)
     return false; // not supported
   if(alpha!=Material::Solid && alpha!=Material::AlphaTest && alpha!=Material::Water)
@@ -106,6 +109,10 @@ void RtScene::addInstance(const BuildBlas& ctx, Tempest::AccelerationStructure& 
   build.inst.push_back(ix);
 
   build.rtDesc.insert(build.rtDesc.end(), ctx.rtDesc.begin(), ctx.rtDesc.end());
+  }
+
+void RtScene::setInGamePt(bool isInGamePt){
+  inGamePt = isInGamePt;
   }
 
 void RtScene::buildTlas() {

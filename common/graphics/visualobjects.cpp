@@ -703,7 +703,8 @@ void VisualObjects::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<RtSk
     }
   }
 
-bool VisualObjects::updateRtScene(RtScene& out) {
+bool VisualObjects::updateRtScene(RtScene& out, bool inGamePt) {
+  out.setInGamePt(inGamePt);
   if(!out.isUpdateRequired())
     return false;
   for(auto& obj:objects) {
