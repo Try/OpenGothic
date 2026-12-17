@@ -28,8 +28,9 @@ uvec2 bvhIntersectBox(const Ray ray, const BVHNode n, const float tMax) {
 
 uint stack[64];
 float traverseBVH2(const Ray ray, const float tMax) {
-  vec3 hit = vec3(tMax);
+  vec3 hit      = vec3(tMax);
   uint stackPtr = 0;
+  uint bucketId = 0;
 
   uint node = 0 | BVH_BoxNode;
   while(true) {
@@ -47,6 +48,11 @@ float traverseBVH2(const Ray ray, const float tMax) {
       }
     else if(type==BVH_Tri1Node || type==BVH_Tri2Node) {
       bvhIntersectTri(ray, n, type, hit);
+      }
+    else if(type==BVH_ObjNode) {
+      node     = floatBitsToUint(n.lmin.w);
+      bucketId = floatBitsToUint(n.lmax.w);
+      continue;
       }
 
     if(stackPtr == 0)

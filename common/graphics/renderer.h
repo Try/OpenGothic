@@ -252,6 +252,7 @@ class Renderer final {
       const uint32_t            maxProbes = atlasDim*atlasDim; // 65536
       Tempest::StorageBuffer    voteTable, hashTable, freeList;
       Tempest::StorageBuffer    allocQueue, reuseBit;
+      Tempest::StorageBuffer    tileFreeList;
       Tempest::StorageBuffer    probes;
       Tempest::StorageBuffer    renderQueue;
       Tempest::StorageBuffer    lightingQueue;

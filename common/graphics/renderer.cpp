@@ -2407,6 +2407,9 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   auto& freeList    = usesSsbo(microrendering.freeList,    shaders.microrendering.freeList.sizeofBuffer(9, maxProbes));
   auto& renderQueue =
       usesSsboInit(microrendering.renderQueue, shaders.microrendering.newProbes.sizeofBuffer(10, maxAlloc));
+  auto& tileFreeList = usesSsboInit(
+      microrendering.tileFreeList,
+      shaders.microrendering.newProbes.sizeofBuffer(11, microrendering.atlasDim * microrendering.atlasDim - 1));
   auto& lightingQueue =
       usesSsbo(microrendering.lightingQueue, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes - 1));
   auto& vbuffer     = usesImage2d(microrendering.vbuffer, TextureFormat::R32U, vbufferSize, vbufferSize);
@@ -2454,6 +2457,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setPipeline(shaders.microrendering.freeList);
     cmd.dispatchThreads(microrendering.maxProbes);
 
+    cmd.setBinding(11, tileFreeList);
     cmd.setPushData(uint32_t(dbgRendering));
     cmd.setPipeline(shaders.microrendering.newProbes);
     cmd.dispatch(1);

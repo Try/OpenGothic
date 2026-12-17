@@ -10,8 +10,9 @@ const float TMax = 1e30f;
 
 const uint BVH_NullNode = 0x00000000;
 const uint BVH_BoxNode  = 0x10000000;
-const uint BVH_Tri1Node = 0x20000000;
-const uint BVH_Tri2Node = 0x30000000;
+const uint BVH_ObjNode  = 0x20000000;
+const uint BVH_Tri1Node = 0x30000000;
+const uint BVH_Tri2Node = 0x40000000;
 
 struct BVHNode {
   vec4 lmin; // unsigned left in w

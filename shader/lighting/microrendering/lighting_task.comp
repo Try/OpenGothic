@@ -16,6 +16,11 @@ void main() {
     return;
 
   uint pending = reuseBit[word];
+  for(uint bits = pending; bits != 0u; bits &= bits - 1u) {
+    const uint bit = uint(findLSB(bits));
+    if(probes[word * 32u + bit].gbuffer == NULL)
+      pending &= ~(1u << bit);
+    }
   if(pending == 0u)
     return;
 

@@ -32,6 +32,11 @@ void main() {
     discard;
   gl_FragDepth = clip.z / clip.w;
 
+  if(surfaceIndex == NULL) {
+    outColor = vec4(0, 0, 0, 1);
+    return;
+    }
+
   if(viewMode == 0) {
     const uvec2 pixel = samplePixel(normalize(direction));
     const uint  tile  = probes[surfaceIndex].gbuffer;

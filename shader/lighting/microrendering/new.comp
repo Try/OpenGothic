@@ -6,17 +6,23 @@
 
 layout(local_size_x = 256) in;
 
-layout(binding = 6, std430) buffer          b6 { uint numProbes; probe probes[]; };
-layout(binding = 7, std430) readonly buffer b7 { uint count; ivec4 request[]; } queue;
-layout(binding = 8, std430) buffer          b8 { uint reuseBit[]; };
-layout(binding = 9, std430) buffer          b9 { uint count; uint indices[]; } freeList;
-layout(binding = 10, std430) buffer         b10 { uint renderCount; ivec4 renderRequests[]; };
 layout(push_constant, std140) uniform Push { uint dbgRendering; };
+
+layout(binding = 6,  std430)          buffer b6  { uint numProbes; probe probes[]; };
+layout(binding = 7,  std430) readonly buffer b7  { uint count; ivec4 request[]; } queue;
+layout(binding = 8,  std430)          buffer b8  { uint reuseBit[]; };
+layout(binding = 9,  std430)          buffer b9  { uint count; uint indices[]; } freeList;
+layout(binding = 10, std430)          buffer b10 { uint renderCount; ivec4 renderRequests[]; };
+layout(binding = 11, std430)          buffer b11 { uint used; uint count; uint indices[]; } tileFreeList;
 
 shared uint firstFresh;
 shared uint freshCount;
 shared uint firstReuse;
 shared uint allocationCount;
+shared uint renderSize;
+shared uint recycled;
+shared uint firstTile;
+shared uint firstRecycled;
 
 void main() {
   const uint lane = gl_LocalInvocationIndex;
@@ -29,6 +35,7 @@ void main() {
     }
 
   if(lane == 0u) {
+    renderSize = 0u;
     const uint requested = min(queue.count, uint(queue.request.length()));
     const uint capacity  = uint(probes.length());
     firstFresh = numProbes + 1u;
@@ -45,10 +52,35 @@ void main() {
   for(uint i = lane; i < allocationCount; i += gl_WorkGroupSize.x) {
     const uint  id  = i < freshCount ? firstFresh + i : freeList.indices[firstReuse + i - freshCount];
     const ivec3 pos = queue.request[i].xyz;
-    probes[id] = mkProbe(pos, id);
-    renderRequests[i] = ivec4(pos, int(id));
+    if(i >= freshCount && probes[id].gbuffer != NULL) {
+      const uint slot = atomicAdd(tileFreeList.count, 1u);
+      tileFreeList.indices[slot] = probes[id].gbuffer;
+      }
+    probes[id] = mkProbe(pos, NULL);
+    // A corner shared by multiple LODs has one position in the hash table.
+    if((pos & ((1 << coreLod) - 1)) == ivec3(0)) {
+      const uint slot = atomicAdd(renderSize, 1u);
+      renderRequests[slot] = ivec4(pos, int(id));
+      }
     atomicOr(reuseBit[id / 32u], 1u << (id % 32u));
     }
-  if(lane == 0u)
-    renderCount = allocationCount;
+  memoryBarrierBuffer();
+  barrier();
+
+  if(lane == 0u) {
+    recycled = min(renderSize, tileFreeList.count);
+    firstRecycled = tileFreeList.count - recycled;
+    tileFreeList.count = firstRecycled;
+    firstTile = tileFreeList.used + 1u;
+    const uint fresh = min(renderSize - recycled, uint(tileFreeList.indices.length()) - tileFreeList.used);
+    tileFreeList.used += fresh;
+    renderSize = recycled + fresh;
+    renderCount = renderSize;
+    }
+  barrier();
+
+  for(uint i = lane; i < renderSize; i += gl_WorkGroupSize.x) {
+    const uint id = uint(renderRequests[i].w);
+    probes[id].gbuffer = i < recycled ? tileFreeList.indices[firstRecycled + i] : firstTile + i - recycled;
+    }
   }

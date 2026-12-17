@@ -645,6 +645,9 @@ std::vector<PackedMesh::Fragment> PackedMesh::packQuads(const zenkit::Mesh& mesh
     if(pairings[a.prim] || pairings[b.prim])
       continue;
 
+    if(mid[a.prim]!=mid[b.prim])
+      continue;
+
     Fragment f;
     if(i+1<edgeFrag.size() && a.iMin==b.iMin && a.iMax==b.iMax) {
       pairings[a.prim] = true;

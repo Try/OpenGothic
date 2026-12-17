@@ -41,8 +41,6 @@ void main() {
 
   voteTable[id] = 0u;
   const int lod = requestLod(vote);
-  if(lod < coreLod)
-    return;
 
   const uint capacity = uint(queue.request.length());
   const uint idx      = atomicAdd(queue.count, 1u);
