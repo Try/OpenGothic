@@ -249,8 +249,8 @@ void Shaders::compileShaders() noexcept {
 
     auto sh = GothicShader::get(string_frm("triangle_uv",".vert.sprv"));
     auto vs = device.shader(sh.data,sh.len);
-
-    sh      = GothicShader::get(string_frm("pathtrace",".frag.sprv"));
+    //todo: for testing, need separated shaders
+    sh      = GothicShader::get(string_frm("pathtrace_ingame",".frag.sprv"));
     auto fs = device.shader(sh.data,sh.len);
 
 #ifdef OPENGOTHIC_ENABLE_NRD
