@@ -35,6 +35,8 @@ class PackedMesh {
       zenkit::Material material;
       size_t           iboOffset = 0;
       size_t           iboLength = 0;
+      size_t           bvhOffset = 0;
+      size_t           bvhLength = 0;
       };
 
     struct Cluster final {
@@ -43,10 +45,12 @@ class PackedMesh {
       };
 
     enum BVH_NodeType : uint32_t {
-      BVH_NullNode = 0x00000000,
-      BVH_BoxNode  = 0x10000000,
-      BVH_Tri1Node = 0x20000000,
-      BVH_Tri2Node = 0x30000000,
+      BVH_NullNode  = 0x00000000,
+      BVH_BoxNode   = 0x10000000,
+      BVH_ObjNode   = 0x20000000,
+      BVH_Tri1Node  = 0x30000000,
+      BVH_Tri2Node  = 0x40000000,
+      BVH_LightNode = 0x50000000,
       };
 
     struct BVHNode {
@@ -72,13 +76,13 @@ class PackedMesh {
 
     std::vector<SubMesh>  subMeshes;
     std::vector<Cluster>  meshletBounds;
+    std::vector<BVHNode>  bvhNodes2;
 
     std::vector<uint32_t> verticesId; // only for morph meshes
     bool                  isUsingAlphaTest = true;
 
     // sw-raytracing
     std::vector<BVHNode>  bvhNodes;
-    std::vector<UVec4>    bvh8Nodes;
 
     PackedMesh(const zenkit::MultiResolutionMesh& mesh, PkgType type);
     PackedMesh(const zenkit::Mesh& mesh, PkgType type);
@@ -157,51 +161,23 @@ class PackedMesh {
       size_t        size = 0;
       };
 
-    struct CWBVH8 {
-      float    p[3];
-      uint8_t  e[3], imask;
-
-      uint32_t pNodes      = 0;
-      uint32_t pPrimitives = 0;
-      uint8_t  meta  [8]   = {};
-
-      uint8_t  qmin_x[8] = {};
-      uint8_t  qmax_x[8] = {};
-      uint8_t  qmin_y[8] = {};
-      uint8_t  qmax_y[8] = {};
-      uint8_t  qmin_z[8] = {};
-      uint8_t  qmax_z[8] = {};
-      };
-    static_assert(sizeof(CWBVH8)==80);
-
     bool   addTriangle(Meshlet& dest, const zenkit::Mesh* mesh, const zenkit::SubMesh* proto_mesh, size_t id);
 
     void   packPhysics(const zenkit::Mesh& mesh, PkgType type);
 
-    // bvh common
+    // bvh
     static void quadAddPrim(Fragment& f, const zenkit::Mesh& shp, uint32_t prim0, uint32_t prim1, uint32_t iMin, uint32_t iMax);
-    static auto packQuads(const zenkit::Mesh& mesh) -> std::vector<PackedMesh::Fragment>;
+    static auto packQuads(const zenkit::Mesh& mesh, const PrimitiveHeap* heap) -> std::vector<Fragment>;
 
     static auto findNodeSplit(const Fragment* frag, size_t size, const bool useSah) -> std::pair<uint32_t, float>;
     static auto findNodeSplitSah(Fragment* frag, size_t size) -> std::pair<uint32_t, bool>;
     static void packBlocks(Block* out, uint32_t& outSz, uint8_t destSz, Fragment* frag, size_t size);
     static void computeBbox(Tempest::Vec3& bbmin, Tempest::Vec3& bbmax, const Fragment* frag, size_t size);
     void        packBVH(const zenkit::Mesh& mesh);
+    void        packBVH(const zenkit::Mesh& mesh, PrimitiveHeap& heap);
 
-    // bvh2
-    void     packBVH2(const zenkit::Mesh& mesh);
+    void     packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& nodes, const PrimitiveHeap* heap);
     uint32_t packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& nodes, Fragment* frag, size_t size, size_t parentSz);
-
-    // cwbvh8
-    void     packCWBVH8(const zenkit::Mesh& mesh);
-    CWBVH8   packCWBVH8(const zenkit::Mesh& mesh, std::vector<UVec4>& nodes, Fragment* frag, size_t size);
-
-    CWBVH8   packCWBVH8(const zenkit::Mesh& mesh, std::vector<UVec4>& nodes,
-                        const std::vector<uint32_t>& ibo, Fragment* frag, size_t size);
-    void     packCW8Blocks(Block* out, uint32_t& outSz, const zenkit::Mesh& mesh, std::vector<UVec4>& nodes,
-                           Fragment* frag, size_t size, uint8_t depth);
-    CWBVH8   nodeFromBlocks(Block* block);
-    void     orderBlocks(Block* block, const uint32_t numBlocks, const Tempest::Vec3 bbmin, const Tempest::Vec3 bbmax);
 
     //
     void   packMeshletsLnd(const zenkit::Mesh& mesh);

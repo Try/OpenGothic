@@ -278,6 +278,7 @@ VisualObjects::Item VisualObjects::get(const AnimMesh& mesh, const Material& mat
 
 VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& mat,
                                        size_t iboOff, size_t iboLen, const PackedMesh::Cluster* cluster,
+                                       const PackedMesh::BVHNode* bvhNode, size_t bvhLen,
                                        DrawCommands::Type type) {
   // return Item();
   // 64x64 meshlets
@@ -294,8 +295,13 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
   obj.bucketId  = bucketsMem.alloc(mat, mesh);
   obj.cmdId     = drawCmd.commandId(mat, type, obj.bucketId.toInt());
   obj.clusterId = clusterId(cluster, iboOff/PackedMesh::MaxInd, iboLen/PackedMesh::MaxInd, obj.bucketId.toInt(), obj.cmdId);
+  // obj.bvhId     = 0;
   obj.alpha     = mat.alpha;
   obj.timeShift = -scene.tickCount;
+
+  if(type == DrawCommands::Landscape && bvhLen > 0) {
+    landscapeCpu.insert(landscapeCpu.end(), bvhNode, bvhNode + bvhLen);
+    }
 
   if(obj.isEmpty())
     return Item(); // null command
