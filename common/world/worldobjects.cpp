@@ -171,7 +171,7 @@ void WorldObjects::tick(uint64_t dt, uint64_t dtPlayer) {
 
   auto       camera  = Gothic::inst().camera();
   const bool freeCam = (camera!=nullptr && camera->isFree());
-  const auto pl      = owner.player();
+  auto       pl      = owner.player();
   for(size_t i=0; i<npcArr.size(); ++i) {
     auto& npc = *npcArr[i];
     uint64_t d = (pl==&npc ? dtPlayer : dt);
@@ -179,6 +179,8 @@ void WorldObjects::tick(uint64_t dt, uint64_t dtPlayer) {
       continue;
     npc.tick(d);
     }
+  // the player can change while npc are ticking (Control spell): policies and perception need the current one
+  pl = owner.player();
 
   for(auto& i:routines) {
     auto s = i.stateByTime(owner.time());

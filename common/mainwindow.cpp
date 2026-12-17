@@ -566,7 +566,8 @@ void MainWindow::keyUpEvent(KeyEvent &event) {
       inventory.close();
       } else {
       auto pl = Gothic::inst().player();
-      if(pl!=nullptr)
+      auto w  = Gothic::inst().world();
+      if(pl!=nullptr && !(w!=nullptr && w->isControlling()))
         inventory.open(*pl);
       }
     clearInput();
@@ -834,7 +835,7 @@ void MainWindow::onMarvinKey() {
           camera->setMarvinMode(Camera::M_Freeze);
           }
         }
-      else if(Gothic::inst().isInGameAndAlive() && !Gothic::inst().isPause() && useQuickSaveKeys) {
+      else if(Gothic::inst().isSaveAllowed() && !Gothic::inst().isPause() && useQuickSaveKeys) {
         Gothic::inst().quickSave();
         }
       break;
