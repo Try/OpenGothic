@@ -38,11 +38,15 @@ class WorldObjects final {
       };
 
     struct SearchOpt final {
-      SearchOpt()=default;
-      SearchOpt(float rangeMin, float rangeMax, float azi, TargetCollect collectAlgo=TARGET_COLLECT_CASTER, TargetType collectType=TARGET_TYPE_ALL, SearchFlg flags=NoFlg);
+      SearchOpt() = default;
+      SearchOpt(float rangeMin, float rangeMax, float azi, float elevDo, float elevUp,
+                TargetCollect collectAlgo = TARGET_COLLECT_CASTER, TargetType collectType = TARGET_TYPE_ALL,
+                SearchFlg flags = NoFlg);
       float         rangeMin    = 0;
       float         rangeMax    = 0;
       float         azi         = 0;
+      float         elevDo      = -90;
+      float         elevUp      = 90;
       TargetCollect collectAlgo = TARGET_COLLECT_CASTER;
       TargetType    collectType = TARGET_TYPE_ALL;
       SearchFlg     flags       = NoFlg;
