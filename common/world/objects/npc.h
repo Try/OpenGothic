@@ -396,6 +396,8 @@ class Npc final {
 
     void      setTarget(Npc* t);
     Npc*      target() const;
+    void      setTargetItem(Item* it);
+    Item*     targetItem() const;
 
     void      clearNearestEnemy();
     int32_t   lastHitSpellId() const { return lastHitSpell; }
@@ -537,6 +539,8 @@ class Npc final {
     bool               isAlignedToGround() const;
     Tempest::Vec3      groundNormal() const;
     Tempest::Matrix4x4 mkPositionMatrix() const;
+    Item*              validatedTargetItem();
+    void               updateMagicWeaponTarget();
 
     World&                         owner;
     // main props
@@ -617,6 +621,7 @@ class Npc final {
     const WayPoint*                currentLookAt=nullptr;
     Npc*                           currentLookAtNpc=nullptr;
     Npc*                           currentTarget  =nullptr;
+    Item*                          currentTargetItem=nullptr;
     Npc*                           nearestEnemy   =nullptr;
     AiOuputPipe*                   outputPipe     =nullptr;
 

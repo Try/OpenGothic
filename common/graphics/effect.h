@@ -35,6 +35,7 @@ class Effect final {
     void     setLooped(bool l);
 
     void     setTarget   (const Npc* npc);
+    void     setTarget   (const Tempest::Vec3& pos);
     void     setOrigin   (Npc* npc);
 
     void     setObjMatrix(const Tempest::Matrix4x4& mt);
@@ -57,6 +58,7 @@ class Effect final {
     void               setupPfx(World& owner);
     void               setupSfx(World& owner);
     void               setupCollision(World& owner);
+    auto               createChild(const VisualFx& vfx, World& owner, SpellFxKey k) -> std::unique_ptr<Effect>;
 
     const VisualFx::Key*  key  = nullptr;
     const VisualFx*       root = nullptr;
@@ -66,8 +68,10 @@ class Effect final {
     GlobalFx              gfx;
     LightGroup::Light     light;
 
-    Npc*                  origin = nullptr;
-    const Npc*            target = nullptr;
+    Npc*                  origin       = nullptr;
+    const Npc*            target       = nullptr;
+    Tempest::Vec3         targetPos    = {};
+    bool                  hasTargetPos = false;
 
     Bullet*               bullet = nullptr;
     int32_t               splId  = 0;
@@ -87,5 +91,6 @@ class Effect final {
     bool                  noPhysics = false;
 
     std::unique_ptr<Effect> next;
+    std::unique_ptr<Effect> investOrigin;
   };
 
