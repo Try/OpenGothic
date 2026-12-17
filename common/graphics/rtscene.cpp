@@ -41,7 +41,7 @@ uint32_t RtScene::aquireBucketId(const Material& mat, const StaticMesh& mesh) {
   build.tex.push_back(mat.tex);
   build.vbo.push_back(&mesh.vbo);
   build.ibo.push_back(&mesh.ibo);
-  uint32_t id = build.tex.size() - 1;
+  uint32_t id = uint32_t(build.tex.size() - 1);
   build.bucketIds.emplace(bKey, id);
   return id;
   ;
