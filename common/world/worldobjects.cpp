@@ -53,8 +53,10 @@ void WorldObjects::MobStates::load(Serialize& fin) {
     }
   }
 
-WorldObjects::SearchOpt::SearchOpt(float rangeMin, float rangeMax, float azi, TargetCollect collectAlgo, TargetType collectType, WorldObjects::SearchFlg flags)
-  :rangeMin(rangeMin),rangeMax(rangeMax),azi(azi),collectAlgo(collectAlgo),collectType(collectType),flags(flags) {
+WorldObjects::SearchOpt::SearchOpt(float rangeMin, float rangeMax, float azi, float elevDo, float elevUp,
+                                   TargetCollect collectAlgo, TargetType collectType, WorldObjects::SearchFlg flags)
+  :rangeMin(rangeMin), rangeMax(rangeMax), azi(azi), elevDo(elevDo), elevUp(elevUp),
+   collectAlgo(collectAlgo), collectType(collectType), flags(flags) {
   }
 
 WorldObjects::WorldObjects(World& owner):owner(owner){
@@ -1076,6 +1078,18 @@ static bool canSee(const Npc& pl, const Item& n){
   return pl.canSeeItem(n,true);
   }
 
+static Tempest::Vec3 focusPoint(const Npc& n, const Npc&) {
+  return n.centerPosition();
+  }
+
+static Tempest::Vec3 focusPoint(const Interactive& n, const Npc& pl) {
+  return n.nearestPoint(pl);
+  }
+
+static Tempest::Vec3 focusPoint(const Item& n, const Npc&) {
+  return n.midPosition();
+  }
+
 template<class T>
 auto WorldObjects::findObj(T &src,const Npc &pl, const SearchOpt& opt) -> typename std::remove_reference<decltype(src[0])>::type {
   typename std::remove_reference<decltype(src[0])>::type ret=nullptr;
@@ -1104,10 +1118,8 @@ bool WorldObjects::testObj(T &src, const Npc &pl, const WorldObjects::SearchOpt 
 
 template<class T>
 bool WorldObjects::testObj(T &src, const Npc &pl, const WorldObjects::SearchOpt &opt,float& rlen){
-  const float qmax  = opt.rangeMax*opt.rangeMax;
-  const float qmin  = opt.rangeMin*opt.rangeMin;
-  const float plAng = pl.rotationRad();
-  const float ang   = float(std::cos(double(opt.azi)*M_PI/180.0));
+  const float qmax = opt.rangeMax*opt.rangeMax;
+  const float qmin = opt.rangeMin*opt.rangeMin;
 
   auto& npc=deref(src);
   if(reinterpret_cast<void*>(&npc)==reinterpret_cast<const void*>(&pl))
@@ -1122,12 +1134,20 @@ bool WorldObjects::testObj(T &src, const Npc &pl, const WorldObjects::SearchOpt 
   if(l>qmax || l<qmin)
     return false;
 
-  auto pos   = npc.position();
-  auto dpos  = pos - pl.position();
-  auto angle = std::atan2(dpos.z,dpos.x);
+  if(!bool(opt.flags&SearchFlg::NoAngle)) {
+    const float plAng = pl.rotationRad();
+    const float ang   = float(std::cos(double(opt.azi)*M_PI/180.0));
+    const auto  pos   = npc.position();
+    const auto  dpos  = pos - pl.position();
+    const auto  angle = std::atan2(dpos.z,dpos.x);
+    if(std::cos(plAng-angle)<ang)
+      return false;
 
-  if(std::cos(plAng-angle)<ang && !bool(opt.flags&SearchFlg::NoAngle))
-    return false;
+    const auto  epos = focusPoint(npc,pl) - pl.centerPosition();
+    const float elev = std::atan2(epos.y,std::hypot(epos.x,epos.z))*180.f/float(M_PI);
+    if(elev<opt.elevDo || elev>opt.elevUp)
+      return false;
+    }
 
   l = std::sqrt(l);
   if(l<rlen && (bool(opt.flags&SearchFlg::NoRay) || canSee(pl,npc))){
