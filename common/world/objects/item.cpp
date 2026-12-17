@@ -171,13 +171,20 @@ void Item::setAsEquipped(bool e) {
   }
 
 void Item::setPhysicsEnable(World& world) {
+  heldByTelekinesis = false;
   setPhysicsEnable(visual);
   world.invalidateVobIndex();
   }
 
 void Item::setPhysicsDisable() {
-  physic = DynamicWorld::Item();
+  heldByTelekinesis = false;
+  physic            = DynamicWorld::Item();
   world.invalidateVobIndex();
+  }
+
+void Item::holdWithTelekinesis() {
+  setPhysicsDisable();
+  heldByTelekinesis = true;
   }
 
 void Item::setPhysicsEnable(const MeshObjects::Mesh& view) {
@@ -199,7 +206,8 @@ void Item::setPhysicsEnable(const ProtoMesh* mesh) {
   }
 
 bool Item::isDynamic() const {
-  return !physic.isEmpty();
+  // The held item keeps moving after its physics body is removed.
+  return heldByTelekinesis || !physic.isEmpty();
   }
 
 std::string_view Item::displayName() const {
