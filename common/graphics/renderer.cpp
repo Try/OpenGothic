@@ -2426,6 +2426,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   cmd.setDebugMarker("GI-Alloc");
   {
+    cmd.setPushData(int32_t(0));
     cmd.setBinding(0, scene);
     cmd.setBinding(2, gbufNormal, Sampler::nearest());
     cmd.setBinding(3, zbuffer,    Sampler::nearest());
@@ -2439,6 +2440,13 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
     cmd.setPipeline(shaders.microrendering.request);
     cmd.dispatchThreads(zbuffer.size());
+    /*
+    cmd.setPipeline(shaders.microrendering.requestC);
+    for(int32_t lod = 1; lod <= 3; ++lod) {
+      cmd.setPushData(lod);
+      cmd.dispatchThreads(voteTable.byteSize() / sizeof(uint32_t));
+      }
+    */
 
     cmd.setPipeline(shaders.microrendering.alloc);
     cmd.dispatchThreads(voteTable.byteSize() / sizeof(uint32_t));
@@ -2799,7 +2807,7 @@ void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldVie
   if(settings.giMethod!=GiMethod::Microrendering || microrendering.probes.isEmpty())
     return;
 
-  static bool enable = false;
+  static bool enable = true;
   if(!enable)
     return;
 

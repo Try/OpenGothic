@@ -266,6 +266,7 @@ void Shaders::compileShaders() noexcept {
 
     microrendering.init      = computeShader("microrendering_init.comp.sprv");
     microrendering.request   = computeShader("microrendering_request.comp.sprv");
+    microrendering.requestC  = computeShader("microrendering_request_c.comp.sprv");
     microrendering.alloc     = computeShader("microrendering_alloc.comp.sprv");
     microrendering.freeList  = computeShader("microrendering_free_list.comp.sprv");
     microrendering.newProbes = computeShader("microrendering_new.comp.sprv");

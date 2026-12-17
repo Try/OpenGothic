@@ -31,6 +31,19 @@ uint probeGridPosHash(ivec3 gridPos) {
   return (gridPos.x * 18397) + (gridPos.y * 20483) + (gridPos.z * 29303);
   }
 
+uint packRequest(uint pixel, uint dirID, uint lod) {
+  //FIXME: on large resolution engine will run out of bits
+  // 4k+ in future will skip sime pixels completly - effectively make this shader half/quater res
+  lod++; // non-zero bit pattern
+  return (lod << 28) | (pixel << 3) | dirID;
+  }
+
+vec3 probeWorldPos(ivec2 pixel, ivec2 size, float z, mat4 viewProjectInv) {
+  const vec2 ndc = vec2(2 * pixel + 1) / vec2(size) - 1.0;
+  const vec4 pos = viewProjectInv * vec4(ndc, z, 1.0);
+  return pos.xyz / pos.w;
+  }
+
 float computeTargetCellSize(float d, float aperture, vec2 resolution, float pixelFeatureSize) {
   // Equation 2: Evaluate the angular factor based on resolution aspect ratio
   float term1 = aperture / resolution.x;
@@ -42,17 +55,18 @@ float computeTargetCellSize(float d, float aperture, vec2 resolution, float pixe
   return sw;
   }
 
-vec3 probeWorldPos(ivec2 pixel, ivec2 size, float z, mat4 viewProjectInv) {
-  const vec2 ndc = vec2(2 * pixel + 1) / vec2(size) - 1.0;
-  const vec4 pos = viewProjectInv * vec4(ndc, z, 1.0);
-  return pos.xyz / pos.w;
-  }
-
 int probeGridComputeLod(float d, float projectionY, ivec2 size) {
   const float aperture = 2.0 * atan(1.0, abs(projectionY));
   const float target   = computeTargetCellSize(d, aperture, vec2(size), 8.0);
-  const float minSize  = probeGridStep * (1 << coreLod);
-  return coreLod + int(floor(log2(max(1.0, target / minSize))));
+  return int(floor(log2(max(1.0, target / probeGridStep))));
+  }
+
+int requestLod(uint vote) {
+  return int(vote >> 28) - 1;
+  }
+
+uint requestPixel(uint vote) {
+  return (vote >> 3) & 0x1FFFFFFu;
   }
 
 struct probeQuery {

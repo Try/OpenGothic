@@ -18,10 +18,9 @@ layout(binding = 4, std430) buffer b4 { uint voteTable[]; };
 layout(binding = 6, std430) buffer b7 { uint numProbes; probe probes[]; };
 layout(binding = 7, std430) buffer b8 { uint count; ivec4 request[]; } queue;
 
-ivec4 constructProbe(ivec2 fragCoord, ivec2 screenSize, int dirId) {
+ivec4 constructProbe(ivec2 fragCoord, ivec2 screenSize, int dirId, int lod) {
   const float z       = texelFetch(depth, fragCoord, 0).x;
   const vec3  basePos = probeWorldPos(fragCoord, screenSize, z, scene.viewProjectInv);
-  const int   lod     = probeGridComputeLod(distance(basePos, scene.camPos), scene.project[1][1], screenSize);
   probeQuery pq;
   probeQueryInitialize(pq, basePos, lod);
   // request.comp packs the iterator after probeQueryProceed increments it.
@@ -41,6 +40,9 @@ void main() {
     return;
 
   voteTable[id] = 0u;
+  const int lod = requestLod(vote);
+  if(lod < coreLod)
+    return;
 
   const uint capacity = uint(queue.request.length());
   const uint idx      = atomicAdd(queue.count, 1u);
@@ -49,10 +51,9 @@ void main() {
     return;
     }
 
-  const uint vId      = (vote & 0x7FFFFFFF);
-  const uint threadId = vId >> 4;
-  const int  dirId    = int(vote & 0xF);
+  const uint threadId = requestPixel(vote);
+  const int  dirId    = int(vote & 7u);
 
   queue.request[idx] = constructProbe(ivec2(threadId % uint(screenSize.x), threadId / uint(screenSize.x)),
-                                      screenSize, dirId);
+                                      screenSize, dirId, lod);
   }
