@@ -177,8 +177,8 @@ float samplePointLight(vec3 norm, vec3 rayOrigin, vec3 lightPos, float range, bo
   const vec3    ldir         = lightPos - rayOrigin;
   const float   dirLength    = length(ldir);
   const vec3    rayDirection = ldir/dirLength;
-  const vec3    shRay        = randomizeRay(rayDirection, 0.0375, rngState);
-
+  //conservative value, empirically chosen to be small enough to preserve intensity
+  const float   threshold    = 0.005;
   const float   intensity    = lightIntensityPT(norm, dirLength, -rayDirection, range);
   if(!shadowed || intensity<=0)
     return 0;
@@ -187,8 +187,14 @@ float samplePointLight(vec3 norm, vec3 rayOrigin, vec3 lightPos, float range, bo
   if(rayDistance<=0)
     return intensity;
 
-  float shadow = rayQueryProceedShadow(rayOrigin, shRay, rayDistance, rngState);
-  return (intensity * shadow);
+  // Russian Roulette
+  float prob = min(intensity / threshold, 1.0);
+  if(randf(rngState) > prob)
+    return 0;
+
+  const vec3 shRay  = randomizeRay(rayDirection, 0.0375, rngState);
+  float      shadow = rayQueryProceedShadow(rayOrigin, shRay, rayDistance, rngState);
+  return (intensity / prob * shadow);
   }
 
 vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
