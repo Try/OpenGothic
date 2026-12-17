@@ -662,8 +662,8 @@ void VisualObjects::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<RtSk
     const float hardLimit = 20000 + cluster.r;
     //todo: Distance-based optimisation needed, frustum zFar is 1000m
     if((cluster.pos - scene.originLwc).quadLength() > hardLimit * hardLimit ||
-       (cluster.pos - scene.originLwc).quadLength() > limit * limit &&
-      !scene.frustrum[SceneGlobals::V_Main].testPoint(cluster.pos, cluster.r)) {
+       ((cluster.pos - scene.originLwc).quadLength() > limit * limit &&
+        !scene.frustrum[SceneGlobals::V_Main].testPoint(cluster.pos, cluster.r))) {
       skin.release();
       continue;
       }
