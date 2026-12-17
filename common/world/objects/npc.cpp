@@ -181,6 +181,10 @@ struct Npc::TransformBack {
 
 Npc::Npc(World &owner, size_t instance, std::string_view waypoint, NpcProcessPolicy aiPolicy)
   :owner(owner),aiPolicy(aiPolicy),mvAlgo(*this) {
+
+  static thread_local std::minstd_rand rng;
+  //avoid big simultaneous pose updates
+  animAccMs  = std::uniform_int_distribution<int>(0, 29)(rng);
   outputPipe     = owner.script().openAiOuput();
 
   hnpc           = std::make_shared<zenkit::INpc>();
@@ -4774,10 +4778,42 @@ void Npc::updateTransform() {
 
 void Npc::updateAnimation(uint64_t dt, bool force) {
   const auto camera = Gothic::inst().camera();
+  auto       animationUpdate = force ? AnimationUpdate::ForceAll : AnimationUpdate::Normal;
+  if(!force && !isPlayer() && camera != nullptr) {
+    const float far    = camera->zFar();
+    const float dist =
+        (position() - camera->originLwc())
+            .quadLength();
+    if(dist > far * far){
+      animationUpdate = AnimationUpdate::EffectsOnly; // No need to update poses further than visibility range
+      }
+    else{
+      int updateInterval = 0;
+      switch(aiPolicy){//less frequent pose updates for far away NPCs
+      case NpcProcessPolicy::AiFar:
+        updateInterval = 15; // ms
+        break;
+      case NpcProcessPolicy::AiFar2:
+        updateInterval = 30;
+        break;
+      default:
+        break;
+        }
+      if(updateInterval > 0){
+        animAccMs = animAccMs % updateInterval + dt;
+        if(animAccMs < updateInterval)
+          animationUpdate = AnimationUpdate::EffectsOnly;
+        animAccMs %= updateInterval;
+        }
+      }
+  }
+
+
+
   if(isPlayer() && camera!=nullptr && camera->isFree())
     dt = 0;
 
-  if(durtyTranform) {
+  if(durtyTranform && animationUpdate != AnimationUpdate::EffectsOnly) {
     const auto ground = groundNormal();
     if(lastGroundNormal!=ground) {
       durtyTranform |= TR_Rot;
@@ -4799,7 +4835,7 @@ void Npc::updateAnimation(uint64_t dt, bool force) {
     durtyTranform = 0;
     }
 
-  bool syncAtt = visual.updateAnimation(this,nullptr,owner,dt,force);
+  bool syncAtt = visual.updateAnimation(this, nullptr, owner, dt, animationUpdate);
   if(syncAtt)
     visual.syncAttaches();
   }

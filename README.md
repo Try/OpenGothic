@@ -192,7 +192,17 @@ Rendering distance is not customizable.
 | `-g2c`                 | assume a Gothic 2 classic installation                           |
 | `-g2`                  | assume a Gothic 2 night of the raven installation                |
 | `-rt <boolean>`        | explicitly enable or disable ray-query                           |
+| `-pt <boolean>`        | enable the in-game path tracer (off by default)                  |
 | `-gi <boolean>`        | explicitly enable or disable ray-traced global illumination      |
 | `-ms <boolean>`        | explicitly enable or disable meshlets                            |
 | `-aa <number>`         | enable anti-aliasing (number = 1-2, 2 = most expensive AA)       |
 | `-window`              | windowed debugging mode (not to be used for playing)             |
+
+### Path tracing
+
+Start the game with `-pt 1` to enable path tracing. It requires ray queries and bindless textures.
+
+The in-game path tracer reads the following settings from `[RENDERER_D3D]` in `Gothic.ini`.
+
+- `zPathTraceBounces=3` sets the maximum path length, including the primary ray (default 3).
+- `zPathTraceNRD=1` enables NVIDIA NRD RELAX on supported builds. Otherwise the in-game tracer accumulates frames without denoising.

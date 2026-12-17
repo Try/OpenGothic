@@ -5,6 +5,8 @@
 #include "drawcommands.h"
 #include "instancestorage.h"
 
+#include <Tempest/VertexBuffer>
+#include <map>
 #include <unordered_set>
 
 class SceneGlobals;
@@ -83,7 +85,16 @@ class VisualObjects final {
     void drawVsm        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawHiZ        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
-    bool updateRtScene(RtScene& out);
+    struct RtSkinPart {
+      uint32_t                      poseId = 0;
+      Tempest::RtGeometry           geometry;
+      const Tempest::StorageBuffer* previous = nullptr;
+      const Material*               material = nullptr;
+      };
+
+    bool updateRtScene(RtScene& out, bool inGamePt = false);
+    void prepareRtSkins(Tempest::Encoder<Tempest::CommandBuffer>& cmd, std::vector<RtSkinPart>& parts,
+                        float range, bool resetHistory);
 
     void dbgClusters(Tempest::Painter& p, Tempest::Vec2 wsz);
 
@@ -123,6 +134,16 @@ class VisualObjects final {
       bool                isGhost       = false;
       };
 
+    struct RtSkin {
+      void release();
+
+      std::vector<size_t>                      objects;
+      Tempest::VertexBuffer<Resources::Vertex> vertices[2];
+      uint8_t                                  current = 0;
+      };
+
+    void     registerRtSkin(size_t id);
+    void     unregisterRtSkin(size_t id);
     void     preFrameUpdateWind();
     void     preFrameUpdateMorph();
 
@@ -153,6 +174,10 @@ class VisualObjects final {
     std::unordered_set<size_t> objectsWind;
     std::unordered_set<size_t> objectsMorph;
     std::unordered_set<size_t> objectsFree;
+
+    // Group parts by pose for BLAS construction. Only submeshes of the same mesh can share vertices.
+    std::map<std::pair<uint32_t, const AnimMesh*>, RtSkin> rtSkins;
+    bool                                                   trackRtSkins = false;
 
     friend class Item;
   };

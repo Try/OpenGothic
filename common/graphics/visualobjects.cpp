@@ -4,6 +4,7 @@
 #include <cassert>
 
 #include "graphics/mesh/submesh/animmesh.h"
+#include "graphics/shaders.h"
 #include "gothic.h"
 
 using namespace Tempest;
@@ -268,6 +269,8 @@ VisualObjects::Item VisualObjects::get(const AnimMesh& mesh, const Material& mat
   if(obj.isEmpty())
     return Item(); // null command
   obj.animPtr     = anim.offsetId<Matrix4x4>();
+  if(trackRtSkins)
+    registerRtSkin(id);
   obj.objInstance = instanceMem.alloc(sizeof(InstanceDesc));
   clustersMem[obj.clusterId].instanceId = obj.objInstance.offsetId<InstanceDesc>();
 
@@ -328,6 +331,8 @@ void VisualObjects::free(size_t id) {
     objectsWind.erase(id);
   if(obj.type==DrawCommands::Morph)
     objectsMorph.erase(id);
+  if(trackRtSkins && obj.type == DrawCommands::Animated)
+    unregisterRtSkin(id);
 
   obj = Object();
   while(objects.size()>0) {
@@ -602,7 +607,104 @@ void VisualObjects::postFrameupdate() {
   instanceMem.join();
   }
 
-bool VisualObjects::updateRtScene(RtScene& out) {
+void VisualObjects::RtSkin::release() {
+  for(auto& vbo : vertices)
+    Resources::recycle(std::move(vbo));
+  }
+
+void VisualObjects::registerRtSkin(size_t id) {
+  auto& obj = objects[id];
+  rtSkins[{obj.animPtr, obj.bucketId->animMesh}].objects.push_back(id);
+  }
+
+void VisualObjects::unregisterRtSkin(size_t id) {
+  auto& obj = objects[id];
+  auto  it  = rtSkins.find({obj.animPtr, obj.bucketId->animMesh});
+  if(it == rtSkins.end())
+    return;
+  auto& skin = it->second;
+  std::erase(skin.objects, id);
+  if(!skin.objects.empty())
+    return;
+
+  skin.release();
+  rtSkins.erase(it);
+  }
+
+void VisualObjects::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<RtSkinPart>& parts,
+                                   float range, bool resetHistory) {
+  parts.clear();
+  if(!Shaders::options().doRayQuery)
+    return;
+
+  if(!trackRtSkins) {
+    for(size_t id = 0; id < objects.size(); ++id)
+      if(!objects[id].isEmpty() && objects[id].type == DrawCommands::Animated)
+        registerRtSkin(id);
+    trackRtSkins = true;
+    }
+
+  static_assert(sizeof(Resources::VertexA) == 23 * sizeof(float));
+  static_assert(sizeof(Resources::Vertex) == 9 * sizeof(float));
+  struct Push {
+    uint32_t instanceId  = 0;
+    uint32_t vertexCount = 0;
+    } push;
+
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("RT skinning");
+  cmd.setPipeline(Shaders::inst().rtSkinning);
+  cmd.setBinding(2, instanceMem.ssbo());
+  for(auto& [key, skin] : rtSkins) {
+    // Keep off-screen casters within range for shadow and secondary rays.
+    const auto& cluster = clustersMem[objects[skin.objects.front()].clusterId];
+    const float limit   = range + cluster.r;
+    const float hardLimit = 20000 + cluster.r;
+    //todo: Distance-based optimisation needed, frustum zFar is 1000m
+    if((cluster.pos - scene.originLwc).quadLength() > hardLimit * hardLimit ||
+       (cluster.pos - scene.originLwc).quadLength() > limit * limit &&
+      !scene.frustrum[SceneGlobals::V_Main].testPoint(cluster.pos, cluster.r)) {
+      skin.release();
+      continue;
+      }
+
+    const auto& mesh     = *key.second;
+    auto&       previous = skin.vertices[skin.current];
+    auto&       current  = skin.vertices[skin.current ^ 1];
+    const auto  first    = parts.size();
+    for(auto id : skin.objects) {
+      auto&       obj = objects[id];
+      const auto& mat = obj.bucketId->mat;
+      if(mat.alpha != Material::Solid && mat.alpha != Material::AlphaTest)
+        continue;
+
+      if(parts.size() == first) {
+        push.instanceId = obj.objInstance.offsetId<InstanceDesc>();
+        if(current.isEmpty())
+          current = Resources::vbo<Resources::Vertex>(nullptr, mesh.vbo.size());
+        }
+      auto& part    = parts.emplace_back();
+      part.poseId   = key.first;
+      part.material = &mat;
+      part.geometry = RtGeometry(current, mesh.ibo, obj.iboOff, obj.iboLen);
+      part.previous = previous.isEmpty() || resetHistory ? &current : &previous;
+      }
+    if(parts.size() == first) {
+      skin.release();
+      continue;
+      }
+
+    push.vertexCount = uint32_t(mesh.vbo.size());
+    cmd.setBinding(5, mesh.vbo);
+    cmd.setBinding(6, current);
+    cmd.setPushData(push);
+    cmd.dispatchThreads(push.vertexCount);
+    skin.current ^= 1;
+    }
+  }
+
+bool VisualObjects::updateRtScene(RtScene& out, bool inGamePt) {
+  out.setInGamePt(inGamePt);
   if(!out.isUpdateRequired())
     return false;
   for(auto& obj:objects) {

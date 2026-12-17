@@ -6,7 +6,10 @@
 
 using namespace Tempest;
 
-static bool isSupported(Material::AlphaFunc alpha, RtScene::Category cat) {
+bool RtScene:: isSupported(Material::AlphaFunc alpha, Category cat) const{
+  if(inGamePt)
+    return true;
+
   if(cat!=RtScene::Landscape && cat!=RtScene::Static)
     return false; // not supported
   if(alpha!=Material::Solid && alpha!=Material::AlphaTest && alpha!=Material::Water)
@@ -28,16 +31,20 @@ bool RtScene::isUpdateRequired() const {
   }
 
 uint32_t RtScene::aquireBucketId(const Material& mat, const StaticMesh& mesh) {
-  for(size_t i=build.tex.size(); i>0; ) {
-    --i;
-    if(mat.tex!=build.tex[i] || &mesh.vbo!=build.vbo[i] || &mesh.ibo!=build.ibo[i])
-      continue;
-    return uint32_t(i);
-    }
+
+  auto bKey = BucketKey{mat.tex, &mesh};
+  auto index = build.bucketIds.find(bKey);
+  if(index != build.bucketIds.end())
+    return index->second;
+
+
   build.tex.push_back(mat.tex);
   build.vbo.push_back(&mesh.vbo);
   build.ibo.push_back(&mesh.ibo);
-  return uint32_t(build.tex.size()-1);
+  uint32_t id = uint32_t(build.tex.size() - 1);
+  build.bucketIds.emplace(bKey, id);
+  return id;
+  ;
   }
 
 void RtScene::addInstance(const Matrix4x4& pos, const AccelerationStructure& blas,
@@ -108,6 +115,13 @@ void RtScene::addInstance(const BuildBlas& ctx, Tempest::AccelerationStructure& 
   build.rtDesc.insert(build.rtDesc.end(), ctx.rtDesc.begin(), ctx.rtDesc.end());
   }
 
+void RtScene::setInGamePt(bool isInGamePt){
+  if(isInGamePt != inGamePt)
+    needToUpdate = true;
+  inGamePt = isInGamePt;
+  
+  }
+
 void RtScene::buildTlas() {
   needToUpdate = false;
 
@@ -131,5 +145,6 @@ void RtScene::buildTlas() {
   tlas   = device.tlas(build.inst);
 
   build = Build();
+  
   }
 

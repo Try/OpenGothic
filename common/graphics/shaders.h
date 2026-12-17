@@ -55,7 +55,7 @@ class Shaders {
     Tempest::ComputePipeline copyBuf;
     Tempest::ComputePipeline copyImg;
     Tempest::ComputePipeline patch;
-    Tempest::RenderPipeline  copy, downscale;
+    Tempest::RenderPipeline  copy, copyNrd, downscale;
     Tempest::RenderPipeline  stash;
     Tempest::RenderPipeline  bink;
 
@@ -94,7 +94,10 @@ class Shaders {
 
     // RT/RQ
     Tempest::RenderPipeline  rtDbg;
+    Tempest::ComputePipeline rtSkinning;
     Tempest::RenderPipeline  rtPathtrace;
+    Tempest::RenderPipeline  rtPathtraceIngame;
+    Tempest::RenderPipeline  rtPathtraceIngameNrd;
     Tempest::RenderPipeline  hashDbg;
 
     // GI

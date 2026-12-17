@@ -637,5 +637,6 @@ class Npc final {
 
     Sound                          sfxWeapon;
 
+    uint64_t animAccMs = 0;
   friend class MoveAlgo;
   };

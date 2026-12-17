@@ -243,12 +243,17 @@ bool WorldView::updateLights(const gtime gameTime) {
   return true;
   }
 
-bool WorldView::updateRtScene() {
+bool WorldView::updateRtScene(bool inGamePt) {
   if(!Shaders::options().doRtScene)
     return false;
-  if(!visuals.updateRtScene(sGlobal.rtScene))
+  if(!visuals.updateRtScene(sGlobal.rtScene, inGamePt))
     return false;
   return true;
+  }
+
+void WorldView::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<VisualObjects::RtSkinPart>& parts,
+                               float range, bool resetHistory) {
+  visuals.prepareRtSkins(cmd, parts, range, resetHistory);
   }
 
 void WorldView::postFrameupdate() {

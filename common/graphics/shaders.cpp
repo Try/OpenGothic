@@ -108,6 +108,9 @@ void Shaders::compileShaders() noexcept {
   copyBuf   = computeShader("copy.comp.sprv");
   copyImg   = computeShader("copy_img.comp.sprv");
   copy      = postEffect("copy");
+#ifdef OPENGOTHIC_ENABLE_NRD
+  copyNrd   = postEffect("copy_nrd");
+#endif
 
   patch     = computeShader("patch.comp.sprv");
 
@@ -235,7 +238,8 @@ void Shaders::compileShaders() noexcept {
   hiZMip  = computeShader("hiz_mip.comp.sprv");
 
   if(opts.doRayQuery) {
-    rtDbg       = postEffect("triangle_uv", "rt_dbg", RenderState::ZTestMode::NoEqual);
+    rtSkinning = computeShader("rt_skinning.comp.sprv");
+    rtDbg      = postEffect("triangle_uv", "rt_dbg", RenderState::ZTestMode::NoEqual);
     }
   hashDbg = postEffect("triangle_uv", "hash_dbg");
 
@@ -243,15 +247,21 @@ void Shaders::compileShaders() noexcept {
     RenderState state;
     state.setZTestMode    (RenderState::ZTestMode::Always);
     state.setZWriteEnabled(true);
-    state.setBlendSource  (RenderState::BlendMode::SrcAlpha);
-    state.setBlendDest    (RenderState::BlendMode::OneMinusSrcAlpha);
 
-    auto sh = GothicShader::get(string_frm("triangle_uv",".vert.sprv"));
+    auto sh = GothicShader::get("triangle_uv.vert.sprv");
     auto vs = device.shader(sh.data,sh.len);
+#ifdef OPENGOTHIC_ENABLE_NRD
+    // RELAX owns the temporal history of the noisy single-frame input.
+    sh                   = GothicShader::get("pathtrace_ingame_nrd.frag.sprv");
+    rtPathtraceIngameNrd = device.pipeline(Triangles, state, vs, device.shader(sh.data, sh.len));
+#endif
 
-    sh      = GothicShader::get(string_frm("pathtrace",".frag.sprv"));
-    auto fs = device.shader(sh.data,sh.len);
-    rtPathtrace = device.pipeline(Triangles,state,vs,fs);
+    state.setBlendSource(RenderState::BlendMode::SrcAlpha);
+    state.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
+    sh                = GothicShader::get("pathtrace.frag.sprv");
+    rtPathtrace       = device.pipeline(Triangles, state, vs, device.shader(sh.data, sh.len));
+    sh                = GothicShader::get("pathtrace_ingame.frag.sprv");
+    rtPathtraceIngame = device.pipeline(Triangles, state, vs, device.shader(sh.data, sh.len));
     }
 
   if(isGi3Supported()) {

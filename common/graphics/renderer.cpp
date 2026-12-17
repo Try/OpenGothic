@@ -9,6 +9,7 @@
 #include "ui/inventorymenu.h"
 #include "ui/videowidget.h"
 #include "camera.h"
+#include "commandline.h"
 #include "gothic.h"
 #include "utils/string_frm.h"
 
@@ -110,6 +111,22 @@ Renderer::~Renderer() {
   }
 
 void Renderer::setupSettings() {
+  const bool supported  = Shaders::options().doRayQuery && Shaders::isLightsTreeSupported() &&
+                          Resources::device().properties().hasAttachFormat(Tempest::RGBA16F);
+  const bool enabled    = supported && (pt.reference || CommandLine::inst().isPathTrace());
+  const int  bounces    = std::max(1, Gothic::settingsGetI("RENDERER_D3D", "zPathTraceBounces"));
+  const bool nrdEnabled = Gothic::settingsGetI("RENDERER_D3D", "zPathTraceNRD") != 0;
+  if(settings.pathTraceEnabled != enabled || settings.ptBounces != bounces || settings.nrdEnabled != nrdEnabled) {
+#ifndef OPENGOTHIC_ENABLE_NRD
+    if(nrdEnabled && !settings.nrdEnabled)
+      Log::i("Ignoring zPathTraceNRD: OpenGothic was built without NRD");
+#endif
+    settings.pathTraceEnabled = enabled;
+    settings.ptBounces        = bounces;
+    settings.nrdEnabled       = nrdEnabled;
+    resetPathtrace();
+    }
+
   settings.zEnvMappingEnabled = Gothic::settingsGetI("ENGINE","zEnvMappingEnabled")!=0;
   settings.zCloudShadowScale  = Gothic::settingsGetI("ENGINE","zCloudShadowScale") !=0;
   settings.zFogRadial         = Gothic::settingsGetI("RENDERER_D3D","zFogRadial")!=0;
@@ -173,9 +190,6 @@ void Renderer::setupSettings() {
     settings.giMethod = GiMethod::None;
     }
 
-  if(settings.pathTraceEnabled && !Shaders::options().doRtScene)
-    settings.pathTraceEnabled = false;
-
   resetSkyFog();
   resetShadowmap();
   }
@@ -235,12 +249,21 @@ void Renderer::toggleRtsm() {
   }
 
 void Renderer::togglePathtrace() {
-  settings.pathTraceEnabled = !settings.pathTraceEnabled;
-  pt.numFrames = 0;
+  pt.reference = !pt.reference;
+  resetPathtrace();
   setupSettings();
   }
 
+void Renderer::resetPathtrace() {
+  pt.numFrames = 0;
+#ifdef OPENGOTHIC_ENABLE_NRD
+  if(pt.denoiser)
+    pt.denoiser->resetHistory();
+#endif
+  }
+
 void Renderer::onWorldChanged() {
+  resetPathtrace();
   Resources::recycle(std::move(microrendering.probes));
   Resources::recycle(std::move(microrendering.hashTable));
   Resources::recycle(std::move(microrendering.voteTable));
@@ -634,7 +657,7 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
     }
 
   if(requiresRtScene())
-    wview.updateRtScene();
+    wview.updateRtScene(settings.pathTraceEnabled && !pt.reference);
   wview.updateLights(gameTime);
 
   if(requiresLightsTree())
@@ -2650,19 +2673,26 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
   if(wview.sceneGlobals().rtScene.tlas.isEmpty())
     return;
 
-  if(!Resources::device().properties().hasAttachFormat(Tempest::RGBA16F))
-    return;
-
-  static bool enable = true;
-  if(!enable)
-    return;
-
-  if(!settings.pathTraceEnabled)
-    return;
-
+  auto& device = Resources::device();
+  const bool reference = pt.reference;
+#ifdef OPENGOTHIC_ENABLE_NRD
+  const bool enableNrd = !reference && settings.nrdEnabled && device.properties().render.maxColorAttachments >= 5;
+  if(enableNrd && !pt.denoiser)
+    pt.denoiser.emplace();
+  const bool useNrd = enableNrd && pt.denoiser->isValid();
+#else
+  const bool useNrd = false;
+#endif
   if(pt.frame.size()!=sceneLinear.size()) {
     Resources::recycle(std::move(pt.frame));
-    pt.frame = Resources::device().attachment(Tempest::RGBA16F, sceneLinear.size());
+    pt.frame = device.attachment(Tempest::RGBA16F, sceneLinear.size());
+    resetPathtrace();
+    }
+  if(useNrd && pt.normalRoughness.size()!=sceneLinear.size()) {
+    Resources::recycle(std::move(pt.normalRoughness));
+    Resources::recycle(std::move(pt.motionVectors));
+    pt.normalRoughness = device.attachment(Tempest::RGBA16F, sceneLinear.size());
+    pt.motionVectors   = device.attachment(Tempest::RGBA16F, sceneLinear.size());
     }
 
   wview.visibilityPass(cmd, 0);
@@ -2690,16 +2720,32 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
 
   struct Push {
     uint32_t numFrames;
+    int32_t numBounces;
     };
   Push push;
-  push.numFrames = pt.numFrames; ++pt.numFrames;
-
-  if(push.numFrames==0)
-    cmd.setFramebuffer({{pt.frame, Vec4(0), Tempest::Preserve}}, {zbuffer, 1, Tempest::Preserve}); else
+  push.numFrames = pt.numFrames++;
+  push.numBounces = settings.ptBounces;
+  if(useNrd) {
+    cmd.setFramebuffer({
+      {pt.frame,           Vec4(0),           Tempest::Preserve},
+      {pt.normalRoughness, Vec4(0),           Tempest::Preserve},
+      {sceneDepth,         Vec4(1e6f,0,0,0), Tempest::Preserve},
+      {pt.motionVectors,   Vec4(0),           Tempest::Preserve},
+      {gbufDiffuse,        Vec4(0),           Tempest::Preserve}
+      }, {zbuffer, 1, Tempest::Preserve});
+    }
+  else if(push.numFrames==0) {
+    cmd.setFramebuffer({{pt.frame, Vec4(0), Tempest::Preserve}}, {zbuffer, 1, Tempest::Preserve});
+    }
+  else {
     cmd.setFramebuffer({{pt.frame, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, 1, Tempest::Preserve});
+    }
   auto& scene = wview.sceneGlobals();
-  cmd.setDebugMarker("Pathtrace");
-  cmd.setPushData(push);
+  cmd.setDebugMarker(reference ? "Pathtrace reference" : "Pathtrace in-game");
+  if(reference)
+    cmd.setPushData(push.numFrames);
+  else
+    cmd.setPushData(push);
   cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
   //cmd.setBinding(1, zbuffer);
   cmd.setBinding(2, sky.irradianceLut);
@@ -2713,19 +2759,41 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
   cmd.setBinding(9, scene.rtScene.vbo);
   cmd.setBinding(10,scene.rtScene.ibo);
   cmd.setBinding(11,scene.rtScene.rtDesc);
-
-  cmd.setPipeline(shaders.rtPathtrace);
+  if(reference)
+    cmd.setPipeline(shaders.rtPathtrace);
+  else
+    cmd.setPipeline(useNrd ? shaders.rtPathtraceIngameNrd : shaders.rtPathtraceIngame);
   cmd.draw(nullptr, 0, 3);
+
+  const Tempest::StorageImage* denoised = nullptr;
+#ifdef OPENGOTHIC_ENABLE_NRD
+  if(useNrd) {
+    cmd.setFramebuffer({});
+    const bool ok = pt.denoiser->denoise(cmd, pt.frame, pt.normalRoughness, sceneDepth, pt.motionVectors, scene.view,
+                                         scene.proj, fId);
+    if(ok)
+      denoised = &pt.denoiser->output();
+    else
+      pt.denoiser->resetHistory();
+    }
+#endif
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}});
   cmd.setDebugMarker("Blit");
-  cmd.setBinding(0, pt.frame, Sampler::nearest());
-  cmd.setPipeline(shaders.copy);
+  if(denoised != nullptr)
+    cmd.setBinding(0, *denoised, Sampler::nearest());
+  else
+    cmd.setBinding(0, pt.frame, Sampler::nearest());
+  if(useNrd) {
+    cmd.setBinding(1, scene.uboGlobal[SceneGlobals::V_Main]);
+    cmd.setBinding(2, gbufDiffuse, Sampler::nearest());
+    }
+  cmd.setPipeline(useNrd ? shaders.copyNrd : shaders.copy);
   cmd.draw(nullptr, 0, 3);
 
   prepareFog(cmd,wview);
 
-  cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
+  cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
   cmd.setDebugMarker("Sky");
   drawSky(cmd,wview);
   drawSunMoon(cmd,wview);
