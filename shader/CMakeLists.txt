@@ -328,7 +328,6 @@ add_shader(microrendering_new.comp           lighting/microrendering/new.comp)
 add_shader(microrendering_clear_hash.comp    lighting/microrendering/clear_hash.comp)
 add_shader(microrendering_probe_hash.comp    lighting/microrendering/probe_hash.comp)
 add_shader(microrendering_raycast.comp       lighting/microrendering/raycast.comp)
-add_shader(microrendering_resolve.comp       lighting/microrendering/resolve.comp)
 add_shader(microrendering_lighting.comp      lighting/microrendering/lighting.comp)
 add_shader(microrendering_lighting_task.comp lighting/microrendering/lighting_task.comp)
 

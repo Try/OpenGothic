@@ -8,9 +8,11 @@
 
 layout(local_size_x = SamplesPerTile) in;
 
-layout(binding = 0, r32ui)  uniform uimage2D visibility;
 layout(binding = 1, std430) readonly buffer BVH { BVHNode node[];  } nodeData;
-layout(binding = 2, std430) readonly buffer b10 { uint renderCount; ivec4 renderRequests[]; };
+layout(binding = 2, std430) readonly buffer RenderQueue { uint renderCount; ivec4 renderRequests[]; };
+layout(binding = 3, rgba8) uniform image2D gbufDiff;
+layout(binding = 4, rgba8) uniform image2D gbufNorm;
+layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
 
 uvec2 bvhIntersectBox(const Ray ray, const BVHNode n, const float tMax) {
   const vec4 lmin = n.lmin, lmax = n.lmax;
@@ -76,7 +78,11 @@ void main() {
   ray.invDir = 1.0 / ray.dir;
   ray.oriDir = -(ray.origin * ray.invDir);
 
-  const float depth = traverseBVH2(ray, probeRayDistance);
-  const uint  vhit  = depth < probeRayDistance ? floatBitsToUint(depth) : ProbeMiss;
-  imageStore(visibility, probeTilePixel(batch, pixel, uint(imageSize(visibility).x)), uvec4(vhit));
+  const bool  hit    = traverseBVH2(ray, probeRayDistance) < probeRayDistance;
+  const uint  tile   = probes[renderRequests[batch].w].gbuffer;
+  const ivec2 dst    = probeTilePixel(tile, pixel, uint(imageSize(gbufDiff).x));
+  const vec4  albedo = hit ? vec4(vec3(0.1), 1.0) : vec4(0.0);
+  const vec3  normal = hit ? 0.5 - 0.5 * ray.dir : vec3(0.5);
+  imageStore(gbufDiff, dst, albedo);
+  imageStore(gbufNorm, dst, vec4(normal, 1.0));
   }

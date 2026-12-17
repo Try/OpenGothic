@@ -274,7 +274,6 @@ void Shaders::compileShaders() noexcept {
     microrendering.hash      = computeShader("microrendering_probe_hash.comp.sprv");
 
     microrendering.raycast   = computeShader("microrendering_raycast.comp.sprv");
-    microrendering.resolve   = computeShader("microrendering_resolve.comp.sprv");
 
     microrendering.lighting     = computeShader("microrendering_lighting.comp.sprv");
     microrendering.lightingTask = computeShader("microrendering_lighting_task.comp.sprv");

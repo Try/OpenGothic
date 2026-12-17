@@ -257,7 +257,7 @@ class Renderer final {
       Tempest::StorageBuffer    renderQueue;
       Tempest::StorageBuffer    lightingQueue;
 
-      Tempest::StorageImage     vbuffer, gbufDiff, gbufNorm;
+      Tempest::StorageImage     gbufDiff, gbufNorm;
       } microrendering;
 
     struct {

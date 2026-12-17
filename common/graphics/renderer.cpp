@@ -2389,12 +2389,9 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   static bool dbgRendering = false;
 
-  const uint32_t vbufferSize  = 512;
-  const uint32_t visTileSize  = 16;
-  const uint32_t tilesPerRow  = vbufferSize / visTileSize;
-  const uint32_t maxAlloc     = tilesPerRow * tilesPerRow;
+  const uint32_t maxAlloc     = 1024;
   const uint32_t maxProbes    = microrendering.maxProbes;
-  const uint32_t gbufferSize  = microrendering.atlasDim * visTileSize;
+  const uint32_t gbufferSize  = microrendering.atlasDim * 16;
 
   const auto& scene = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
   const auto& bvh   = wview.landscapeBvh();
@@ -2414,7 +2411,6 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
       shaders.microrendering.newProbes.sizeofBuffer(11, microrendering.atlasDim * microrendering.atlasDim - 1));
   auto& lightingQueue =
       usesSsbo(microrendering.lightingQueue, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes - 1));
-  auto& vbuffer     = usesImage2d(microrendering.vbuffer, TextureFormat::R32U, vbufferSize, vbufferSize);
   auto& gbufDiff    = usesImage2d(microrendering.gbufDiff, TextureFormat::RGBA8, gbufferSize, gbufferSize);
   auto& gbufNorm    = usesImage2d(microrendering.gbufNorm, TextureFormat::RGBA8, gbufferSize, gbufferSize);
 
@@ -2473,19 +2469,12 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   cmd.setDebugMarker("GI-Raycast");
   {
-    cmd.setBinding(0, vbuffer);
     cmd.setBinding(1, bvh);
     cmd.setBinding(2, renderQueue);
-    cmd.setPipeline(shaders.microrendering.raycast);
-    cmd.dispatch(maxAlloc);
-  }
-
-  cmd.setDebugMarker("GI-Resolve");
-  {
-    cmd.setBinding(2, vbuffer);
     cmd.setBinding(3, gbufDiff);
     cmd.setBinding(4, gbufNorm);
-    cmd.setPipeline(shaders.microrendering.resolve);
+    cmd.setBinding(6, probes);
+    cmd.setPipeline(shaders.microrendering.raycast);
     cmd.dispatch(maxAlloc);
   }
 
