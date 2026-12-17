@@ -10,6 +10,7 @@
 #include "game/gamescript.h"
 #include "utils/string_frm.h"
 #include "world/objects/interactive.h"
+#include "world/focus.h"
 #include "world/objects/item.h"
 #include "world/world.h"
 #include "utils/versioninfo.h"
@@ -3058,6 +3059,35 @@ Npc *Npc::target() const {
   return currentTarget;
   }
 
+void Npc::setTargetItem(Item* it) {
+  currentTargetItem = it;
+  }
+
+Item* Npc::targetItem() const {
+  return currentTargetItem;
+  }
+
+Item* Npc::validatedTargetItem() {
+  if(currentTargetItem==nullptr)
+    return nullptr;
+  Focus f;
+  f.item = currentTargetItem;
+  currentTargetItem = owner.validateFocus(f).item;
+  return currentTargetItem;
+  }
+
+void Npc::updateMagicWeaponTarget() {
+  if(currentTarget!=nullptr) {
+    visual.setMagicWeaponTarget(currentTarget);
+    return;
+    }
+  if(auto* it = validatedTargetItem()) {
+    visual.setMagicWeaponTarget(it->midPosition());
+    return;
+    }
+  visual.setMagicWeaponTarget(nullptr);
+  }
+
 void Npc::clearNearestEnemy() {
   nearestEnemy = nullptr;
   }
@@ -3170,18 +3200,28 @@ void Npc::commitSpell() {
     b.setOrigin(this);
     b.setTarget(nullptr);
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
+    visual.setMagicWeaponTarget(nullptr);
     } else {
     // NOTE: use pfx_ppsIsLoopingChg ?
     const VisualFx* vfx = owner.script().spellVfx(splId);
     if(vfx!=nullptr) {
       auto e = Effect(*vfx,owner,Vec3(x,y,z),SpellFxKey::Cast);
       e.setOrigin(this);
-      e.setTarget((currentTarget==nullptr) ? this : currentTarget);
+      if(currentTarget!=nullptr) {
+        e.setTarget(currentTarget);
+        }
+      else if(auto* it = validatedTargetItem()) {
+        e.setTarget(it->midPosition());
+        }
+      else {
+        e.setTarget(this);
+        }
       e.setSpellId(splId,owner);
       e.setActive(true);
       visual.startEffect(owner,std::move(e),0,true);
       }
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
+    visual.setMagicWeaponTarget(nullptr);
     if(currentTarget!=nullptr) {
       currentTarget->lastHitSpell = splId;
       currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
@@ -3893,6 +3933,7 @@ Npc::BeginCastResult Npc::beginCastSpell() {
       if(!visual.startAnimSpell(*this,ani,true))
         Log::d("Couldn't start animation for spell '",currentSpellCast,"'");
       castLevel = CS_Invest_0;
+      updateMagicWeaponTarget();
       return BeginCastResult::BC_Invest;
       }
     case SPL_SENDCAST: {
@@ -3920,6 +3961,8 @@ bool Npc::tickCast(uint64_t dt) {
       castLevel        = CS_NoCast;
       currentSpellCast = size_t(-1);
       castNextTime     = 0;
+      visual.setMagicWeaponKey(owner,SpellFxKey::Init);
+      visual.setMagicWeaponTarget(nullptr);
       return true;
       }
 
@@ -3946,8 +3989,12 @@ bool Npc::tickCast(uint64_t dt) {
     // final commit
     if(!setAnim(Npc::Anim::Idle))
       return true;
-    if(castLevel!=CS_Finalize)
+    if(castLevel!=CS_Finalize) {
       commitSpell();
+      } else {
+      visual.setMagicWeaponKey(owner,SpellFxKey::Init);
+      visual.setMagicWeaponTarget(nullptr);
+      }
     castLevel        = CS_NoCast;
     currentSpellCast = size_t(-1);
     castNextTime     = 0;
@@ -3960,6 +4007,8 @@ bool Npc::tickCast(uint64_t dt) {
 
   if(bodyStateMasked()!=BS_CASTING)
     return true;
+
+  updateMagicWeaponTarget();
 
   if(owner.tickCount()<castNextTime)
     return true;

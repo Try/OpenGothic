@@ -87,7 +87,22 @@ void PfxEmitter::setTarget(const Npc* tg) {
     return;
   std::lock_guard<std::recursive_mutex> guard(bucket->parent.sync);
   auto& v = bucket->get(id);
-  v.targetNpc = tg;
+  v.targetNpc    = tg;
+  v.hasTargetPos = false;
+  if(v.next!=nullptr)
+    v.next->setTarget(tg);
+  }
+
+void PfxEmitter::setTarget(const Vec3& pos) {
+  if(bucket==nullptr)
+    return;
+  std::lock_guard<std::recursive_mutex> guard(bucket->parent.sync);
+  auto& v = bucket->get(id);
+  v.targetNpc    = nullptr;
+  v.targetPos    = pos;
+  v.hasTargetPos = true;
+  if(v.next!=nullptr)
+    v.next->setTarget(pos);
   }
 
 void PfxEmitter::setDirection(const Matrix4x4& d) {
