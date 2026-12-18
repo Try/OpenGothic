@@ -24,13 +24,17 @@ vec3 sampleRadiance(ivec2 texel, vec3 dir) {
   const vec4 albedo = texelFetch(gbufDiff, texel, 0);
   if(albedo.a == 0.0)
     return textureSkyLUT(skyLut, vec3(0, RPlanet, 0), dir, scene.sunDir) * scene.GSunIntensity;
+  if(albedo.a < 1.0)
+    return vec3(0); // Disabled sample.
 
-  const vec3 n     = normalize(texelFetch(gbufNorm, texel, 0).rgb * 2.0 - 1.0);
+  const vec3  n    = normalize(texelFetch(gbufNorm, texel, 0).rgb * 2.0 - 1.0);
   const ivec3 side = ivec3(greaterThanEqual(n, vec3(0.0)));
-  const vec3 sky   = texelFetch(skyIrradiance, ivec2(0, side.x), 0).rgb * n.x * n.x +
+  const vec3  sky  = texelFetch(skyIrradiance, ivec2(0, side.x), 0).rgb * n.x * n.x +
                      texelFetch(skyIrradiance, ivec2(1, side.y), 0).rgb * n.y * n.y +
                      texelFetch(skyIrradiance, ivec2(2, side.z), 0).rgb * n.z * n.z;
-  return textureAlbedo(albedo.rgb) * (scene.ambient + sky * 0.2);
+  // const vec3  sun  = max(dot(n, scene.sunDir), 0.0) * scene.sunColor * Fd_Lambert;
+  // return textureAlbedo(albedo.rgb) * (scene.ambient + sky * 0.2 + sun);
+  return textureAlbedo(albedo.rgb) * scene.ambient * 0.5;
   }
 
 void main() {

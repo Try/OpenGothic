@@ -67,6 +67,7 @@ void probeLoop(in probeQuery pq, const vec3 basePos, const vec3 norm, const int 
     const ivec3 gPos   = probeQueryGridPos(pq);
     processProbe(gPos, threadId, lod, corner);
 
+    /*
     // Low corners round down, high corners round up on the parent grid.
     const ivec3 high = ivec3(equal(ivec3(corner) & ivec3(1, 2, 4), ivec3(0)));
     for(int i=lod+1; i<=coreLod; ++i) {
@@ -74,6 +75,7 @@ void probeLoop(in probeQuery pq, const vec3 basePos, const vec3 norm, const int 
       const ivec3 parent = (gPos + high * mask) & ~mask;
       processProbe(parent, threadId, i, corner);
       }
+      */
     }
   }
 
@@ -102,7 +104,7 @@ void main() {
     return;
 
   const vec3 basePos = sky ? vec3(0) : probeWorldPos(fragCoord, screenSize, z, scene.viewProjectInv);
-  const int  lod     = probeGridComputeLod(distance(basePos, scene.camPos), scene.project[1][1], screenSize);
+  const int  lod     = max(coreLod, probeGridComputeLod(distance(basePos, scene.camPos), scene.project[1][1], screenSize));
   probeQuery pq;
   probeQueryInitialize(pq, basePos, lod);
 
