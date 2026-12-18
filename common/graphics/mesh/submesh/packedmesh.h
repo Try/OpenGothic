@@ -54,14 +54,16 @@ class PackedMesh {
       };
 
     struct BVHNode {
-      // Alternative 64-byte BVH node layout, which specifies the bounds of
-      // the children rather than the node itself. This layout is used by
-      // Aila and Laine in their seminal GPU ray tracing paper.
-      Tempest::Vec3 lmin; uint32_t left;
-      Tempest::Vec3 lmax; uint32_t right;
-      Tempest::Vec3 rmin; uint32_t padd0;
-      Tempest::Vec3 rmax; uint32_t padd1;
+      // Payloads in order by node type
+      // Box       left child, right child, next box for relocation, unused
+      // Object    child, material (runtime bucket), treelet length, first box for relocation
+      // Triangle  UV0..UV3 packed as half2 alongside the origin and three edges
+      Tempest::Vec3 lmin; uint32_t payload0;
+      Tempest::Vec3 lmax; uint32_t payload1;
+      Tempest::Vec3 rmin; uint32_t payload2;
+      Tempest::Vec3 rmax; uint32_t payload3;
       };
+    static_assert(sizeof(BVHNode) == 64);
 
     struct Leaf64 {
       Tempest::Vec3 bbmin; uint32_t ptr;

@@ -572,10 +572,10 @@ void PackedMesh::packCLAS(const zenkit::Mesh& mesh, uint32_t material, Fragment*
   bvhCLASSrc.emplace_back();
   BVHNode obj = {};
   computeBbox(obj.lmin, obj.lmax, frag, size);
-  obj.left        = packBVH2(&mesh, bvhCLASSrc, frag, size, root);
-  obj.padd1       = bvhCLASSrc[root].padd1;
-  obj.right       = material;
-  obj.padd0       = uint32_t(bvhCLASSrc.size() - root); // Treelet length including the object node.
+  obj.payload0     = packBVH2(&mesh, bvhCLASSrc, frag, size, root);
+  obj.payload3     = bvhCLASSrc[root].payload3;
+  obj.payload1     = material;
+  obj.payload2     = uint32_t(bvhCLASSrc.size() - root); // Treelet length including the object node.
   bvhCLASSrc[root] = obj;
   }
 
@@ -848,9 +848,9 @@ void PackedMesh::buildLandscapeBVH(std::vector<BVHNode>& nodes, const std::vecto
   const size_t root = nodes.size();
   if(frag.size() == 1) {
     auto& box = nodes.emplace_back();
-    box.left  = frag[0].prim0;
-    box.lmin  = frag[0].bbmin;
-    box.lmax  = frag[0].bbmax;
+    box.payload0 = frag[0].prim0;
+    box.lmin     = frag[0].bbmin;
+    box.lmax     = frag[0].bbmax;
     } else {
     packBVH2(nullptr, nodes, frag.data(), frag.size(), 0);
     }
@@ -879,15 +879,15 @@ uint32_t PackedMesh::packBVH2(const zenkit::Mesh* mesh, std::vector<BVHNode>& no
     if(mesh == nullptr)
       return f.prim0;
     BVHNode node = {};
-    node.lmin = pullVert(f.prim0, f.ibo[0], node.left);
-    node.lmax = pullVert(f.prim0, f.ibo[1], node.right);
-    node.rmin = pullVert(f.prim0, f.ibo[2], node.padd0);
+    node.lmin = pullVert(f.prim0, f.ibo[0], node.payload0);
+    node.lmax = pullVert(f.prim0, f.ibo[1], node.payload1);
+    node.rmin = pullVert(f.prim0, f.ibo[2], node.payload2);
     node.lmax -= node.lmin;
     node.rmin -= node.lmin;
 
     const size_t nId = nodes.size() - base;
     if(f.prim1 != 0xFFFFFFFF) {
-      node.rmax = pullVert(f.prim1, f.ibo[3], node.padd1);
+      node.rmax = pullVert(f.prim1, f.ibo[3], node.payload3);
       node.rmax -= node.lmin;
       nodes.emplace_back(node);
       return uint32_t(nId | BVH_Tri2Node);
@@ -909,16 +909,16 @@ uint32_t PackedMesh::packBVH2(const zenkit::Mesh* mesh, std::vector<BVHNode>& no
   BVHNode node = {};
   // Link only boxes for relocation. Triangle leaves use all four words for UVs.
   if(mesh != nullptr) {
-    node.padd0        = nodes[base].padd1;
-    nodes[base].padd1 = uint32_t(nId - base);
+    node.payload2        = nodes[base].payload3;
+    nodes[base].payload3 = uint32_t(nId - base);
     }
-  node.left  = packBVH2(mesh, nodes, block[0].frag, block[0].size, base);
-  node.right = packBVH2(mesh, nodes, block[1].frag, block[1].size, base);
-  node.lmin  = block[0].bbmin;
-  node.lmax  = block[0].bbmax;
-  node.rmin  = block[1].bbmin;
-  node.rmax  = block[1].bbmax;
-  nodes[nId] = node;
+  node.payload0 = packBVH2(mesh, nodes, block[0].frag, block[0].size, base);
+  node.payload1 = packBVH2(mesh, nodes, block[1].frag, block[1].size, base);
+  node.lmin     = block[0].bbmin;
+  node.lmax     = block[0].bbmax;
+  node.rmin     = block[1].bbmin;
+  node.rmax     = block[1].bbmax;
+  nodes[nId]    = node;
   return uint32_t((nId - base) | BVH_BoxNode);
   }
 

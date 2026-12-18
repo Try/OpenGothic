@@ -306,17 +306,17 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
       landscapeCpu.emplace_back(); // Traversal starts at box zero.
     const auto base = landscapeCpu.size();
     const auto last = clasRoot[clasRootNum - 1];
-    landscapeCpu.insert(landscapeCpu.end(), nodes + clasRoot[0], nodes + last + nodes[last].padd0);
+    landscapeCpu.insert(landscapeCpu.end(), nodes + clasRoot[0], nodes + last + nodes[last].payload2);
     for(size_t i = 0; i < clasRootNum; ++i) {
       const auto root = uint32_t(base + (clasRoot[i] - clasRoot[0]));
       landscapeRoots.push_back(root);
       auto& header = landscapeCpu[root];
-      header.left += root;
-      header.right = obj.bucketId.toInt();
-      for(uint32_t j = header.padd1; j != 0; j = landscapeCpu[root + j].padd0) {
+      header.payload0 += root;
+      header.payload1 = obj.bucketId.toInt();
+      for(uint32_t j = header.payload3; j != 0; j = landscapeCpu[root + j].payload2) {
         auto& node = landscapeCpu[root + j];
-        node.left += root;
-        node.right += root;
+        node.payload0 += root;
+        node.payload1 += root;
         }
       }
     }
