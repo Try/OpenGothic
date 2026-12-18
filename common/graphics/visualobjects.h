@@ -86,13 +86,15 @@ class VisualObjects final {
     void drawHiZ        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
     struct RtSkinPart {
-      uint32_t                      poseId = 0;
+      uint32_t                      poseId   = 0;
+      uint32_t                      bucketId = 0;
+      uint32_t                      vboId    = 0;
       Tempest::RtGeometry           geometry;
       const Tempest::StorageBuffer* previous = nullptr;
       const Material*               material = nullptr;
       };
 
-    bool updateRtScene(RtScene& out, bool inGamePt = false);
+    bool updateRtScene(RtScene& out, bool inGamePt = false, const std::vector<RtSkinPart>& parts = {});
     void prepareRtSkins(Tempest::Encoder<Tempest::CommandBuffer>& cmd, std::vector<RtSkinPart>& parts,
                         float range, bool resetHistory);
 
@@ -135,13 +137,14 @@ class VisualObjects final {
       };
 
     struct RtSkin {
-      void release();
-
       std::vector<size_t>                      objects;
       Tempest::VertexBuffer<Resources::Vertex> vertices[2];
+      uint32_t                                 skinId  = uint32_t(-1);
       uint8_t                                  current = 0;
       };
 
+    void     allocateRtSkin(RtSkin& skin, size_t vertexCount);
+    void     releaseRtSkin(RtSkin& skin);
     void     registerRtSkin(size_t id);
     void     unregisterRtSkin(size_t id);
     void     preFrameUpdateWind();
@@ -177,7 +180,10 @@ class VisualObjects final {
 
     // Group parts by pose for BLAS construction. Only submeshes of the same mesh can share vertices.
     std::map<std::pair<uint32_t, const AnimMesh*>, RtSkin> rtSkins;
-    bool                                                   trackRtSkins = false;
+    std::vector<const Tempest::StorageBuffer*>             skinVbos;
+    std::vector<uint32_t>                                  freeSkinIds;
+    bool                                                   trackRtSkins         = false;
+    bool                                                   skinDescriptorsDirty = false;
 
     friend class Item;
   };

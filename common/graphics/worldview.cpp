@@ -243,17 +243,24 @@ bool WorldView::updateLights(const gtime gameTime) {
   return true;
   }
 
-bool WorldView::updateRtScene(bool inGamePt) {
+bool WorldView::updateRtScene() {
   if(!Shaders::options().doRtScene)
     return false;
-  if(!visuals.updateRtScene(sGlobal.rtScene, inGamePt))
-    return false;
-  return true;
+  return visuals.updateRtScene(sGlobal.rtScene);
   }
 
-void WorldView::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<VisualObjects::RtSkinPart>& parts,
-                               float range, bool resetHistory) {
-  visuals.prepareRtSkins(cmd, parts, range, resetHistory);
+void WorldView::prepareInGamePt(uint8_t fId, float range, bool resetHistory) {
+  // Device::blas submits its own commands, so submit the pose updates and skinning first.
+  auto& device = Resources::device();
+  skinFence[fId].wait();
+  {
+    auto cmd = skinCmd[fId].startEncoding(device);
+    prepareGlobals(cmd, fId);
+    visuals.prepareRtSkins(cmd, skinParts, range, resetHistory);
+  }
+  visuals.postFrameupdate();
+  skinFence[fId] = device.submit(skinCmd[fId]);
+  visuals.updateRtScene(sGlobal.rtScene, true, skinParts);
   }
 
 void WorldView::postFrameupdate() {

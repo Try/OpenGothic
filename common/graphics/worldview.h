@@ -1,6 +1,8 @@
 #pragma once
 
+#include <Tempest/CommandBuffer>
 #include <Tempest/Device>
+#include <Tempest/Fence>
 #include <Tempest/Shader>
 
 #include <zenkit/world/VobTree.hh>
@@ -53,10 +55,8 @@ class WorldView {
     void dbgLights      (DbgPainter& p) const;
 
     bool updateLights(const gtime gameTime);
-    bool updateRtScene(bool inGamePt = false);
-    // Record once per frame after prepareGlobals. Parts borrow world-space vertex buffers for this frame.
-    void prepareRtSkins(Tempest::Encoder<Tempest::CommandBuffer>& cmd, std::vector<VisualObjects::RtSkinPart>& parts,
-                        float range, bool resetHistory);
+    bool updateRtScene();
+    void prepareInGamePt(uint8_t fId, float range, bool resetHistory);
 
     void updateFrustrum (const Frustrum fr[]);
     void visibilityPass (Tempest::Encoder<Tempest::CommandBuffer>& cmd, int pass);
@@ -102,6 +102,10 @@ class WorldView {
     MeshObjects   objGroup;
     PfxObjects    pfxGroup;
     Landscape     land;
+
+    Tempest::CommandBuffer                 skinCmd[Resources::MaxFramesInFlight];
+    Tempest::Fence                         skinFence[Resources::MaxFramesInFlight];
+    std::vector<VisualObjects::RtSkinPart> skinParts;
 
     bool needToUpdateCmd(uint8_t frameId) const;
     void invalidateCmd();

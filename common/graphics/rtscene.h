@@ -4,8 +4,10 @@
 #include <Tempest/DescriptorArray>
 #include <Tempest/StorageBuffer>
 #include <Tempest/Texture2d>
+#include <atomic>
 #include <vector>
-#include <unordered_map>
+
+#include "graphics/drawbuckets.h"
 #include "graphics/material.h"
 
 class StaticMesh;
@@ -29,19 +31,22 @@ class RtScene {
       };
 
     struct RtObjectDesc {
-      uint32_t instanceId;
+      uint32_t bucketId;
+      uint32_t vboId;
       uint32_t firstPrimitive : 24;
-      uint32_t bits: 8;
+      uint32_t bits : 8;
       };
 
     void notifyTlas(const Material& m, RtScene::Category cat) const;
     bool isUpdateRequired() const;
 
-    void addInstance(const Tempest::Matrix4x4& pos, const Tempest::AccelerationStructure& blas,
-                     const Material& mat, const StaticMesh& mesh, size_t firstIndex, size_t iboLength, Category cat);
+    void addInstance(const Tempest::Matrix4x4& pos, const Tempest::AccelerationStructure& blas, const Material& mat,
+                     const StaticMesh& mesh, size_t firstIndex, size_t iboLength, Category cat, uint16_t bucketId);
+    void addSkin(const Tempest::RtGeometry& geometry, Material::AlphaFunc alpha, uint32_t bucketId, uint32_t vboId);
+    void updateDescriptors(const std::vector<DrawBuckets::Bucket>&           buckets,
+                           const std::vector<const Tempest::StorageBuffer*>& skinVbos, bool skinDescriptorsDirty);
     void buildTlas();
     void setInGamePt(bool isInGame);
-
 
     Tempest::AccelerationStructure             tlas;
 
@@ -56,54 +61,28 @@ class RtScene {
       std::vector<RtObjectDesc>        rtDesc;
       };
 
-
-    struct BucketKey {
-      const Tempest::Texture2d* tex;
-      const StaticMesh*         mesh;
-      bool                      operator==(const BucketKey& other) const = default;
-      };
-
-    struct BucketHasher {
-      std::size_t operator()(const BucketKey& k) const{
-        std::hash<const void*> hash;
-
-        return ((hash(k.tex) ^ (hash(k.mesh) << 1)) >> 1);
-        }
-      };
-
-
-
     struct Build {
-      std::vector<const Tempest::Texture2d*>     tex;
-      std::vector<const Tempest::StorageBuffer*> vbo;
-      std::vector<const Tempest::StorageBuffer*> ibo;
-
       std::vector<RtObjectDesc>        rtDesc;
       std::vector<Tempest::RtInstance> inst;
 
-
-
       BuildBlas staticOpaque;
       BuildBlas staticAt;
-
-      std::unordered_map<BucketKey, uint32_t, BucketHasher> bucketIds;
+      BuildBlas skinOpaque;
+      BuildBlas skinAt;
       };
 
-
-
-
-    uint32_t aquireBucketId(const Material& mat, const StaticMesh& mesh);
-    void     addInstance(const BuildBlas& build, Tempest::AccelerationStructure& blas, Tempest::RtInstanceFlags flags);
-
-    bool     isSupported(Material::AlphaFunc alpha, Category cat) const;
-
+    void addInstance(const BuildBlas& build, Tempest::AccelerationStructure& blas, Tempest::RtInstanceFlags flags,
+                     uint8_t mask = 0xFF);
+    bool isSupported(Material::AlphaFunc alpha, Category cat) const;
 
     Build                          build;
     Tempest::AccelerationStructure blasStaticOpaque;
     Tempest::AccelerationStructure blasStaticAt;
+    Tempest::AccelerationStructure blasSkinOpaque;
+    Tempest::AccelerationStructure blasSkinAt;
 
-    mutable bool                   needToUpdate = true;
-    bool         inGamePt     = false;
-
+    mutable std::atomic_bool needToUpdate = true;
+    bool                     inGamePt     = false;
+    size_t                   bucketCount  = 0;
   };
 

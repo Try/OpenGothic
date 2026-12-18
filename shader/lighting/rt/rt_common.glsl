@@ -25,7 +25,8 @@ const uint RayFlagsShadow = gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsT
 #endif
 
 struct HitDesc {
-  uint instanceId;
+  uint bucketId;
+  uint vboId;
   uint primitiveId;
   vec3 baryCoord;
   bool opaque;
@@ -34,7 +35,8 @@ struct HitDesc {
 
 #if defined(RAY_QUERY_AT)
 struct RtObjectDesc {
-  uint instanceId; // "real" id
+  uint bucketId;
+  uint vboId;
   uint firstPrimitive;
   };
 layout(binding  = 7) uniform sampler   smp;
@@ -75,7 +77,8 @@ HitDesc pullHitDesc(in rayQueryEXT rayQuery) {
   const RtObjectDesc desc = rtDesc[descId];
 
   HitDesc d;
-  d.instanceId = desc.instanceId;
+  d.bucketId = desc.bucketId;
+  d.vboId    = desc.vboId;
 
   d.primitiveId  = rayQueryGetIntersectionPrimitiveIndexEXT(rayQuery, commited);
   d.primitiveId += desc.firstPrimitive & 0x00FFFFFF;
@@ -98,7 +101,8 @@ HitDesc pullCommitedHitDesc(in rayQueryEXT rayQuery) {
   const RtObjectDesc desc = rtDesc[descId];
 
   HitDesc d;
-  d.instanceId = desc.instanceId;
+  d.bucketId = desc.bucketId;
+  d.vboId    = desc.vboId;
 
   d.primitiveId  = rayQueryGetIntersectionPrimitiveIndexEXT(rayQuery, commited);
   d.primitiveId += desc.firstPrimitive & 0x00FFFFFF;
@@ -113,17 +117,16 @@ HitDesc pullCommitedHitDesc(in rayQueryEXT rayQuery) {
   }
 
 vec4 resolveHit(in HitDesc hit) {
-  const uint   id    = hit.instanceId;
-  const uvec3  index = pullTrinagleIds(id,hit.primitiveId);
+  const uvec3  index = pullTrinagleIds(hit.bucketId,hit.primitiveId);
 
-  const vec2   uv0   = pullTexcoord(id,index.x);
-  const vec2   uv1   = pullTexcoord(id,index.y);
-  const vec2   uv2   = pullTexcoord(id,index.z);
+  const vec2   uv0   = pullTexcoord(hit.vboId,index.x);
+  const vec2   uv1   = pullTexcoord(hit.vboId,index.y);
+  const vec2   uv2   = pullTexcoord(hit.vboId,index.z);
 
   vec3 b  = hit.baryCoord;
   vec2 uv = (b.x*uv0 + b.y*uv1 + b.z*uv2);
 
-  return textureLod(sampler2D(textures[nonuniformEXT(id)], smp),uv,0);
+  return textureLod(sampler2D(textures[nonuniformEXT(hit.bucketId)], smp),uv,0);
   }
 
 vec4 resolveHit(in rayQueryEXT rayQuery) {

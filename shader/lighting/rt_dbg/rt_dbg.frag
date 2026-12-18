@@ -84,16 +84,15 @@ vec4 raySampleScene(const vec3 rayOrigin, const vec3 rayDirection) {
   if(face)
     return vec4(1,1,0,1);
 
-  const uint  id     = hit.instanceId;
-  const uvec3 index  = pullTrinagleIds(id,hit.primitiveId);
+  const uvec3 index  = pullTrinagleIds(hit.bucketId,hit.primitiveId);
 
-  const vec2  uv0    = pullTexcoord(id,index.x);
-  const vec2  uv1    = pullTexcoord(id,index.y);
-  const vec2  uv2    = pullTexcoord(id,index.z);
+  const vec2  uv0    = pullTexcoord(hit.vboId,index.x);
+  const vec2  uv1    = pullTexcoord(hit.vboId,index.y);
+  const vec2  uv2    = pullTexcoord(hit.vboId,index.z);
 
-  const vec3  nr0    = pullNormal(id,index.x);
-  const vec3  nr1    = pullNormal(id,index.y);
-  const vec3  nr2    = pullNormal(id,index.z);
+  const vec3  nr0    = pullNormal(hit.vboId,index.x);
+  const vec3  nr1    = pullNormal(hit.vboId,index.y);
+  const vec3  nr2    = pullNormal(hit.vboId,index.z);
 
   const vec3  b      = hit.baryCoord;
   const vec2  uv     = (b.x*uv0 + b.y*uv1 + b.z*uv2);
@@ -104,7 +103,7 @@ vec4 raySampleScene(const vec3 rayOrigin, const vec3 rayDirection) {
 
   //const float mip    = log2(rayT / 500.0);
   const float mip    = computeTextureLOD(rayT,rayDirection,norm);
-  const vec3  diff   = textureLod(sampler2D(textures[nonuniformEXT(id)], smp),uv,mip).rgb;
+  const vec3  diff   = textureLod(sampler2D(textures[nonuniformEXT(hit.bucketId)], smp),uv,mip).rgb;
 
 #if defined(LIGHTING)
   float lamb   = max(dot(norm, scene.sunDir), 0);

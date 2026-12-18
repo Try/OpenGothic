@@ -607,8 +607,38 @@ void VisualObjects::postFrameupdate() {
   instanceMem.join();
   }
 
-void VisualObjects::RtSkin::release() {
-  for(auto& vbo : vertices)
+void VisualObjects::allocateRtSkin(RtSkin& skin, size_t vertexCount) {
+  for(auto& vbo : skin.vertices)
+    vbo = Resources::vbo<Resources::Vertex>(nullptr, vertexCount);
+
+  if(freeSkinIds.empty()) {
+    skin.skinId = uint32_t(skinVbos.size() / 2);
+    skinVbos.resize(skinVbos.size() + 2);
+    } else {
+    skin.skinId = freeSkinIds.back();
+    freeSkinIds.pop_back();
+    }
+
+  const auto base      = skin.skinId * 2;
+  skinVbos[base]       = &skin.vertices[0];
+  skinVbos[base + 1]   = &skin.vertices[1];
+  skinDescriptorsDirty = true;
+  }
+
+void VisualObjects::releaseRtSkin(RtSkin& skin) {
+  if(skin.skinId == uint32_t(-1))
+    return;
+
+  const auto base    = skin.skinId * 2;
+  skinVbos[base]     = nullptr;
+  skinVbos[base + 1] = nullptr;
+
+  freeSkinIds.push_back(skin.skinId);
+  skin.skinId          = uint32_t(-1);
+  skin.current         = 0;
+  skinDescriptorsDirty = true;
+
+  for(auto& vbo : skin.vertices)
     Resources::recycle(std::move(vbo));
   }
 
@@ -627,7 +657,7 @@ void VisualObjects::unregisterRtSkin(size_t id) {
   if(!skin.objects.empty())
     return;
 
-  skin.release();
+  releaseRtSkin(skin);
   rtSkins.erase(it);
   }
 
@@ -655,6 +685,7 @@ void VisualObjects::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<RtSk
   cmd.setDebugMarker("RT skinning");
   cmd.setPipeline(Shaders::inst().rtSkinning);
   cmd.setBinding(2, instanceMem.ssbo());
+  const auto bucketCount = uint32_t(bucketsMem.buckets().size());
   for(auto& [key, skin] : rtSkins) {
     // Keep off-screen casters within range for shadow and secondary rays.
     const auto& cluster = clustersMem[objects[skin.objects.front()].clusterId];
@@ -664,13 +695,15 @@ void VisualObjects::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<RtSk
     if((cluster.pos - scene.originLwc).quadLength() > hardLimit * hardLimit ||
        ((cluster.pos - scene.originLwc).quadLength() > limit * limit &&
         !scene.frustrum[SceneGlobals::V_Main].testPoint(cluster.pos, cluster.r))) {
-      skin.release();
+      releaseRtSkin(skin);
       continue;
       }
 
     const auto& mesh     = *key.second;
+    const bool  newSkin  = skin.skinId == uint32_t(-1);
+    const auto  next     = uint8_t(skin.current ^ 1);
     auto&       previous = skin.vertices[skin.current];
-    auto&       current  = skin.vertices[skin.current ^ 1];
+    auto&       current  = skin.vertices[next];
     const auto  first    = parts.size();
     for(auto id : skin.objects) {
       auto&       obj = objects[id];
@@ -680,17 +713,19 @@ void VisualObjects::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<RtSk
 
       if(parts.size() == first) {
         push.instanceId = obj.objInstance.offsetId<InstanceDesc>();
-        if(current.isEmpty())
-          current = Resources::vbo<Resources::Vertex>(nullptr, mesh.vbo.size());
+        if(newSkin)
+          allocateRtSkin(skin, mesh.vbo.size());
         }
       auto& part    = parts.emplace_back();
       part.poseId   = key.first;
+      part.bucketId = obj.bucketId.toInt();
+      part.vboId    = bucketCount + skin.skinId * 2 + next;
       part.material = &mat;
       part.geometry = RtGeometry(current, mesh.ibo, obj.iboOff, obj.iboLen);
-      part.previous = previous.isEmpty() || resetHistory ? &current : &previous;
+      part.previous = newSkin || resetHistory ? &current : &previous;
       }
     if(parts.size() == first) {
-      skin.release();
+      releaseRtSkin(skin);
       continue;
       }
 
@@ -699,26 +734,38 @@ void VisualObjects::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<RtSk
     cmd.setBinding(6, current);
     cmd.setPushData(push);
     cmd.dispatchThreads(push.vertexCount);
-    skin.current ^= 1;
+    skin.current = next;
     }
   }
 
-bool VisualObjects::updateRtScene(RtScene& out, bool inGamePt) {
+bool VisualObjects::updateRtScene(RtScene& out, bool inGamePt, const std::vector<RtSkinPart>& parts) {
   out.setInGamePt(inGamePt);
-  if(!out.isUpdateRequired())
+  if(!inGamePt && trackRtSkins) {
+    for(auto& entry : rtSkins)
+      releaseRtSkin(entry.second);
+    rtSkins.clear();
+    skinVbos.clear();
+    freeSkinIds.clear();
+    trackRtSkins = false;
+    }
+  if(!out.isUpdateRequired() && parts.empty() && !skinDescriptorsDirty)
     return false;
   for(auto& obj:objects) {
     if(obj.isEmpty())
       continue;
-    auto& bucket = *obj.bucketId;
-    auto* mesh   = bucket.staticMesh;
-    auto& mat    = bucket.mat;
-    if(mesh==nullptr)
+    const auto& bucket = *obj.bucketId;
+    const auto* mesh   = bucket.staticMesh;
+    if(mesh == nullptr)
       continue;
     if(auto blas = mesh->blas(obj.iboOff, obj.iboLen)) {
-      out.addInstance(obj.pos, *blas, mat, *mesh, obj.iboOff, obj.iboLen, toRtCategory(obj.type));
+      out.addInstance(obj.pos, *blas, bucket.mat, *mesh, obj.iboOff, obj.iboLen, toRtCategory(obj.type),
+                      obj.bucketId.toInt());
       }
     }
+  for(const auto& part : parts)
+    out.addSkin(part.geometry, part.material->alpha, part.bucketId, part.vboId);
+  out.updateDescriptors(bucketsMem.buckets(), skinVbos, skinDescriptorsDirty);
+  skinDescriptorsDirty = false;
   out.buildTlas();
   return true;
   }

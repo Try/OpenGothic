@@ -656,8 +656,9 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
     resetViewport(res, result.size());
     }
 
-  if(requiresRtScene())
-    wview.updateRtScene(settings.pathTraceEnabled && !pt.reference);
+  const bool inGamePt = settings.pathTraceEnabled && !pt.reference;
+  if(requiresRtScene() && !inGamePt)
+    wview.updateRtScene();
   wview.updateLights(gameTime);
 
   if(requiresLightsTree())
@@ -682,7 +683,10 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
 
   prepareUniforms(wview);
   wview.preFrameUpdate(camera, tickCount, fId);
-  wview.prepareGlobals(cmd,fId);
+  if(inGamePt)
+    wview.prepareInGamePt(fId, 3000.f, pt.numFrames == 0);
+  else
+    wview.prepareGlobals(cmd, fId);
 
   if(settings.pathTraceEnabled) {
     drawPathtrace(cmd, wview, fId);
