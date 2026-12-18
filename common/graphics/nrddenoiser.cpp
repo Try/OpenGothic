@@ -10,7 +10,8 @@ NrdDenoiser::NrdDenoiser() {
   nrd::InstanceCreationDesc desc = {};
   desc.denoisers    = &denoiser;
   desc.denoisersNum = 1;
-
+  nrd::RelaxSettings relaxSettings = {};
+  relaxSettings.enableAntiFirefly = true;
   const auto status = nrd::CreateInstance(desc, instance);
   if(status!=nrd::Result::SUCCESS) {
     Tempest::Log::e("NRD creation failed ", int(status));
@@ -30,6 +31,10 @@ NrdDenoiser::NrdDenoiser() {
       auto shader = NrdTempest::makeShader(device, spirv);
       pipelines.push_back(device.pipeline(shader));
       }
+
+
+    
+    nrd::SetDenoiserSettings(*instance, diffuseId, &relaxSettings);
     }
   catch(const std::exception& e) {
     nrd::DestroyInstance(*instance);
