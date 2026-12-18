@@ -313,12 +313,10 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
       auto& header = landscapeCpu[root];
       header.left += root;
       header.right = obj.bucketId.toInt();
-      for(uint32_t j = 1; j < header.padd0; ++j) {
+      for(uint32_t j = header.padd1; j != 0; j = landscapeCpu[root + j].padd0) {
         auto& node = landscapeCpu[root + j];
-        if(node.padd0 == PackedMesh::BVH_BoxNode) {
-          node.left += root;
-          node.right += root;
-          }
+        node.left += root;
+        node.right += root;
         }
       }
     }

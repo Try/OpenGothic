@@ -2393,8 +2393,9 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   const uint32_t maxProbes    = microrendering.maxProbes;
   const uint32_t gbufferSize  = microrendering.atlasDim * 16;
 
-  const auto& scene = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
-  const auto& bvh   = wview.landscapeBvh();
+  const auto& scene   = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
+  const auto& bvh     = wview.landscapeBvh();
+  const auto& buckets = wview.drawBuckets();
   if(bvh.isEmpty())
     return;
 
@@ -2474,6 +2475,8 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(3, gbufDiff);
     cmd.setBinding(4, gbufNorm);
     cmd.setBinding(6, probes);
+    cmd.setBinding(7, buckets.textures());
+    cmd.setBinding(8, Sampler::trillinear());
     cmd.setPipeline(shaders.microrendering.raycast);
     cmd.dispatch(maxAlloc);
   }

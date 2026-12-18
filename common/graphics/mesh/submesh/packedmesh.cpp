@@ -2,6 +2,7 @@
 
 #include <Tempest/Application>
 #include <Tempest/Log>
+#include <bit>
 #include <cassert>
 #include <fstream>
 #include <algorithm>
@@ -10,6 +11,20 @@
 #include "graphics/shaders.h"
 
 using namespace Tempest;
+
+static uint32_t packHalf(float value) {
+  const uint32_t bits = std::bit_cast<uint32_t>(value);
+  const uint32_t sign = (bits >> 16) & 0x8000u;
+  const uint32_t mag  = bits & 0x7FFFFFFFu;
+  if(mag >= 0x47800000u)
+    return sign | 0x7C00u;
+  if(mag < 0x38800000u) {
+    // At 0.5 the float mantissa step matches the half subnormal step.
+    const float rounded = std::bit_cast<float>(mag) + 0.5f;
+    return sign | (std::bit_cast<uint32_t>(rounded) - 0x3F000000u);
+    }
+  return sign | ((mag - 0x38000000u + 0xFFFu + ((mag >> 13) & 1u)) >> 13);
+  }
 
 static uint64_t mkUInt64(uint32_t a, uint32_t b) {
   return (uint64_t(a)<<32) | uint64_t(b);
@@ -558,6 +573,7 @@ void PackedMesh::packCLAS(const zenkit::Mesh& mesh, uint32_t material, Fragment*
   BVHNode obj = {};
   computeBbox(obj.lmin, obj.lmax, frag, size);
   obj.left        = packBVH2(&mesh, bvhCLASSrc, frag, size, root);
+  obj.padd1       = bvhCLASSrc[root].padd1;
   obj.right       = material;
   obj.padd0       = uint32_t(bvhCLASSrc.size() - root); // Treelet length including the object node.
   bvhCLASSrc[root] = obj;
@@ -843,8 +859,13 @@ void PackedMesh::buildLandscapeBVH(std::vector<BVHNode>& nodes, const std::vecto
 
 uint32_t PackedMesh::packBVH2(const zenkit::Mesh* mesh, std::vector<BVHNode>& nodes, Fragment* frag, size_t size,
                               size_t base) {
-  auto pullVert = [&](uint32_t i) {
-    auto v = mesh->vertices[i];
+  auto pullVert = [&](uint32_t prim, uint32_t i, uint32_t& packedUv) {
+    const uint32_t first   = prim * 3;
+    const auto&    indices = mesh->polygons.vertex_indices;
+    const uint32_t corner  = indices[first] == i ? first : (indices[first + 1] == i ? first + 1 : first + 2);
+    const auto&    uv      = mesh->features[mesh->polygons.feature_indices[corner]].texture;
+    packedUv               = packHalf(uv.x) | (packHalf(uv.y) << 16);
+    const auto& v          = mesh->vertices[i];
     return Tempest::Vec3(v.x, v.y, v.z);
     };
 
@@ -858,17 +879,15 @@ uint32_t PackedMesh::packBVH2(const zenkit::Mesh* mesh, std::vector<BVHNode>& no
     if(mesh == nullptr)
       return f.prim0;
     BVHNode node = {};
-    node.padd0 = 0;
-    node.padd1 = f.prim0;
-    node.lmin  = pullVert(f.ibo[0]);
-    node.lmax  = pullVert(f.ibo[1]);
-    node.rmin  = pullVert(f.ibo[2]);
+    node.lmin = pullVert(f.prim0, f.ibo[0], node.left);
+    node.lmax = pullVert(f.prim0, f.ibo[1], node.right);
+    node.rmin = pullVert(f.prim0, f.ibo[2], node.padd0);
     node.lmax -= node.lmin;
     node.rmin -= node.lmin;
 
     const size_t nId = nodes.size() - base;
-    if(true && frag[0].prim1!=0xFFFFFFFF) {
-      node.rmax = pullVert(f.ibo[3]);
+    if(f.prim1 != 0xFFFFFFFF) {
+      node.rmax = pullVert(f.prim1, f.ibo[3], node.padd1);
       node.rmax -= node.lmin;
       nodes.emplace_back(node);
       return uint32_t(nId | BVH_Tri2Node);
@@ -888,7 +907,11 @@ uint32_t PackedMesh::packBVH2(const zenkit::Mesh* mesh, std::vector<BVHNode>& no
   nodes.emplace_back(); //reserve memory
 
   BVHNode node = {};
-  node.padd0 = BVH_BoxNode; // Mark child pointers for linear CPU relocation.
+  // Link only boxes for relocation. Triangle leaves use all four words for UVs.
+  if(mesh != nullptr) {
+    node.padd0        = nodes[base].padd1;
+    nodes[base].padd1 = uint32_t(nId - base);
+    }
   node.left  = packBVH2(mesh, nodes, block[0].frag, block[0].size, base);
   node.right = packBVH2(mesh, nodes, block[1].frag, block[1].size, base);
   node.lmin  = block[0].bbmin;

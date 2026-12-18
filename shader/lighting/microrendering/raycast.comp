@@ -1,6 +1,7 @@
 #version 450
 
 #extension GL_GOOGLE_include_directive : enable
+#extension GL_EXT_nonuniform_qualifier : require
 
 #define BVH_TWO_SIDED
 #include "swrt/bvh_common.glsl"
@@ -13,6 +14,8 @@ layout(binding = 2, std430) readonly buffer RenderQueue { uint renderCount; ivec
 layout(binding = 3, rgba8) uniform image2D gbufDiff;
 layout(binding = 4, rgba8) uniform image2D gbufNorm;
 layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
+layout(binding = 7) uniform texture2D textures[];
+layout(binding = 8) uniform sampler smp;
 
 uvec2 bvhIntersectBox(const Ray ray, const BVHNode n, const float tMax) {
   const vec4 lmin = n.lmin, lmax = n.lmax;
@@ -29,8 +32,10 @@ uvec2 bvhIntersectBox(const Ray ray, const BVHNode n, const float tMax) {
   }
 
 uint stack[64];
-float traverseBVH2(const Ray ray, const float tMax) {
-  vec3 hit      = vec3(tMax);
+vec4 traverseBVH2(const Ray ray, const float tMax) {
+  float closest = tMax;
+  vec2 hitUv    = vec2(0);
+  uint hitBucket = 0;
   uint stackPtr = 0;
   uint bucketId = 0;
 
@@ -40,7 +45,7 @@ float traverseBVH2(const Ray ray, const float tMax) {
     const BVHNode n    = nodeData.node[node & 0x0FFFFFFF];
 
     if(type==BVH_BoxNode) {
-      const uvec2 ret = bvhIntersectBox(ray, n, hit.x);
+      const uvec2 ret = bvhIntersectBox(ray, n, closest);
       if(ret.y!=BVH_NullNode)
         stack[stackPtr++] = ret.y;
       if(ret.x!=BVH_NullNode) {
@@ -49,7 +54,22 @@ float traverseBVH2(const Ray ray, const float tMax) {
         }
       }
     else if(type==BVH_Tri1Node || type==BVH_Tri2Node) {
-      bvhIntersectTri(ray, n, type, hit);
+      vec3 hit = rayTriangleTest(ray, n.lmin.xyz, n.lmax.xyz, n.rmin.xyz);
+      bool second = false;
+      if(type == BVH_Tri2Node) {
+        const vec3 other = rayTriangleTest(ray, n.lmin.xyz, n.rmin.xyz, n.rmax.xyz);
+        second = other.x < hit.x;
+        if(second)
+          hit = other;
+        }
+      if(hit.x < closest) {
+        const vec2 a = unpackHalf2x16(floatBitsToUint(n.lmin.w));
+        const vec2 b = unpackHalf2x16(floatBitsToUint(second ? n.rmin.w : n.lmax.w));
+        const vec2 c = unpackHalf2x16(floatBitsToUint(second ? n.rmax.w : n.rmin.w));
+        hitUv     = a + hit.y * (b - a) + hit.z * (c - a);
+        hitBucket = bucketId;
+        closest   = hit.x;
+        }
       }
     else if(type==BVH_ObjNode) {
       node     = floatBitsToUint(n.lmin.w);
@@ -62,7 +82,9 @@ float traverseBVH2(const Ray ray, const float tMax) {
     node = stack[--stackPtr];
     }
 
-  return hit.x;
+  if(closest == tMax)
+    return vec4(0);
+  return vec4(textureLod(sampler2D(textures[nonuniformEXT(hitBucket)], smp), hitUv, 4.0).rgb, 1.0);
   }
 
 void main() {
@@ -78,11 +100,10 @@ void main() {
   ray.invDir = 1.0 / ray.dir;
   ray.oriDir = -(ray.origin * ray.invDir);
 
-  const bool  hit    = traverseBVH2(ray, probeRayDistance) < probeRayDistance;
+  const vec4  albedo = traverseBVH2(ray, probeRayDistance);
   const uint  tile   = probes[renderRequests[batch].w].gbuffer;
   const ivec2 dst    = probeTilePixel(tile, pixel, uint(imageSize(gbufDiff).x));
-  const vec4  albedo = hit ? vec4(vec3(0.1), 1.0) : vec4(0.0);
-  const vec3  normal = hit ? 0.5 - 0.5 * ray.dir : vec3(0.5);
+  const vec3  normal = albedo.a > 0.0 ? 0.5 - 0.5 * ray.dir : vec3(0.5);
   imageStore(gbufDiff, dst, albedo);
   imageStore(gbufNorm, dst, vec4(normal, 1.0));
   }
