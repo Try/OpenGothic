@@ -369,8 +369,8 @@ void main() {
   const vec4 clip    = scene.project * vec4(viewPos, 1.0);
   gl_FragDepth = clip.z / clip.w;
 #ifdef PT_NRD
-  // Remove primary albedo and keep RELAX's FP16 second moments in range.
-  vec3 lighting    = pt.rgb * PtRadianceScale / ptDiffuseFactor(outSurface);
+  // Remove primary albedo before denoising.
+  vec3 lighting    = pt.rgb * ptRadianceScale(scene.exposure) / ptDiffuseFactor(outSurface);
   outColor         = RELAX_FrontEnd_PackRadianceAndHitDist(lighting, hitDist, true);
   outMotionVectors = vec4(0.0); // Static geometry, world-space motion.
   outViewZ         = clip.w;
