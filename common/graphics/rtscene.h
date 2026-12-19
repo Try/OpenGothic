@@ -3,27 +3,45 @@
 #include <Tempest/AccelerationStructure>
 #include <Tempest/DescriptorArray>
 #include <Tempest/StorageBuffer>
-#include <Tempest/Texture2d>
 #include <atomic>
+#include <span>
 #include <vector>
 
-#include "graphics/drawbuckets.h"
-#include "graphics/material.h"
+#include "drawbuckets.h"
 
-class StaticMesh;
+struct VisualObject;
 
 class RtScene {
   public:
-    RtScene();
-
-    enum Category : uint8_t {
-      None,
-      Landscape,
-      Static,
-      Movable,
+    struct SkinPart {
+      uint32_t                      poseId   = 0;
+      uint32_t                      bucketId = 0;
+      uint32_t                      vboId    = 0;
+      Tempest::RtGeometry           geometry;
+      const Tempest::StorageBuffer* previous = nullptr;
       };
 
-    enum CullMask : uint32_t {
+    struct Input {
+      std::span<const VisualObject>                  objects;
+      std::span<const size_t>                        movables;
+      std::span<const DrawBuckets::Bucket>           buckets;
+      std::span<const SkinPart>                      skins;
+      std::span<const Tempest::StorageBuffer* const> skinVbos;
+      bool                                           skinDescriptorsDirty = false;
+      };
+
+    void invalidateLandscape() const;
+    void invalidateStatic() const;
+    void update(const Input& input, bool inGamePt);
+
+    Tempest::AccelerationStructure tlas;
+    Tempest::DescriptorArray       tex;
+    Tempest::DescriptorArray       vbo;
+    Tempest::DescriptorArray       ibo;
+    Tempest::StorageBuffer         rtDesc;
+
+  private:
+    enum CullMask : uint8_t {
       CM_Opaque      = 0x1,
       CM_Transparent = 0x2,
       CM_Water       = 0x4,
@@ -37,52 +55,58 @@ class RtScene {
       uint32_t bits : 8;
       };
 
-    void notifyTlas(const Material& m, RtScene::Category cat) const;
-    bool isUpdateRequired() const;
+    // A single BLAS instance can have one descriptor per geometry.
+    struct Counts {
+      size_t instances   = 0;
+      size_t descriptors = 0;
+      };
 
-    void addInstance(const Tempest::Matrix4x4& pos, const Tempest::AccelerationStructure& blas, const Material& mat,
-                     const StaticMesh& mesh, size_t firstIndex, size_t iboLength, Category cat, uint16_t bucketId);
-    void addSkin(const Tempest::RtGeometry& geometry, Material::AlphaFunc alpha, uint32_t bucketId, uint32_t vboId);
-    void updateDescriptors(const std::vector<DrawBuckets::Bucket>&           buckets,
-                           const std::vector<const Tempest::StorageBuffer*>& skinVbos, bool skinDescriptorsDirty);
-    void buildTlas();
-    void setInGamePt(bool isInGame);
+    class InstancesList {
+      public:
+        void   addInstance(const Tempest::RtInstance& instance, std::span<const RtObjectDesc> desc);
+        Counts counts() const;
+        void   truncate(Counts end);
 
-    Tempest::AccelerationStructure             tlas;
+        const auto& descriptors() const { return rtDesc; }
+        const auto& objects()     const { return instances; }
 
-    Tempest::DescriptorArray                   tex;
-    Tempest::DescriptorArray                   vbo;
-    Tempest::DescriptorArray                   ibo;
-    Tempest::StorageBuffer                     rtDesc;
+      private:
+        std::vector<RtObjectDesc>        rtDesc;
+        std::vector<Tempest::RtInstance> instances;
+      };
 
-  private:
     struct BuildBlas {
+      Tempest::AccelerationStructure   blas;
       std::vector<Tempest::RtGeometry> geom;
       std::vector<RtObjectDesc>        rtDesc;
+
+      void build(InstancesList& list, Tempest::RtInstanceFlags flags, uint8_t mask);
       };
 
-    struct Build {
-      std::vector<RtObjectDesc>        rtDesc;
-      std::vector<Tempest::RtInstance> inst;
+    struct Part {
+      BuildBlas opaque;
+      BuildBlas at;
 
-      BuildBlas staticOpaque;
-      BuildBlas staticAt;
-      BuildBlas skinOpaque;
-      BuildBlas skinAt;
+      void addGeometry(const Tempest::RtGeometry& geometry, const RtObjectDesc& desc, Material::AlphaFunc alpha);
+      void buildBlas(InstancesList& list, uint8_t opaqueMask, uint8_t atMask);
       };
 
-    void addInstance(const BuildBlas& build, Tempest::AccelerationStructure& blas, Tempest::RtInstanceFlags flags,
-                     uint8_t mask = 0xFF);
-    bool isSupported(Material::AlphaFunc alpha, Category cat) const;
+    static RtObjectDesc makeDesc(uint32_t bucketId, uint32_t vboId, size_t firstIndex, Material::AlphaFunc alpha);
+    void addMesh(const VisualObject& obj, const DrawBuckets::Bucket& bucket);
+    void updateLandscape(const Input& input);
+    void updateStatic(const Input& input);
+    void updateDynamic(const Input& input);
+    void updateDescriptors(const Input& input);
+    void buildTlas();
 
-    Build                          build;
-    Tempest::AccelerationStructure blasStaticOpaque;
-    Tempest::AccelerationStructure blasStaticAt;
-    Tempest::AccelerationStructure blasSkinOpaque;
-    Tempest::AccelerationStructure blasSkinAt;
+    InstancesList instances;
+    Counts        landscapeEnd;
+    Counts        staticEnd;
+    Part          landscape;
+    Part          skins;
 
-    mutable std::atomic_bool needToUpdate = true;
-    bool                     inGamePt     = false;
-    size_t                   bucketCount  = 0;
+    mutable std::atomic_bool landscapeDirty = true;
+    mutable std::atomic_bool staticDirty    = true;
+    bool                     inGamePt       = false;
+    size_t                   bucketCount    = 0;
   };
-

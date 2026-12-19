@@ -243,24 +243,20 @@ bool WorldView::updateLights(const gtime gameTime) {
   return true;
   }
 
-bool WorldView::updateRtScene() {
-  if(!Shaders::options().doRtScene)
-    return false;
-  return visuals.updateRtScene(sGlobal.rtScene);
-  }
-
-void WorldView::prepareInGamePt(uint8_t fId, float range, bool resetHistory) {
-  // Device::blas submits its own commands, so submit the pose updates and skinning first.
-  auto& device = Resources::device();
-  skinFence[fId].wait();
-  {
-    auto cmd = skinCmd[fId].startEncoding(device);
-    prepareGlobals(cmd, fId);
-    visuals.prepareRtSkins(cmd, skinParts, range, resetHistory);
-  }
-  visuals.postFrameupdate();
-  skinFence[fId] = device.submit(skinCmd[fId]);
-  visuals.updateRtScene(sGlobal.rtScene, true, skinParts);
+void WorldView::updateRtScene(uint8_t fId, bool inGamePt, bool resetHistory) {
+  if(inGamePt) {
+    // Device::blas submits its own commands, so submit the pose updates and skinning first.
+    auto& device = Resources::device();
+    skinFence[fId].wait();
+    {
+      auto cmd = skinCmd[fId].startEncoding(device);
+      prepareGlobals(cmd, fId);
+      visuals.prepareRtDynamics(cmd, 3000.f, resetHistory);
+    }
+    visuals.postFrameupdate();
+    skinFence[fId] = device.submit(skinCmd[fId]);
+    }
+  visuals.updateRtScene(sGlobal.rtScene, inGamePt);
   }
 
 void WorldView::postFrameupdate() {

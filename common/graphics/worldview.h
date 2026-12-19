@@ -55,8 +55,7 @@ class WorldView {
     void dbgLights      (DbgPainter& p) const;
 
     bool updateLights(const gtime gameTime);
-    bool updateRtScene();
-    void prepareInGamePt(uint8_t fId, float range, bool resetHistory);
+    void updateRtScene(uint8_t fId, bool inGamePt, bool resetHistory);
 
     void updateFrustrum (const Frustrum fr[]);
     void visibilityPass (Tempest::Encoder<Tempest::CommandBuffer>& cmd, int pass);
@@ -105,7 +104,6 @@ class WorldView {
 
     Tempest::CommandBuffer                 skinCmd[Resources::MaxFramesInFlight];
     Tempest::Fence                         skinFence[Resources::MaxFramesInFlight];
-    std::vector<VisualObjects::RtSkinPart> skinParts;
 
     bool needToUpdateCmd(uint8_t frameId) const;
     void invalidateCmd();

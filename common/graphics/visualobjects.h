@@ -1,9 +1,8 @@
 #pragma once
 
-#include "drawbuckets.h"
 #include "drawclusters.h"
-#include "drawcommands.h"
-#include "instancestorage.h"
+#include "rtscene.h"
+#include "visualobject.h"
 
 #include <Tempest/VertexBuffer>
 #include <map>
@@ -11,7 +10,6 @@
 
 class SceneGlobals;
 class Camera;
-class RtScene;
 class Landscape;
 class Sky;
 class AnimMesh;
@@ -85,18 +83,8 @@ class VisualObjects final {
     void drawVsm        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawHiZ        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
-    struct RtSkinPart {
-      uint32_t                      poseId   = 0;
-      uint32_t                      bucketId = 0;
-      uint32_t                      vboId    = 0;
-      Tempest::RtGeometry           geometry;
-      const Tempest::StorageBuffer* previous = nullptr;
-      const Material*               material = nullptr;
-      };
-
-    bool updateRtScene(RtScene& out, bool inGamePt = false, const std::vector<RtSkinPart>& parts = {});
-    void prepareRtSkins(Tempest::Encoder<Tempest::CommandBuffer>& cmd, std::vector<RtSkinPart>& parts,
-                        float range, bool resetHistory);
+    void updateRtScene(RtScene& out, bool inGamePt);
+    void prepareRtDynamics(Tempest::Encoder<Tempest::CommandBuffer>& cmd, float range, bool resetHistory);
 
     void dbgClusters(Tempest::Painter& p, Tempest::Vec2 wsz);
 
@@ -104,37 +92,6 @@ class VisualObjects final {
     struct InstanceDesc;
     struct MorphDesc;
     struct MorphData;
-
-    struct MorphAnim {
-      size_t   id        = 0;
-      uint64_t timeStart = 0;
-      uint64_t timeUntil = 0;
-      float    intensity = 0;
-      };
-
-    struct Object {
-      bool     isEmpty() const { return cmdId==uint16_t(-1); }
-
-      Tempest::Matrix4x4  pos;
-      InstanceStorage::Id objInstance;
-      InstanceStorage::Id objMorphAnim;
-
-      DrawCommands::Type  type      = DrawCommands::Type::Landscape;
-      uint32_t            iboOff    = 0;
-      uint32_t            iboLen    = 0;
-      uint32_t            animPtr   = 0;
-      DrawBuckets::Id     bucketId;
-      uint16_t            cmdId     = uint16_t(-1);
-      uint32_t            clusterId = 0;
-      uint64_t            timeShift = 0;
-
-      Material::AlphaFunc alpha = Material::Solid;
-      MorphAnim           morphAnim[Resources::MAX_MORPH_LAYERS];
-      zenkit::AnimationType wind        = zenkit::AnimationType::NONE;
-      float               windIntensity = 0;
-      float               fatness       = 0;
-      bool                isGhost       = false;
-      };
 
     struct RtSkin {
       std::vector<size_t>                      objects;
@@ -159,9 +116,8 @@ class VisualObjects final {
     void     startMMAnim(size_t i, std::string_view animName, float intensity, uint64_t timeUntil);
     void     setAsGhost(size_t i, bool g);
 
-    void     notifyTlas(const Material& m, RtScene::Category cat);
     void     updateInstance(size_t id, Tempest::Matrix4x4* pos = nullptr);
-    void     updateRtAs(size_t id);
+    void     invalidateRt(const VisualObject& obj);
 
     void     dbgDraw(Tempest::Painter& p, Tempest::Vec2 wsz, const Camera& cam, const DrawClusters::Cluster& cx);
     void     dbgDrawBBox(Tempest::Painter& p, Tempest::Vec2 wsz, const Camera& cam, const DrawClusters::Cluster& c);
@@ -173,16 +129,19 @@ class VisualObjects final {
     DrawClusters               clustersMem;
     DrawCommands               drawCmd;
 
-    std::vector<Object>        objects;
+    std::vector<VisualObject>  objects;
     std::unordered_set<size_t> objectsWind;
     std::unordered_set<size_t> objectsMorph;
     std::unordered_set<size_t> objectsFree;
+
+    std::vector<size_t>            rtMovables;
+    std::vector<RtScene::SkinPart> skinParts;
 
     // Group parts by pose for BLAS construction. Only submeshes of the same mesh can share vertices.
     std::map<std::pair<uint32_t, const AnimMesh*>, RtSkin> rtSkins;
     std::vector<const Tempest::StorageBuffer*>             skinVbos;
     std::vector<uint32_t>                                  freeSkinIds;
-    bool                                                   trackRtSkins         = false;
+    bool                                                   trackRtDynamics      = false;
     bool                                                   skinDescriptorsDirty = false;
 
     friend class Item;

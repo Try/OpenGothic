@@ -9,18 +9,9 @@
 
 using namespace Tempest;
 
-static RtScene::Category toRtCategory(DrawCommands::Type t) {
-  switch (t) {
-    case DrawCommands::Landscape: return RtScene::Landscape;
-    case DrawCommands::Static:    return RtScene::Static;
-    case DrawCommands::Movable:   return RtScene::Movable;
-    case DrawCommands::Animated:  return RtScene::None;
-    case DrawCommands::Pfx:       return RtScene::None;
-    case DrawCommands::Morph:     return RtScene::None;
-    }
-  return RtScene::None;
+static bool isRtMovable(DrawCommands::Type type) {
+  return type == DrawCommands::Movable || type == DrawCommands::Morph;
   }
-
 
 struct VisualObjects::InstanceDesc {
   void setPosition(const Tempest::Matrix4x4& m) {
@@ -51,8 +42,8 @@ struct VisualObjects::MorphData {
 void VisualObjects::Item::setObjMatrix(const Tempest::Matrix4x4& pos) {
   if(owner!=nullptr) {
     auto& obj = owner->objects[id];
-    if(obj.pos!=pos)
-      owner->updateRtAs(id);
+    if(obj.type == DrawCommands::Static && obj.pos != pos)
+      owner->scene.rtScene.invalidateStatic();
     obj.pos = pos;
     owner->updateInstance(id);
     }
@@ -172,24 +163,11 @@ void VisualObjects::updateInstance(size_t id, Matrix4x4* pos) {
     }
   }
 
-void VisualObjects::updateRtAs(size_t id) {
-  auto& obj = objects[id];
-  auto& mat = obj.bucketId->mat;
-
-  bool useBlas = toRtCategory(obj.type)!=RtScene::None;
-  if(mat.alpha==Material::Ghost)
-    useBlas = false;
-  if(mat.alpha!=Material::Solid && mat.alpha!=Material::AlphaTest && mat.alpha!=Material::Transparent)
-    useBlas = false;
-
-  if(!useBlas)
-    return;
-
-  auto& mesh = *obj.bucketId->staticMesh;
-  if(auto b = mesh.blas(obj.iboOff, obj.iboLen)) {
-    (void)b;
-    notifyTlas(mat, toRtCategory(obj.type));
-    }
+void VisualObjects::invalidateRt(const VisualObject& obj) {
+  if(obj.type == DrawCommands::Landscape)
+    scene.rtScene.invalidateLandscape();
+  if(obj.type == DrawCommands::Static)
+    scene.rtScene.invalidateStatic();
   }
 
 VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& mat,
@@ -207,7 +185,7 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
   auto         type = (staticDraw ? DrawCommands::Static : DrawCommands::Movable);
   const size_t id     = implAlloc();
 
-  Object& obj = objects[id];
+  auto& obj = objects[id];
 
   if(mesh.morph.anim!=nullptr) {
     type = DrawCommands::Morph;
@@ -236,7 +214,9 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
     }
 
   updateInstance(id);
-  updateRtAs(id);
+  if(trackRtDynamics && isRtMovable(type))
+    rtMovables.push_back(id);
+  invalidateRt(obj);
   return Item(*this, id);
   }
 
@@ -255,7 +235,7 @@ VisualObjects::Item VisualObjects::get(const AnimMesh& mesh, const Material& mat
 
   const size_t id = implAlloc();
 
-  Object& obj = objects[id];
+  auto& obj = objects[id];
 
   obj.type      = DrawCommands::Type::Animated;
   obj.iboOff    = uint32_t(iboOff);
@@ -269,13 +249,12 @@ VisualObjects::Item VisualObjects::get(const AnimMesh& mesh, const Material& mat
   if(obj.isEmpty())
     return Item(); // null command
   obj.animPtr     = anim.offsetId<Matrix4x4>();
-  if(trackRtSkins)
+  if(trackRtDynamics)
     registerRtSkin(id);
   obj.objInstance = instanceMem.alloc(sizeof(InstanceDesc));
   clustersMem[obj.clusterId].instanceId = obj.objInstance.offsetId<InstanceDesc>();
 
   updateInstance(id);
-  updateRtAs(id);
   return Item(*this, id);
   }
 
@@ -289,7 +268,7 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
 
   const size_t id = implAlloc();
 
-  Object& obj = objects[id];
+  auto& obj = objects[id];
 
   obj.type      = DrawCommands::Type::Landscape;
   obj.iboOff    = uint32_t(iboOff);
@@ -302,7 +281,7 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
 
   if(obj.isEmpty())
     return Item(); // null command
-  updateRtAs(id);
+  invalidateRt(obj);
   return Item(*this, id);
   }
 
@@ -318,23 +297,25 @@ size_t VisualObjects::implAlloc() {
   }
 
 void VisualObjects::free(size_t id) {
-  Object& obj = objects[id];
+  auto& obj = objects[id];
 
   const uint32_t meshletCount = (obj.iboLen/PackedMesh::MaxInd);
   const uint32_t numCluster = (obj.type==DrawCommands::Landscape ? meshletCount : 1);
 
   drawCmd.addClusters(obj.cmdId, -meshletCount);
   clustersMem.free(obj.clusterId, numCluster);
-  updateRtAs(id);
+  invalidateRt(obj);
 
   if(obj.wind==zenkit::AnimationType::NONE)
     objectsWind.erase(id);
   if(obj.type==DrawCommands::Morph)
     objectsMorph.erase(id);
-  if(trackRtSkins && obj.type == DrawCommands::Animated)
+  if(trackRtDynamics && isRtMovable(obj.type))
+    std::erase(rtMovables, id);
+  if(trackRtDynamics && obj.type == DrawCommands::Animated)
     unregisterRtSkin(id);
 
-  obj = Object();
+  obj = VisualObject();
   while(objects.size()>0) {
     if(!objects.back().isEmpty())
       break;
@@ -453,6 +434,7 @@ void VisualObjects::setAsGhost(size_t id, bool g) {
     obj.bucketId = bucketsMem.alloc(mat, *bx.animMesh);
 
   obj.cmdId = drawCmd.commandId(mat, cx.type, obj.bucketId.toInt());
+  invalidateRt(obj);
   drawCmd.addClusters(obj.cmdId, +meshletCount);
 
   const uint32_t numCluster = (obj.type==DrawCommands::Landscape ? meshletCount : 1);
@@ -599,10 +581,6 @@ void VisualObjects::drawHiZ(Tempest::Encoder<Tempest::CommandBuffer>& cmd) {
   drawCmd.drawHiZ(cmd);
   }
 
-void VisualObjects::notifyTlas(const Material& m, RtScene::Category cat) {
-  scene.rtScene.notifyTlas(m,cat);
-  }
-
 void VisualObjects::postFrameupdate() {
   instanceMem.join();
   }
@@ -661,17 +639,22 @@ void VisualObjects::unregisterRtSkin(size_t id) {
   rtSkins.erase(it);
   }
 
-void VisualObjects::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<RtSkinPart>& parts,
-                                   float range, bool resetHistory) {
-  parts.clear();
+void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, bool resetHistory) {
+  skinParts.clear();
   if(!Shaders::options().doRayQuery)
     return;
 
-  if(!trackRtSkins) {
-    for(size_t id = 0; id < objects.size(); ++id)
-      if(!objects[id].isEmpty() && objects[id].type == DrawCommands::Animated)
+  if(!trackRtDynamics) {
+    for(size_t id = 0; id < objects.size(); ++id) {
+      const auto& obj = objects[id];
+      if(obj.isEmpty())
+        continue;
+      if(obj.type == DrawCommands::Animated)
         registerRtSkin(id);
-    trackRtSkins = true;
+      if(isRtMovable(obj.type))
+        rtMovables.push_back(id);
+      }
+    trackRtDynamics = true;
     }
 
   static_assert(sizeof(Resources::VertexA) == 23 * sizeof(float));
@@ -684,6 +667,7 @@ void VisualObjects::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<RtSk
   cmd.setFramebuffer({});
   cmd.setDebugMarker("RT skinning");
   cmd.setPipeline(Shaders::inst().rtSkinning);
+  cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
   cmd.setBinding(2, instanceMem.ssbo());
   const auto bucketCount = uint32_t(bucketsMem.buckets().size());
   for(auto& [key, skin] : rtSkins) {
@@ -704,27 +688,26 @@ void VisualObjects::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<RtSk
     const auto  next     = uint8_t(skin.current ^ 1);
     auto&       previous = skin.vertices[skin.current];
     auto&       current  = skin.vertices[next];
-    const auto  first    = parts.size();
+    const auto  first    = skinParts.size();
     for(auto id : skin.objects) {
       auto&       obj = objects[id];
       const auto& mat = obj.bucketId->mat;
       if(mat.alpha != Material::Solid && mat.alpha != Material::AlphaTest)
         continue;
 
-      if(parts.size() == first) {
+      if(skinParts.size() == first) {
         push.instanceId = obj.objInstance.offsetId<InstanceDesc>();
         if(newSkin)
           allocateRtSkin(skin, mesh.vbo.size());
         }
-      auto& part    = parts.emplace_back();
+      auto& part    = skinParts.emplace_back();
       part.poseId   = key.first;
       part.bucketId = obj.bucketId.toInt();
       part.vboId    = bucketCount + skin.skinId * 2 + next;
-      part.material = &mat;
       part.geometry = RtGeometry(current, mesh.ibo, obj.iboOff, obj.iboLen);
       part.previous = newSkin || resetHistory ? &current : &previous;
       }
-    if(parts.size() == first) {
+    if(skinParts.size() == first) {
       releaseRtSkin(skin);
       continue;
       }
@@ -738,36 +721,20 @@ void VisualObjects::prepareRtSkins(Encoder<CommandBuffer>& cmd, std::vector<RtSk
     }
   }
 
-bool VisualObjects::updateRtScene(RtScene& out, bool inGamePt, const std::vector<RtSkinPart>& parts) {
-  out.setInGamePt(inGamePt);
-  if(!inGamePt && trackRtSkins) {
+void VisualObjects::updateRtScene(RtScene& out, bool inGamePt) {
+  if(!inGamePt && trackRtDynamics) {
     for(auto& entry : rtSkins)
       releaseRtSkin(entry.second);
     rtSkins.clear();
+    skinParts.clear();
     skinVbos.clear();
     freeSkinIds.clear();
-    trackRtSkins = false;
+    rtMovables.clear();
+    trackRtDynamics = false;
     }
-  if(!out.isUpdateRequired() && parts.empty() && !skinDescriptorsDirty)
-    return false;
-  for(auto& obj:objects) {
-    if(obj.isEmpty())
-      continue;
-    const auto& bucket = *obj.bucketId;
-    const auto* mesh   = bucket.staticMesh;
-    if(mesh == nullptr)
-      continue;
-    if(auto blas = mesh->blas(obj.iboOff, obj.iboLen)) {
-      out.addInstance(obj.pos, *blas, bucket.mat, *mesh, obj.iboOff, obj.iboLen, toRtCategory(obj.type),
-                      obj.bucketId.toInt());
-      }
-    }
-  for(const auto& part : parts)
-    out.addSkin(part.geometry, part.material->alpha, part.bucketId, part.vboId);
-  out.updateDescriptors(bucketsMem.buckets(), skinVbos, skinDescriptorsDirty);
+
+  out.update({objects, rtMovables, bucketsMem.buckets(), skinParts, skinVbos, skinDescriptorsDirty}, inGamePt);
   skinDescriptorsDirty = false;
-  out.buildTlas();
-  return true;
   }
 
 void VisualObjects::dbgClusters(Tempest::Painter& p, Vec2 wsz) {

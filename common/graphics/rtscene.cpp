@@ -1,147 +1,193 @@
 #include "rtscene.h"
 
-#include "graphics/mesh/submesh/animmesh.h"
-#include "graphics/mesh/submesh/staticmesh.h"
+#include <cassert>
+
+#include "mesh/submesh/animmesh.h"
+#include "mesh/submesh/staticmesh.h"
+#include "visualobject.h"
 
 using namespace Tempest;
 
-bool RtScene::isSupported(Material::AlphaFunc alpha, Category cat) const {
-  if(inGamePt)
-    return true;
-
-  if(cat!=RtScene::Landscape && cat!=RtScene::Static)
-    return false; // not supported
-  if(alpha!=Material::Solid && alpha!=Material::AlphaTest && alpha!=Material::Water)
-    return false; // not supported
-  return true;
+void RtScene::invalidateLandscape() const {
+  landscapeDirty.store(true, std::memory_order_relaxed);
   }
 
-RtScene::RtScene() {
+void RtScene::invalidateStatic() const {
+  staticDirty.store(true, std::memory_order_relaxed);
   }
 
-void RtScene::notifyTlas(const Material& mat, Category cat) const {
-  if(!isSupported(mat.alpha, cat))
-    return;
-  needToUpdate.store(true, std::memory_order_relaxed);
-  }
+void RtScene::update(const Input& input, bool gamePt) {
+  const bool rebuildLandscape = landscapeDirty.exchange(false, std::memory_order_relaxed);
+  const bool staticChanged    = staticDirty.exchange(false, std::memory_order_relaxed);
+  const bool rebuildStatic    = rebuildLandscape || staticChanged || inGamePt != gamePt;
+  inGamePt = gamePt;
 
-bool RtScene::isUpdateRequired() const {
-  return needToUpdate.load(std::memory_order_relaxed);
-  }
-
-void RtScene::addInstance(const Matrix4x4& pos, const AccelerationStructure& blas,
-                          const Material& mat, const StaticMesh& mesh, size_t firstIndex, size_t iboLength,
-                          Category cat, uint16_t bucketId) {
-  if(!isSupported(mat.alpha, cat))
+  if(!rebuildStatic && !inGamePt)
     return;
 
-  RtObjectDesc desc   = {};
-  desc.bucketId       = bucketId;
-  desc.vboId          = bucketId;
-  desc.firstPrimitive = uint32_t(firstIndex / 3) & 0x00FFFFFF;
-  if(mat.alpha==Material::Solid)
-    desc.bits |= 0x1;
-  if(mat.alpha==Material::Water)
-    desc.bits |= 0x2;
+  if(rebuildLandscape)
+    updateLandscape(input);
+  if(rebuildStatic)
+    updateStatic(input);
+  updateDynamic(input);
+  updateDescriptors(input);
+  buildTlas();
+  }
 
-  RtInstance ix;
-  ix.mat  = pos;
-  ix.id   = uint32_t(build.rtDesc.size());
-  ix.blas = &blas;
-  if(mat.alpha==Material::Water)
-    ix.flags = RtInstanceFlags::Opaque;
-  else if(mat.alpha!=Material::Solid)
-    ix.flags = RtInstanceFlags::NonOpaque;
-  else
-    ix.flags = RtInstanceFlags::Opaque;
-  ix.flags = ix.flags | RtInstanceFlags::CullFlip;
+static bool isBatchedLandscape(const VisualObject& obj, Material::AlphaFunc alpha) {
+  return obj.type == DrawCommands::Landscape && (alpha == Material::Solid || alpha == Material::AlphaTest);
+  }
 
-  if(mat.alpha==Material::Solid)
-    ix.mask = CullMask::CM_Opaque;
-  else if(mat.alpha==Material::AlphaTest)
-    ix.mask = CullMask::CM_Transparent;
-  else if(mat.alpha==Material::Water)
-    ix.mask = CullMask::CM_Water;
-  else
-    ix.mask = CullMask::CM_Unknown;
+void RtScene::updateLandscape(const Input& input) {
+  instances.truncate({});
+  for(const auto& obj : input.objects) {
+    if(obj.isEmpty() || obj.type != DrawCommands::Landscape)
+      continue;
 
-  if(mat.alpha==Material::Solid && cat==Landscape) {
-    build.staticOpaque.geom  .push_back({mesh.vbo, mesh.ibo, firstIndex, iboLength});
-    build.staticOpaque.rtDesc.push_back(desc);
-    return;
+    const auto  id     = obj.bucketId.toInt();
+    const auto& bucket = input.buckets[id];
+    const auto  alpha  = bucket.mat.alpha;
+    if(!isBatchedLandscape(obj, alpha))
+      continue;
+
+    const auto& mesh = *bucket.staticMesh;
+    const auto  geom = RtGeometry(mesh.vbo, mesh.ibo, obj.iboOff, obj.iboLen);
+    landscape.addGeometry(geom, makeDesc(id, id, obj.iboOff, alpha), alpha);
     }
-  if(mat.alpha==Material::AlphaTest && cat==Landscape) {
-    build.staticAt.geom  .push_back({mesh.vbo, mesh.ibo, firstIndex, iboLength});
-    build.staticAt.rtDesc.push_back(desc);
-    return;
-    }
-
-  build.inst.push_back(ix);
-  build.rtDesc.push_back(desc);
+  landscape.buildBlas(instances, 0xFF, 0xFF);
+  landscapeEnd = instances.counts();
   }
 
-void RtScene::addSkin(const RtGeometry& geometry, Material::AlphaFunc alpha, uint32_t bucketId, uint32_t vboId) {
+void RtScene::updateStatic(const Input& input) {
+  instances.truncate(landscapeEnd);
+  for(const auto& obj : input.objects) {
+    if(obj.isEmpty() || (obj.type != DrawCommands::Static && obj.type != DrawCommands::Landscape))
+      continue;
+
+    const auto& bucket = input.buckets[obj.bucketId.toInt()];
+    const auto  alpha  = bucket.mat.alpha;
+    if(isBatchedLandscape(obj, alpha))
+      continue;
+    if(!inGamePt && alpha != Material::Solid && alpha != Material::AlphaTest && alpha != Material::Water)
+      continue;
+    addMesh(obj, bucket);
+    }
+  staticEnd = instances.counts();
+  }
+
+void RtScene::updateDynamic(const Input& input) {
+  instances.truncate(staticEnd);
+  if(inGamePt) {
+    for(auto id : input.movables) {
+      const auto& obj = input.objects[id];
+      addMesh(obj, input.buckets[obj.bucketId.toInt()]);
+      }
+    for(const auto& part : input.skins) {
+      const auto alpha = input.buckets[part.bucketId].mat.alpha;
+      const auto desc  = makeDesc(part.bucketId, part.vboId, part.geometry.iboOffset, alpha);
+      skins.addGeometry(part.geometry, desc, alpha);
+      }
+    }
+  skins.buildBlas(instances, CM_Opaque, CM_Transparent);
+  }
+
+auto RtScene::makeDesc(uint32_t bucketId, uint32_t vboId, size_t firstIndex, Material::AlphaFunc alpha) -> RtObjectDesc {
   RtObjectDesc desc   = {};
   desc.bucketId       = bucketId;
   desc.vboId          = vboId;
-  desc.firstPrimitive = uint32_t(geometry.iboOffset / 3) & 0x00FFFFFF;
-  desc.bits           = alpha == Material::Solid ? 0x1 : 0;
+  desc.firstPrimitive = uint32_t(firstIndex / 3) & 0x00FFFFFF;
+  if(alpha == Material::Solid)
+    desc.bits |= 0x1;
+  if(alpha == Material::Water)
+    desc.bits |= 0x2;
+  return desc;
+  }
 
-  auto& batch = alpha == Material::Solid ? build.skinOpaque : build.skinAt;
+void RtScene::addMesh(const VisualObject& obj, const DrawBuckets::Bucket& bucket) {
+  const auto* blas = bucket.staticMesh->blas(obj.iboOff, obj.iboLen);
+  if(blas == nullptr)
+    return;
+
+  const auto id    = obj.bucketId.toInt();
+  const auto alpha = bucket.mat.alpha;
+  const auto desc  = makeDesc(id, id, obj.iboOff, alpha);
+
+  const bool opaque = alpha == Material::Solid || alpha == Material::Water;
+  RtInstance ix;
+  ix.mat   = obj.pos;
+  ix.blas  = blas;
+  ix.flags = (opaque ? RtInstanceFlags::Opaque : RtInstanceFlags::NonOpaque) | RtInstanceFlags::CullFlip;
+  switch(alpha) {
+    case Material::Solid:     ix.mask = CM_Opaque;      break;
+    case Material::AlphaTest: ix.mask = CM_Transparent; break;
+    case Material::Water:     ix.mask = CM_Water;       break;
+    default:                  ix.mask = CM_Unknown;     break;
+    }
+  instances.addInstance(ix, {&desc, 1});
+  }
+
+void RtScene::InstancesList::addInstance(const RtInstance& instance, std::span<const RtObjectDesc> desc) {
+  assert(!desc.empty());
+  auto& ix = instances.emplace_back(instance);
+  ix.id    = uint32_t(rtDesc.size());
+  rtDesc.insert(rtDesc.end(), desc.begin(), desc.end());
+  }
+
+auto RtScene::InstancesList::counts() const -> Counts {
+  return {instances.size(), rtDesc.size()};
+  }
+
+void RtScene::InstancesList::truncate(Counts end) {
+  assert(end.instances <= instances.size() && end.descriptors <= rtDesc.size());
+  instances.resize(end.instances);
+  rtDesc.resize(end.descriptors);
+  }
+
+void RtScene::Part::addGeometry(const RtGeometry& geometry, const RtObjectDesc& desc, Material::AlphaFunc alpha) {
+  assert(alpha == Material::Solid || alpha == Material::AlphaTest);
+  auto& batch = (alpha == Material::Solid ? opaque : at);
   batch.geom.push_back(geometry);
   batch.rtDesc.push_back(desc);
   }
 
-void RtScene::addInstance(const BuildBlas& ctx, Tempest::AccelerationStructure& blas, RtInstanceFlags flags, uint8_t mask) {
-  Resources::recycle(std::move(blas));
-  if(ctx.geom.empty())
-    return;
-
-  auto& device = Resources::device();
-  blas         = device.blas(ctx.geom);
-
-  Tempest::RtInstance ix;
-  ix.mat   = Matrix4x4::mkIdentity();
-  ix.id    = uint32_t(build.rtDesc.size());
-  ix.mask  = mask;
-  ix.flags = ix.flags | flags;
-  ix.flags = ix.flags | RtInstanceFlags::CullFlip;
-  ix.blas  = &blas;
-  build.inst.push_back(ix);
-
-  build.rtDesc.insert(build.rtDesc.end(), ctx.rtDesc.begin(), ctx.rtDesc.end());
+void RtScene::Part::buildBlas(InstancesList& list, uint8_t opaqueMask, uint8_t atMask) {
+  opaque.build(list, RtInstanceFlags::Opaque, opaqueMask);
+  at.build(list, RtInstanceFlags::NonOpaque, atMask);
   }
 
-void RtScene::setInGamePt(bool isInGamePt) {
-  if(isInGamePt == inGamePt)
+void RtScene::BuildBlas::build(InstancesList& list, RtInstanceFlags flags, uint8_t mask) {
+  assert(geom.size() == rtDesc.size());
+  Resources::recycle(std::move(blas));
+  if(geom.empty())
     return;
-  inGamePt     = isInGamePt;
-  needToUpdate = true;
+
+  blas = Resources::device().blas(geom);
+  RtInstance ix;
+  ix.blas  = &blas;
+  ix.flags = flags | RtInstanceFlags::CullFlip;
+  ix.mask  = mask;
+  if(!blas.isEmpty())
+    list.addInstance(ix, rtDesc);
+
+  geom.clear();
+  rtDesc.clear();
   }
 
 void RtScene::buildTlas() {
-  needToUpdate = false;
-
-  addInstance(build.staticOpaque, blasStaticOpaque, Tempest::RtInstanceFlags::Opaque);
-  addInstance(build.staticAt, blasStaticAt, Tempest::RtInstanceFlags::NonOpaque);
-  addInstance(build.skinOpaque, blasSkinOpaque, RtInstanceFlags::Opaque, CM_Opaque);
-  addInstance(build.skinAt, blasSkinAt, RtInstanceFlags::NonOpaque, CM_Transparent);
-
   Resources::recycle(std::move(rtDesc));
   Resources::recycle(std::move(tlas));
+  if(instances.objects().empty())
+    return;
 
-  if(!build.inst.empty()) {
-    auto& device = Resources::device();
-    rtDesc       = device.ssbo(build.rtDesc);
-    tlas         = device.tlas(build.inst);
-    }
-
-  build = Build();
+  auto& device = Resources::device();
+  rtDesc       = device.ssbo(instances.descriptors());
+  tlas         = device.tlas(instances.objects());
   }
 
-void RtScene::updateDescriptors(const std::vector<DrawBuckets::Bucket>& buckets,
-                                const std::vector<const StorageBuffer*>& skinVbos, bool skinDescriptorsDirty) {
-  if(bucketCount == buckets.size() && !skinDescriptorsDirty)
+void RtScene::updateDescriptors(const Input& input) {
+  const auto buckets  = input.buckets;
+  const auto skinVbos = input.skinVbos;
+  if(bucketCount == buckets.size() && !input.skinDescriptorsDirty)
     return;
 
   auto& device = Resources::device();
