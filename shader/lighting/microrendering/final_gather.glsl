@@ -24,8 +24,8 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
   if(numProbes == 0u || z >= SKY_DEPTH)
     return skyIrradiance(normal); //TODO: store plain sky in probe zero
 
-  const vec3 pos = probeWorldPos(pixel, size, z, scene.viewProjectInv);
-  const int  lod = max(coreLod, probeGridComputeLod(distance(pos, scene.camPos), scene.project[1][1], size));
+  const vec3 pos = probeWorldPos(scene, pixel, z, normal);
+  const int  lod = probeGridComputeLod(pos, scene.camPos, scene.viewProject, 0.5 * size.y * abs(scene.project[1][1]));
 
   probeQuery cage;
   probeQueryInitialize(cage, pos, lod);

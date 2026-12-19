@@ -13,6 +13,7 @@ layout(local_size_x = 64) in;
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
   };
+layout(binding = 2) uniform usampler2D gbufNormal;
 layout(binding = 3) uniform sampler2D  depth;
 layout(binding = 4, std430) buffer          b4 { uint voteTable[]; };
 layout(binding = 5, std430) readonly buffer b5 { uint hashTable[]; };
@@ -37,7 +38,8 @@ void main() {
   const uint  threadId   = requestPixel(vote);
   const ivec2 fragCoord  = ivec2(threadId % uint(screenSize.x), threadId / uint(screenSize.x));
   const float z          = texelFetch(depth, fragCoord, 0).x;
-  const vec3  basePos    = probeWorldPos(fragCoord, screenSize, z, scene.viewProjectInv);
+  const vec3  norm       = normalFetch(gbufNormal, fragCoord);
+  const vec3  basePos    = probeWorldPos(scene, fragCoord, z, norm);
 
   probeQuery pq;
   probeQueryInitialize(pq, basePos, lod);

@@ -1,9 +1,13 @@
 #ifndef MICRORENDERING_CORE_PROBE_GLSL
 #define MICRORENDERING_CORE_PROBE_GLSL
 
+#include "scene.glsl"
+
 const uint  NULL             = 0;
 const float probeGridStep    = 25;
-const int   coreLod          = 3; // 25 cm grid units, 2 m core spacing
+const int   coreLod          = 0; // Trace down to 25 cm.
+const int   lastCoreLod      = 8; // 64 m
+const float coreRadius       = 1024.0 * 100.0;
 const float SKY_DEPTH        = 0.999995;
 const float probeRayDistance = 200*100; // Lumen rt-probe uses 200-meters range
 
@@ -38,27 +42,46 @@ uint packRequest(uint pixel, uint dirID, uint lod) {
   return (lod << 28) | (pixel << 3) | dirID;
   }
 
-vec3 probeWorldPos(ivec2 pixel, ivec2 size, float z, mat4 viewProjectInv) {
+vec3 _probeWorldPos(ivec2 pixel, ivec2 size, float z, mat4 viewProjectInv, vec3 camPos) {
   const vec2 ndc = vec2(2 * pixel + 1) / vec2(size) - 1.0;
   const vec4 pos = viewProjectInv * vec4(ndc, z, 1.0);
-  return pos.xyz / pos.w;
+  const vec3 world = pos.xyz / pos.w;
+  const vec3 delta = world - camPos;
+  const float d = length(delta);
+  return d > coreRadius ? camPos + delta * (coreRadius / d) : world;
   }
 
-float computeTargetCellSize(float d, float aperture, vec2 resolution, float pixelFeatureSize) {
-  // Equation 2: Evaluate the angular factor based on resolution aspect ratio
-  float term1 = aperture / resolution.x;
-  float term2 = (aperture * resolution.x) / (resolution.y * resolution.y);
-  float maxFactor = max(term1, term2);
+vec3 probeWorldPos(const SceneDesc scene, ivec2 frag, float depth, vec3 normal) {
+  const vec2 ndc  = ((frag.xy + 0.5) * scene.screenResInv) * 2.0 - vec2(1.0);
+  const vec4 pos4 = scene.viewProjectLwcInv * vec4(ndc, depth, 1.0);
 
-  // Compute target feature size in world space
-  float sw = d * tan(maxFactor * pixelFeatureSize);
-  return sw;
+  // same as in direct lighting for now
+  vec4  wpos4 = pos4 + vec4(normal * (0.0015 + 5.0*pos4.w), 0);
+  vec3  wpos  = wpos4.xyz/wpos4.w;
+
+  const float dist  = length(wpos);
+  if(dist > coreRadius)
+    wpos *= (coreRadius/dist);
+  return wpos + scene.camPos;
   }
 
-int probeGridComputeLod(float d, float projectionY, ivec2 size) {
-  const float aperture = 2.0 * atan(1.0, abs(projectionY));
-  const float target   = computeTargetCellSize(d, aperture, vec2(size), 8.0);
-  return int(floor(log2(max(1.0, target / probeGridStep))));
+int probeGridComputeLodOpt(float d) {
+  const float firstTransition = 2.0 * 100.0;
+  const float transitionBase  = 2.0;
+  const float level           = log2(max(d / firstTransition, 0.01)) / log2(transitionBase);
+  return clamp(1 + int(floor(level)), coreLod, lastCoreLod);
+  }
+
+int probeGridComputeLodSharc(vec3 pos, mat4 viewProject, float focalPx) {
+  const float depth   = abs((viewProject * vec4(pos, 1.0)).w);
+  const float stepMin = 8.0 * depth / focalPx;
+  const float level   = log2(max(1.0, stepMin / probeGridStep));
+  return clamp(int(ceil(level)), coreLod, lastCoreLod);
+  }
+
+int probeGridComputeLod(vec3 pos, vec3 camPos, mat4 viewProject, float focalPx) {
+  return probeGridComputeLodOpt(distance(pos, camPos));
+  //return probeGridComputeLodSharc(pos, viewProject, focalPx);
   }
 
 int requestLod(uint vote) {
