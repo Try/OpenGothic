@@ -153,6 +153,10 @@ void WorldView::drawTranslucent(Tempest::Encoder<CommandBuffer>& cmd, uint8_t fI
   pfxGroup.drawTranslucent(cmd, fId);
   }
 
+void WorldView::drawPFX(Tempest::Encoder<Tempest::CommandBuffer>& cmd, uint8_t frameId){
+  pfxGroup.drawTranslucent(cmd, frameId);
+  }
+
 PfxEmitter WorldView::addPfxView(const ParticleFx* effect) {
   return PfxEmitter(pfxGroup, effect);
   }

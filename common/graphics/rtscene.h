@@ -27,6 +27,7 @@ class RtScene {
       std::span<const DrawBuckets::Bucket>           buckets;
       std::span<const SkinPart>                      skins;
       std::span<const Tempest::StorageBuffer* const> skinVbos;
+      std::span<const size_t>                        farMorphs;
       bool                                           skinDescriptorsDirty = false;
       };
 
@@ -80,6 +81,7 @@ class RtScene {
       std::vector<Tempest::RtGeometry> geom;
       std::vector<RtObjectDesc>        rtDesc;
 
+      void addGeometry(const Tempest::RtGeometry& geometry, const RtObjectDesc& desc);
       void build(InstancesList& list, Tempest::RtInstanceFlags flags, uint8_t mask);
       };
 
@@ -104,6 +106,8 @@ class RtScene {
     Counts        staticEnd;
     Part          landscape;
     Part          skins;
+    BuildBlas     morphWater;
+    BuildBlas     morphOther;
 
     mutable std::atomic_bool landscapeDirty = true;
     mutable std::atomic_bool staticDirty    = true;

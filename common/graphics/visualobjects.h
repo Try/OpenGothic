@@ -102,8 +102,8 @@ class VisualObjects final {
 
     void     allocateRtSkin(RtSkin& skin, size_t vertexCount);
     void     releaseRtSkin(RtSkin& skin);
-    void     registerRtSkin(size_t id);
-    void     unregisterRtSkin(size_t id);
+    void     registerRtDynamic(size_t id);
+    void     unregisterRtDynamic(size_t id);
     void     preFrameUpdateWind();
     void     preFrameUpdateMorph();
 
@@ -139,6 +139,8 @@ class VisualObjects final {
 
     // Group parts by pose for BLAS construction. Only submeshes of the same mesh can share vertices.
     std::map<std::pair<uint32_t, const AnimMesh*>, RtSkin> rtSkins;
+    std::map<size_t, RtSkin>                               rtMorphs;
+    std::vector<size_t>                                    rtFarMorphs;
     std::vector<const Tempest::StorageBuffer*>             skinVbos;
     std::vector<uint32_t>                                  freeSkinIds;
     bool                                                   trackRtDynamics      = false;

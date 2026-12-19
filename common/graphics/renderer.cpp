@@ -2853,6 +2853,10 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
 
   cmd.setDebugMarker("Fog");
   drawFog(cmd, wview);
+  if(!pt.reference){
+    cmd.setDebugMarker("PFX");
+    wview.drawPFX(cmd, fId);
+    }
   }
 
 void Renderer::drawRayQueryDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {

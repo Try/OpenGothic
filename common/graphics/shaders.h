@@ -95,6 +95,7 @@ class Shaders {
     // RT/RQ
     Tempest::RenderPipeline  rtDbg;
     Tempest::ComputePipeline rtSkinning;
+    Tempest::ComputePipeline rtMorph;
     Tempest::RenderPipeline  rtPathtrace;
     Tempest::RenderPipeline  rtPathtraceIngame;
     Tempest::RenderPipeline  rtPathtraceIngameNrd;

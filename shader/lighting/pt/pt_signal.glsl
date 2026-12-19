@@ -3,7 +3,6 @@
 
 #include "lighting/tonemapping.glsl"
 
-// Preserve dim lighting at night while leaving headroom for RELAX's FP16 second moments.
 float ptRadianceScale(float exposure) {
   return exposure;
 }

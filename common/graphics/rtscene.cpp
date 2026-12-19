@@ -82,13 +82,26 @@ void RtScene::updateDynamic(const Input& input) {
       const auto& obj = input.objects[id];
       addMesh(obj, input.buckets[obj.bucketId.toInt()]);
       }
+    
+    for (auto id : input.farMorphs) {
+      const auto& obj = input.objects[id];
+      addMesh(obj, input.buckets[obj.bucketId.toInt()]);
+    }
     for(const auto& part : input.skins) {
       const auto alpha = input.buckets[part.bucketId].mat.alpha;
       const auto desc  = makeDesc(part.bucketId, part.vboId, part.geometry.iboOffset, alpha);
-      skins.addGeometry(part.geometry, desc, alpha);
+      if(alpha == Material::Solid || alpha == Material::AlphaTest)
+        skins.addGeometry(part.geometry, desc, alpha);
+      else if(alpha == Material::Water)
+        morphWater.addGeometry(part.geometry, desc);
+      else
+        morphOther.addGeometry(part.geometry, desc);
       }
     }
+
   skins.buildBlas(instances, CM_Opaque, CM_Transparent);
+  morphWater.build(instances, RtInstanceFlags::Opaque, CM_Water);
+  morphOther.build(instances, RtInstanceFlags::NonOpaque, CM_Unknown);
   }
 
 auto RtScene::makeDesc(uint32_t bucketId, uint32_t vboId, size_t firstIndex, Material::AlphaFunc alpha) -> RtObjectDesc {
@@ -146,13 +159,17 @@ void RtScene::InstancesList::truncate(Counts end) {
 void RtScene::Part::addGeometry(const RtGeometry& geometry, const RtObjectDesc& desc, Material::AlphaFunc alpha) {
   assert(alpha == Material::Solid || alpha == Material::AlphaTest);
   auto& batch = (alpha == Material::Solid ? opaque : at);
-  batch.geom.push_back(geometry);
-  batch.rtDesc.push_back(desc);
+  batch.addGeometry(geometry, desc);
   }
 
 void RtScene::Part::buildBlas(InstancesList& list, uint8_t opaqueMask, uint8_t atMask) {
   opaque.build(list, RtInstanceFlags::Opaque, opaqueMask);
   at.build(list, RtInstanceFlags::NonOpaque, atMask);
+  }
+
+void RtScene::BuildBlas::addGeometry(const RtGeometry& geometry, const RtObjectDesc& desc) {
+  geom.push_back(geometry);
+  rtDesc.push_back(desc);
   }
 
 void RtScene::BuildBlas::build(InstancesList& list, RtInstanceFlags flags, uint8_t mask) {

@@ -9,10 +9,6 @@
 
 using namespace Tempest;
 
-static bool isRtMovable(DrawCommands::Type type) {
-  return type == DrawCommands::Movable || type == DrawCommands::Morph;
-  }
-
 struct VisualObjects::InstanceDesc {
   void setPosition(const Tempest::Matrix4x4& m) {
     for(int i=0; i<4; ++i)
@@ -214,8 +210,8 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
     }
 
   updateInstance(id);
-  if(trackRtDynamics && isRtMovable(type))
-    rtMovables.push_back(id);
+  if(trackRtDynamics)
+    registerRtDynamic(id);
   invalidateRt(obj);
   return Item(*this, id);
   }
@@ -250,7 +246,7 @@ VisualObjects::Item VisualObjects::get(const AnimMesh& mesh, const Material& mat
     return Item(); // null command
   obj.animPtr     = anim.offsetId<Matrix4x4>();
   if(trackRtDynamics)
-    registerRtSkin(id);
+    registerRtDynamic(id);
   obj.objInstance = instanceMem.alloc(sizeof(InstanceDesc));
   clustersMem[obj.clusterId].instanceId = obj.objInstance.offsetId<InstanceDesc>();
 
@@ -310,10 +306,8 @@ void VisualObjects::free(size_t id) {
     objectsWind.erase(id);
   if(obj.type==DrawCommands::Morph)
     objectsMorph.erase(id);
-  if(trackRtDynamics && isRtMovable(obj.type))
-    std::erase(rtMovables, id);
-  if(trackRtDynamics && obj.type == DrawCommands::Animated)
-    unregisterRtSkin(id);
+  if(trackRtDynamics)
+    unregisterRtDynamic(id);
 
   obj = VisualObject();
   while(objects.size()>0) {
@@ -620,14 +614,31 @@ void VisualObjects::releaseRtSkin(RtSkin& skin) {
     Resources::recycle(std::move(vbo));
   }
 
-void VisualObjects::registerRtSkin(size_t id) {
+void VisualObjects::registerRtDynamic(size_t id) {
   auto& obj = objects[id];
-  rtSkins[{obj.animPtr, obj.bucketId->animMesh}].objects.push_back(id);
+  if(obj.type == DrawCommands::Movable)
+    rtMovables.push_back(id);
+  if(obj.type == DrawCommands::Morph)
+    rtMorphs.try_emplace(id);
+  if(obj.type == DrawCommands::Animated)
+    rtSkins[{obj.animPtr, obj.bucketId->animMesh}].objects.push_back(id);
   }
 
-void VisualObjects::unregisterRtSkin(size_t id) {
+void VisualObjects::unregisterRtDynamic(size_t id) {
   auto& obj = objects[id];
-  auto  it  = rtSkins.find({obj.animPtr, obj.bucketId->animMesh});
+  if(obj.type == DrawCommands::Movable)
+    std::erase(rtMovables, id);
+  if(obj.type == DrawCommands::Morph) {
+    auto it = rtMorphs.find(id);
+    if(it != rtMorphs.end()) {
+      releaseRtSkin(it->second);
+      rtMorphs.erase(it);
+      }
+    }
+  if(obj.type != DrawCommands::Animated)
+    return;
+
+  auto it = rtSkins.find({obj.animPtr, obj.bucketId->animMesh});
   if(it == rtSkins.end())
     return;
   auto& skin = it->second;
@@ -641,18 +652,14 @@ void VisualObjects::unregisterRtSkin(size_t id) {
 
 void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, bool resetHistory) {
   skinParts.clear();
+  rtFarMorphs.clear();
   if(!Shaders::options().doRayQuery)
     return;
 
   if(!trackRtDynamics) {
     for(size_t id = 0; id < objects.size(); ++id) {
-      const auto& obj = objects[id];
-      if(obj.isEmpty())
-        continue;
-      if(obj.type == DrawCommands::Animated)
-        registerRtSkin(id);
-      if(isRtMovable(obj.type))
-        rtMovables.push_back(id);
+      if(!objects[id].isEmpty())
+        registerRtDynamic(id);
       }
     trackRtDynamics = true;
     }
@@ -664,35 +671,17 @@ void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, 
     uint32_t vertexCount = 0;
     } push;
 
-  cmd.setFramebuffer({});
-  cmd.setDebugMarker("RT skinning");
-  cmd.setPipeline(Shaders::inst().rtSkinning);
-  cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
-  cmd.setBinding(2, instanceMem.ssbo());
   const auto bucketCount = uint32_t(bucketsMem.buckets().size());
-  for(auto& [key, skin] : rtSkins) {
-    // Keep off-screen casters within range for shadow and secondary rays.
-    const auto& cluster = clustersMem[objects[skin.objects.front()].clusterId];
-    const float limit   = range + cluster.r;
-    const float hardLimit = 20000 + cluster.r;
-    //todo: Distance-based optimisation needed, frustum zFar is 1000m
-    if((cluster.pos - scene.originLwc).quadLength() > hardLimit * hardLimit ||
-       ((cluster.pos - scene.originLwc).quadLength() > limit * limit &&
-        !scene.frustrum[SceneGlobals::V_Main].testPoint(cluster.pos, cluster.r))) {
-      releaseRtSkin(skin);
-      continue;
-      }
-
-    const auto& mesh     = *key.second;
+  auto deform = [&](RtSkin& skin, const auto& mesh, std::span<const size_t> ids) {
     const bool  newSkin  = skin.skinId == uint32_t(-1);
     const auto  next     = uint8_t(skin.current ^ 1);
     auto&       previous = skin.vertices[skin.current];
     auto&       current  = skin.vertices[next];
     const auto  first    = skinParts.size();
-    for(auto id : skin.objects) {
+    for(auto id : ids) {
       auto&       obj = objects[id];
       const auto& mat = obj.bucketId->mat;
-      if(mat.alpha != Material::Solid && mat.alpha != Material::AlphaTest)
+      if(obj.type == DrawCommands::Animated && mat.alpha != Material::Solid && mat.alpha != Material::AlphaTest)
         continue;
 
       if(skinParts.size() == first) {
@@ -701,7 +690,7 @@ void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, 
           allocateRtSkin(skin, mesh.vbo.size());
         }
       auto& part    = skinParts.emplace_back();
-      part.poseId   = key.first;
+      part.poseId   = obj.animPtr;
       part.bucketId = obj.bucketId.toInt();
       part.vboId    = bucketCount + skin.skinId * 2 + next;
       part.geometry = RtGeometry(current, mesh.ibo, obj.iboOff, obj.iboLen);
@@ -709,7 +698,7 @@ void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, 
       }
     if(skinParts.size() == first) {
       releaseRtSkin(skin);
-      continue;
+      return;
       }
 
     push.vertexCount = uint32_t(mesh.vbo.size());
@@ -718,6 +707,48 @@ void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, 
     cmd.setPushData(push);
     cmd.dispatchThreads(push.vertexCount);
     skin.current = next;
+  };
+
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("RT skinning");
+  cmd.setPipeline(Shaders::inst().rtSkinning);
+  cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(2, instanceMem.ssbo());
+  for(auto& [key, skin] : rtSkins) {
+    // Keep off-screen casters within range for shadow and secondary rays.
+    const auto& cluster   = clustersMem[objects[skin.objects.front()].clusterId];
+    const float limit     = range + cluster.r;
+    const float hardLimit = 20000 + cluster.r;
+    // todo: Distance-based optimisation needed, frustum zFar is 1000m
+    if((cluster.pos - scene.originLwc).quadLength() > hardLimit * hardLimit ||
+       ((cluster.pos - scene.originLwc).quadLength() > limit * limit &&
+        !scene.frustrum[SceneGlobals::V_Main].testPoint(cluster.pos, cluster.r))) {
+      releaseRtSkin(skin);
+      continue;
+      }
+
+    deform(skin, *key.second, skin.objects);
+    }
+
+  if(rtMorphs.empty())
+    return;
+
+  cmd.setDebugMarker("RT morphing");
+  cmd.setPipeline(Shaders::inst().rtMorph);
+  cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(2, instanceMem.ssbo());
+  for(auto& [id, skin] : rtMorphs) {
+    const auto& mesh     = *objects[id].bucketId->staticMesh;
+    auto        npos     = Vec3(objects[id].pos[3][0], objects[id].pos[3][1], objects[id].pos[3][2]);
+    float       d        = (npos - scene.originLwc).quadLength();
+    if(d < range * range && scene.frustrum[SceneGlobals::V_Main].testPoint(npos, 100.0)){
+      cmd.setBinding(10, *mesh.morph.index);
+      cmd.setBinding(11, *mesh.morph.samples);
+      deform(skin, mesh, {&id, 1});
+      }
+    else {
+      rtFarMorphs.push_back(id);
+    }
     }
   }
 
@@ -726,6 +757,9 @@ void VisualObjects::updateRtScene(RtScene& out, bool inGamePt) {
     for(auto& entry : rtSkins)
       releaseRtSkin(entry.second);
     rtSkins.clear();
+    for(auto& entry : rtMorphs)
+      releaseRtSkin(entry.second);
+    rtMorphs.clear();
     skinParts.clear();
     skinVbos.clear();
     freeSkinIds.clear();
@@ -733,7 +767,7 @@ void VisualObjects::updateRtScene(RtScene& out, bool inGamePt) {
     trackRtDynamics = false;
     }
 
-  out.update({objects, rtMovables, bucketsMem.buckets(), skinParts, skinVbos, skinDescriptorsDirty}, inGamePt);
+  out.update({objects, rtMovables, bucketsMem.buckets(), skinParts, skinVbos, rtFarMorphs, skinDescriptorsDirty}, inGamePt);
   skinDescriptorsDirty = false;
   }
 
