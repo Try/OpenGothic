@@ -5,8 +5,8 @@
 
 // Preserve dim lighting at night while leaving headroom for RELAX's FP16 second moments.
 float ptRadianceScale(float exposure) {
-  return max(1.0 / 262144.0, exposure / 32.0);
-  }
+  return exposure;
+}
 
 vec3 ptDiffuseFactor(vec4 surface) {
   return surface.a>0.5 ? textureAlbedo(surface.rgb) : vec3(1.0);
