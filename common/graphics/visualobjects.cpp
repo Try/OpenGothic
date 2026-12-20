@@ -651,7 +651,7 @@ void VisualObjects::unregisterRtDynamic(size_t id) {
   }
 
 void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, bool resetHistory) {
-  skinParts.clear();
+  deformableParts.clear();
   rtFarMorphs.clear();
   if(!Shaders::options().doRayQuery)
     return;
@@ -673,30 +673,29 @@ void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, 
 
   const auto bucketCount = uint32_t(bucketsMem.buckets().size());
   auto deform = [&](RtSkin& skin, const auto& mesh, std::span<const size_t> ids) {
-    const bool  newSkin  = skin.skinId == uint32_t(-1);
-    const auto  next     = uint8_t(skin.current ^ 1);
-    auto&       previous = skin.vertices[skin.current];
-    auto&       current  = skin.vertices[next];
-    const auto  first    = skinParts.size();
+    const bool newSkin = skin.skinId == uint32_t(-1);
+    const auto next    = uint8_t(skin.current ^ 1);
+    auto&      current = skin.vertices[next];
+    const auto first   = deformableParts.size();
     for(auto id : ids) {
       auto&       obj = objects[id];
       const auto& mat = obj.bucketId->mat;
-      if(obj.type == DrawCommands::Animated && mat.alpha != Material::Solid && mat.alpha != Material::AlphaTest)
-        continue;
 
-      if(skinParts.size() == first) {
+      if(deformableParts.size() == first) {
         push.instanceId = obj.objInstance.offsetId<InstanceDesc>();
         if(newSkin)
           allocateRtSkin(skin, mesh.vbo.size());
         }
-      auto& part    = skinParts.emplace_back();
-      part.poseId   = obj.animPtr;
-      part.bucketId = obj.bucketId.toInt();
-      part.vboId    = bucketCount + skin.skinId * 2 + next;
-      part.geometry = RtGeometry(current, mesh.ibo, obj.iboOff, obj.iboLen);
-      part.previous = newSkin || resetHistory ? &current : &previous;
+      const auto base = bucketCount + skin.skinId * 2;
+      auto&      part = deformableParts.emplace_back();
+      part.poseId     = obj.animPtr;
+      part.bucketId   = obj.bucketId.toInt();
+      part.geometry   = RtGeometry(current, mesh.ibo, obj.iboOff, obj.iboLen);
+      part.vboId      = base + next;
+      if(!newSkin && !resetHistory)
+        part.prevVboId = base + skin.current;//store for motion vectors calculation
       }
-    if(skinParts.size() == first) {
+    if(deformableParts.size() == first) {
       releaseRtSkin(skin);
       return;
       }
@@ -760,14 +759,14 @@ void VisualObjects::updateRtScene(RtScene& out, bool inGamePt) {
     for(auto& entry : rtMorphs)
       releaseRtSkin(entry.second);
     rtMorphs.clear();
-    skinParts.clear();
+    deformableParts.clear();
     skinVbos.clear();
     freeSkinIds.clear();
     rtMovables.clear();
     trackRtDynamics = false;
     }
 
-  out.update({objects, rtMovables, bucketsMem.buckets(), skinParts, skinVbos, rtFarMorphs, skinDescriptorsDirty}, inGamePt);
+  out.update({objects, rtMovables, bucketsMem.buckets(), deformableParts, skinVbos, rtFarMorphs, skinDescriptorsDirty}, inGamePt);
   skinDescriptorsDirty = false;
   }
 

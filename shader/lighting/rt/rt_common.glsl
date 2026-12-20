@@ -27,6 +27,7 @@ const uint RayFlagsShadow = gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsT
 struct HitDesc {
   uint bucketId;
   uint vboId;
+  uint prevVboId;
   uint primitiveId;
   vec3 baryCoord;
   bool opaque;
@@ -37,6 +38,7 @@ struct HitDesc {
 struct RtObjectDesc {
   uint bucketId;
   uint vboId;
+  uint prevVboId;
   uint firstPrimitive;
   };
 layout(binding  = 7) uniform sampler   smp;
@@ -77,8 +79,9 @@ HitDesc pullHitDesc(in rayQueryEXT rayQuery) {
   const RtObjectDesc desc = rtDesc[descId];
 
   HitDesc d;
-  d.bucketId = desc.bucketId;
-  d.vboId    = desc.vboId;
+  d.bucketId  = desc.bucketId;
+  d.vboId     = desc.vboId;
+  d.prevVboId = desc.prevVboId;
 
   d.primitiveId  = rayQueryGetIntersectionPrimitiveIndexEXT(rayQuery, commited);
   d.primitiveId += desc.firstPrimitive & 0x00FFFFFF;
@@ -101,8 +104,9 @@ HitDesc pullCommitedHitDesc(in rayQueryEXT rayQuery) {
   const RtObjectDesc desc = rtDesc[descId];
 
   HitDesc d;
-  d.bucketId = desc.bucketId;
-  d.vboId    = desc.vboId;
+  d.bucketId  = desc.bucketId;
+  d.vboId     = desc.vboId;
+  d.prevVboId = desc.prevVboId;
 
   d.primitiveId  = rayQueryGetIntersectionPrimitiveIndexEXT(rayQuery, commited);
   d.primitiveId += desc.firstPrimitive & 0x00FFFFFF;
@@ -150,8 +154,8 @@ void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery) {
   while(rayQueryProceedEXT(rayQuery)) {
     const uint type = rayQueryGetIntersectionTypeEXT(rayQuery,false);
     if(type==gl_RayQueryCandidateIntersectionTriangleEXT) {
-      if(!rayQueryGetIntersectionFrontFaceEXT(rayQuery, false))
-        continue;
+      // if(!rayQueryGetIntersectionFrontFaceEXT(rayQuery, false))//not needed if the flag is already set
+      //   continue;
       if(!isOpaqueHit(rayQuery))
         continue;
       rayQueryConfirmIntersectionEXT(rayQuery);

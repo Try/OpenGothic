@@ -10,6 +10,9 @@ struct HitResolve {
   vec3  norm;
   float rayT;
   bool  water;
+#ifdef PT_NRD
+  vec3  motion;
+#endif
   };
 
 #ifdef PT_NRD
@@ -59,7 +62,7 @@ float rayQueryProceedShadow(const vec3 rayOrigin, const vec3 rayDirection, float
   rayQueryInitializeEXT(rayQuery, topLevelAS, flags, CM_ShadowCaster,
                         rayOrigin, tMin, rayDirection, tMax);
   rayQueryProceedAlphaTest(rayQuery);
-  // rayQueryProceedAlphaTest(rayQuery, rngState);
+  //rayQueryProceedAlphaTest(rayQuery, rngState);
   if(rayQueryGetIntersectionTypeEXT(rayQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT)
     return 1;
   return 0;
@@ -79,8 +82,11 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
                         rayOrigin, tMin, rayDirection, TMax);
   rayQueryProceedAlphaTest(rayQuery);
   // rayQueryProceedAlphaTest(rayQuery, rngState);
+  HitResolve ret;
+#ifdef PT_NRD
+  ret.motion = vec3(0.0);
+#endif
   if(rayQueryGetIntersectionTypeEXT(rayQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
-    HitResolve ret;
     ret.rayT  = TMax;
     ret.diff  = vec4(0);
     ret.norm  = vec3(0);
@@ -114,10 +120,21 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
   vec4 diff;
 #ifdef PT_NRD
   if(mipOverride==0.0) {
-    // Intersect the camera ray differentials with the same triangle, even at UV seams.
     vec3 p0 = ptPosition(hit.vboId, index.x);
-    vec3 e1 = matrix * (ptPosition(hit.vboId, index.y) - p0);
-    vec3 e2 = matrix * (ptPosition(hit.vboId, index.z) - p0);
+    vec3 p1 = ptPosition(hit.vboId, index.y);
+    vec3 p2 = ptPosition(hit.vboId, index.z);
+
+    if(hit.prevVboId!=uint(-1)) {
+      // Skinned positions are in world space. NRD reprojects from current to previous.
+      vec3 d0 = ptPosition(hit.prevVboId, index.x) - p0;
+      vec3 d1 = ptPosition(hit.prevVboId, index.y) - p1;
+      vec3 d2 = ptPosition(hit.prevVboId, index.z) - p2;
+      ret.motion = b.x*d0 + b.y*d1 + b.z*d2;
+      }
+
+    // Intersect the camera ray differentials with the same triangle, even at UV seams.
+    vec3 e1 = matrix * (p1 - p0);
+    vec3 e2 = matrix * (p2 - p0);
     vec3 u  = cross(rayDirection, e2);
     vec3 v  = cross(e1, rayDirection);
     float det = dot(e1,u);
@@ -129,7 +146,6 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
 #endif
     diff = textureLod(sampler2D(textures[nonuniformEXT(hit.bucketId)], smp),uv,mip);
 
-  HitResolve ret;
   ret.diff  = diff;
   ret.norm  = norm;
   ret.rayT  = face ? -rayT : rayT;

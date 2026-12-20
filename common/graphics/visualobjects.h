@@ -135,7 +135,7 @@ class VisualObjects final {
     std::unordered_set<size_t> objectsFree;
 
     std::vector<size_t>            rtMovables;
-    std::vector<RtScene::SkinPart> skinParts;
+    std::vector<RtScene::SkinPart> deformableParts;
 
     // Group parts by pose for BLAS construction. Only submeshes of the same mesh can share vertices.
     std::map<std::pair<uint32_t, const AnimMesh*>, RtSkin> rtSkins;

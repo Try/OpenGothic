@@ -14,11 +14,11 @@ struct VisualObject;
 class RtScene {
   public:
     struct SkinPart {
-      uint32_t                      poseId   = 0;
-      uint32_t                      bucketId = 0;
-      uint32_t                      vboId    = 0;
-      Tempest::RtGeometry           geometry;
-      const Tempest::StorageBuffer* previous = nullptr;
+      uint32_t            poseId    = 0;
+      uint32_t            bucketId  = 0;
+      uint32_t            vboId     = 0;
+      uint32_t            prevVboId = uint32_t(-1);
+      Tempest::RtGeometry geometry;
       };
 
     struct Input {
@@ -52,9 +52,11 @@ class RtScene {
     struct RtObjectDesc {
       uint32_t bucketId;
       uint32_t vboId;
+      uint32_t prevVboId;
       uint32_t firstPrimitive : 24;
       uint32_t bits : 8;
       };
+    static_assert(sizeof(RtObjectDesc) == 4 * sizeof(uint32_t));
 
     // A single BLAS instance can have one descriptor per geometry.
     struct Counts {
@@ -93,7 +95,8 @@ class RtScene {
       void buildBlas(InstancesList& list, uint8_t opaqueMask, uint8_t atMask);
       };
 
-    static RtObjectDesc makeDesc(uint32_t bucketId, uint32_t vboId, size_t firstIndex, Material::AlphaFunc alpha);
+    static RtObjectDesc makeDesc(uint32_t bucketId, uint32_t vboId, size_t firstIndex, Material::AlphaFunc alpha,
+                                 uint32_t prevVboId = uint32_t(-1));
     void addMesh(const VisualObject& obj, const DrawBuckets::Bucket& bucket);
     void updateLandscape(const Input& input);
     void updateStatic(const Input& input);

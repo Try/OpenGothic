@@ -287,7 +287,6 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
     if(hit.rayT==TMax) {
       if(bounce==0)
         return vec4(0);
-
       vec3 sky = textureSkyLUT(skyLUT, vec3(0,RPlanet+max(rayOrigin.y*0.01,0),0), rayDirection, scene.sunDir) * scene.GSunIntensity;
       color += thruput*sky;
       color += thruput*(vec3(0.3, 0.26, 1)*0.15); //HACK for the night sky
@@ -296,6 +295,7 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
 
 #ifdef PT_NRD
     if(bounce==0) {
+      outMotionVectors   = vec4(hit.motion, 0.0);
       outNormalRoughness = NRD_FrontEnd_PackNormalAndRoughness(hit.norm, 1.0, 0.0);
       outSurface         = vec4(hit.diff.rgb, hit.water ? 0.0 : 1.0);
       }
@@ -326,12 +326,6 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
     if(bounce>0)
       albedo = min(albedo, 0.95);
     thruput     *= albedo;
-    //thruput    *= vec3(0.85); //snow
-    //thruput    *= vec3(0.04); // asphalt
-    //if(bounce>0)
-    //  thruput *= groundAlbedo;
-    //if(bounce>0)
-    //  thruput    *= textureAlbedo(hit.diff.rgb);
 
     vec3  direct = vec3(0);
     direct += sampleDirectLight(hit.norm, rayOrigin, scene.sunDir, true, 0.54*M_PI/180.0, rngState) * scene.sunColor;
@@ -339,12 +333,8 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
 #if defined(LOCAL_LIGHTS)
     direct += sampleLocalLight(hit.norm, rayOrigin, rngState) * (max(1.0, scene.exposure) / scene.exposure);
 #endif
+    color += thruput*direct*Fd_Lambert;
 
-    //if(bounce==0)
-      color += thruput*direct*Fd_Lambert;
-
-    if(bounce==0)
-      ;//color += thruput*(hit.norm.y*0.25+0.75) * NightAmbient;
     }
 
   return vec4(color, depth);
@@ -372,7 +362,6 @@ void main() {
   // Remove primary albedo before denoising.
   vec3 lighting    = pt.rgb * ptRadianceScale(scene.exposure) / ptDiffuseFactor(outSurface);
   outColor         = RELAX_FrontEnd_PackRadianceAndHitDist(lighting, hitDist, true);
-  outMotionVectors = vec4(0.0); // Static geometry, world-space motion.
   outViewZ         = clip.w;
 #else
   outColor = vec4(pt.rgb * scene.exposure, 1.0/(frameId+1.0));
