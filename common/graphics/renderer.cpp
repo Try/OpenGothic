@@ -2807,7 +2807,7 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
   cmd.setBinding(4, Resources::fallbackBlack(), Sampler::bilinear());
   cmd.setBinding(5, lightsTree.tree);
   cmd.setBinding(6, scene.rtScene.tlas);
-  cmd.setBinding(7, Sampler::trillinear());
+  cmd.setBinding(7, Sampler::anisotrophy());
   cmd.setBinding(8, scene.rtScene.tex);
   cmd.setBinding(9, scene.rtScene.vbo);
   cmd.setBinding(10,scene.rtScene.ibo);
