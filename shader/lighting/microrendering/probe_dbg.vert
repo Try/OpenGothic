@@ -9,6 +9,8 @@
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
   };
+layout(binding = 5, std430) readonly buffer Points { uint numPoints; point points[]; };
+layout(push_constant, std140) uniform Push { int viewMode; };
 layout(binding = 6, std430) readonly buffer Probes {
   uint numProbes;
   probe probes[];
@@ -29,14 +31,20 @@ const uint index[36] = {
 
 void main() {
   const uint id = uint(gl_InstanceIndex) + 1u;
-  if(id > numProbes || id >= probes.length()) {
+  const uint count = viewMode == 1 ? min(numPoints, uint(points.length()) - 1u)
+                                   : min(numProbes, uint(probes.length()) - 1u);
+  if(id > count) {
     gl_Position = vec4(0.0, 0.0, -1.0, 1.0);
     return;
     }
 
-  const bool fine = probes[id].gbuffer == NULL;
-  sphere      = vec4(vec3(probes[id].pos) * probeGridStep, (fine ? 0.1 : 0.7) * probeGridStep);
+  if(viewMode == 1) {
+    const vec3 pos = vec3(points[id].pos) * probeGridStep;
+    sphere = vec4(pos, 0.15 * probeGridStep * (1 << pointGridLod(scene, pos)));
+    } else {
+    sphere = vec4(vec3(probes[id].pos) * probeGridStep, 0.3 * probeGridStep);
+    }
   proxy       = cubeCorner(index[gl_VertexIndex]);
   gl_Position = scene.viewProject * vec4(sphere.xyz + proxy * sphere.w, 1.0);
-  surfaceIndex = fine ? NULL : id;
+  surfaceIndex = id;
   }

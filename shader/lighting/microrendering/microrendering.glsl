@@ -10,22 +10,26 @@ const int   lastCoreLod      = 8; // 64 m
 const float coreRadius       = 1024.0 * 100.0;
 const float SKY_DEPTH        = 0.999995;
 const float probeRayDistance = 200*100; // Lumen rt-probe uses 200-meters range
+const uint  BAD_BIT          = 0x8u;
 
 struct probe {
   uint  pNext;   // linked list
-  uint  gbuffer; // G-buffer atlas tile index.
   ivec3 pos;
+  uint  bits;
 
   vec4 sh2R;
   vec4 sh2G;
   vec4 sh2B;
   };
 
-probe mkProbe(ivec3 pos, uint gptr) {
-  probe ret;
-  ret = probe(NULL, gptr, pos, vec4(0), vec4(0), vec4(0));
-  return ret;
-  }
+struct point {
+  uint  pNext;
+  float weight;
+  ivec3 pos;
+  vec4 sh2R;
+  vec4 sh2G;
+  vec4 sh2B;
+  };
 
 vec4 probeSh2Basis(vec3 direction) {
   return vec4(0.282095, 0.488603 * direction.yzx);
@@ -42,16 +46,7 @@ uint packRequest(uint pixel, uint dirID, uint lod) {
   return (lod << 28) | (pixel << 3) | dirID;
   }
 
-vec3 _probeWorldPos(ivec2 pixel, ivec2 size, float z, mat4 viewProjectInv, vec3 camPos) {
-  const vec2 ndc = vec2(2 * pixel + 1) / vec2(size) - 1.0;
-  const vec4 pos = viewProjectInv * vec4(ndc, z, 1.0);
-  const vec3 world = pos.xyz / pos.w;
-  const vec3 delta = world - camPos;
-  const float d = length(delta);
-  return d > coreRadius ? camPos + delta * (coreRadius / d) : world;
-  }
-
-vec3 probeWorldPos(const SceneDesc scene, ivec2 frag, float depth, vec3 normal) {
+vec3 probeWorldPos(const SceneDesc scene, ivec2 frag, float depth, vec3 normal, out vec3 basePos) {
   const vec2 ndc  = ((frag.xy + 0.5) * scene.screenResInv) * 2.0 - vec2(1.0);
   const vec4 pos4 = scene.viewProjectLwcInv * vec4(ndc, depth, 1.0);
 
@@ -60,9 +55,15 @@ vec3 probeWorldPos(const SceneDesc scene, ivec2 frag, float depth, vec3 normal) 
   vec3  wpos  = wpos4.xyz/wpos4.w;
 
   const float dist  = length(wpos);
-  if(dist > coreRadius)
-    wpos *= (coreRadius/dist);
+  const float scale = coreRadius / max(dist, coreRadius);
+  wpos *= scale;
+  basePos = pos4.xyz / pos4.w * scale + scene.camPos;
   return wpos + scene.camPos;
+  }
+
+vec3 probeWorldPos(const SceneDesc scene, ivec2 frag, float depth, vec3 normal) {
+  vec3 basePos;
+  return probeWorldPos(scene, frag, depth, normal, basePos);
   }
 
 int probeGridComputeLodOpt(float d) {
@@ -79,9 +80,8 @@ int probeGridComputeLodSharc(vec3 pos, mat4 viewProject, float focalPx) {
   return clamp(int(ceil(level)), coreLod, lastCoreLod);
   }
 
-int probeGridComputeLod(vec3 pos, vec3 camPos, mat4 viewProject, float focalPx) {
-  return probeGridComputeLodOpt(distance(pos, camPos));
-  //return probeGridComputeLodSharc(pos, viewProject, focalPx);
+int pointGridLod(const SceneDesc scene, vec3 pos) {
+  return probeGridComputeLodSharc(pos, scene.viewProject, 0.5 * scene.screenRes.y * abs(scene.project[1][1]));
   }
 
 int requestLod(uint vote) {
@@ -137,6 +137,12 @@ vec3 probeQueryWorldPos(in probeQuery q) {
 
 ivec3 probeQueryGridPos(in probeQuery q) {
   return q.px*(1 << q.lod);
+  }
+
+float probeCornerWeight(in probeQuery q, vec3 f) {
+  const ivec3 corner = ivec3(q.iterator - 1);
+  const vec3 tri = mix(f, 1.0 - f, notEqual(corner & ivec3(1, 2, 4), ivec3(0)));
+  return tri.x * tri.y * tri.z;
   }
 
 #endif

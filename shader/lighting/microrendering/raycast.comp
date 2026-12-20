@@ -13,9 +13,13 @@ layout(binding = 1, std430) readonly buffer BVH { BVHNode node[];  } nodeData;
 layout(binding = 2, std430) readonly buffer RenderQueue { uint renderCount; ivec4 renderRequests[]; };
 layout(binding = 3, rgba8) uniform image2D gbufDiff;
 layout(binding = 4, rgba8) uniform image2D gbufNorm;
-layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
+layout(binding = 5, r16)   uniform image2D gbufDepth;
+layout(binding = 6, std430) buffer Probes { uint numProbes; probe probes[]; };
 layout(binding = 7) uniform texture2D textures[];
 layout(binding = 8) uniform sampler smp;
+layout(binding = 9, std430) readonly buffer Buckets { Bucket buckets[]; };
+
+shared uint badHits;
 
 struct HitResult {
   float t;
@@ -88,37 +92,31 @@ HitResult traverseBVH2(const Ray ray, const float tMax) {
   return closest;
   }
 
-shared bool backfaces[SamplesPerTile];
-
 bool resolveHit(const HitResult hit, const vec3 dir, const ivec2 dst) {
-  vec4 e1, e2;
-  vec3 normal;
-  float uv0;
-
+  imageStore(gbufDepth, dst, vec4(hit.t / probeRayDistance));
   if(hit.primitive == BVH_NullNode) {
     imageStore(gbufDiff, dst, vec4(0));
-    imageStore(gbufNorm, dst, vec4(vec3(0.5), 1.0));
-    return true;
+    imageStore(gbufNorm, dst, vec4(0));
+    return dir.y < -0.9;
     }
 
   const BVHNode n = nodeData.node[hit.primitive & 0x0FFFFFFFu];
   const bool second = bvhGetNodeType(hit.primitive) == BVH_Tri2Node;
-  e1 = second ? n.rmin : n.lmax;
-  e2 = second ? n.rmax : n.rmin;
-  uv0 = n.lmin.w;
-  normal = normalize(cross(e1.xyz, e2.xyz));
-  // TODO: Exclude alpha-tested geometry from backface fixup and opposite-sample suppression.
-  if(dot(normal, dir) < 0.0)
-    return false;
+  const vec4 e1 = second ? n.rmin : n.lmax;
+  const vec4 e2 = second ? n.rmax : n.rmin;
+  // Match the winding used by the one-sided rayTriangleTest.
+  const vec3 normal = normalize(cross(e2.xyz, e1.xyz));
+  const bool front = dot(normal, dir) < 0.0;
 
-  const vec2 a = unpackHalf2x16(floatBitsToUint(uv0));
+  const vec2 a = unpackHalf2x16(floatBitsToUint(n.lmin.w));
   const vec2 b = unpackHalf2x16(floatBitsToUint(e1.w));
   const vec2 c = unpackHalf2x16(floatBitsToUint(e2.w));
   const vec2 uv = a + hit.bc.x * (b - a) + hit.bc.y * (c - a);
   const vec3 albedo = textureLod(sampler2D(textures[nonuniformEXT(hit.bucket)], smp), uv, 4.0).rgb;
   imageStore(gbufDiff, dst, vec4(albedo, 1.0));
-  imageStore(gbufNorm, dst, vec4(0.5 + 0.5 * normal, 1.0));
-  return true;
+  // Normal alpha: bit 7 front face, bit 1 shadow tested, bit 0 sunlit.
+  imageStore(gbufNorm, dst, vec4(0.5 + 0.5 * normal, front ? 128.0 / 255.0 : 0.0));
+  return hit.t < 5.0 || (!front && (buckets[hit.bucket].flags & BK_SOLID) != 0u);
   }
 
 void main() {
@@ -126,11 +124,13 @@ void main() {
   if(batch >= renderCount)
     return;
 
-  const uint  lane     = gl_LocalInvocationIndex;
-  const uint  opposite = lane ^ ((TileSize - 1u) * TileSize + TileSize / 2u);
+  const uint lane = gl_LocalInvocationIndex;
+  if(lane == 0u)
+    badHits = 0u;
+  barrier();
 
   const uvec2 pixel = uvec2(lane % TileSize, lane / TileSize);
-  const uint  tile  = probes[renderRequests[batch].w].gbuffer;
+  const uint  tile  = uint(renderRequests[batch].w);
   const ivec2 dst   = probeTilePixel(tile, pixel, uint(imageSize(gbufDiff).x));
 
   Ray ray;
@@ -140,24 +140,10 @@ void main() {
   ray.oriDir = -(ray.origin * ray.invDir);
 
   const HitResult hit = traverseBVH2(ray, probeRayDistance);
-
-  const bool frontface = resolveHit(hit, ray.dir, dst);
-  backfaces[opposite] = !frontface;
+  if(resolveHit(hit, ray.dir, dst))
+    atomicAdd(badHits, 1u);
   barrier();
 
-  if(backfaces[lane]) {
-    // disabled
-    imageStore(gbufDiff, dst, vec4(0, 0, 0, 0.5));
-    imageStore(gbufNorm, dst, vec4(0));
-    return;
-    }
-
-  if(frontface)
-    return;
-
-  const float advance = hit.t + 0.1;
-  ray.origin += ray.dir * advance;
-  ray.oriDir = -(ray.origin * ray.invDir);
-  const HitResult hit2 = traverseBVH2(ray, max(0.0, probeRayDistance - advance));
-  resolveHit(hit2, ray.dir, dst);
+  if(lane == 0u)
+    probes[tile].bits = (probes[tile].bits & ~BAD_BIT) | (badHits > 16u ? BAD_BIT : 0u);
   }

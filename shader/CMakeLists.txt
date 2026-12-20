@@ -321,7 +321,9 @@ add_shader(probe_ambient.frag        lighting/rt/probe_ambient.frag)
 
 add_shader(microrendering_init.comp          lighting/microrendering/init.comp)
 add_shader(microrendering_request.comp       lighting/microrendering/request.comp)
-add_shader(microrendering_request_c.comp     lighting/microrendering/request_coarse.comp)
+add_shader(microrendering_request_points.comp lighting/microrendering/request_points.comp)
+add_shader(microrendering_alloc_points.comp   lighting/microrendering/alloc_points.comp)
+add_shader(microrendering_interpolate.comp    lighting/microrendering/interpolate.comp)
 add_shader(microrendering_alloc.comp         lighting/microrendering/alloc.comp)
 add_shader(microrendering_free_list.comp     lighting/microrendering/free_list.comp)
 add_shader(microrendering_new.comp           lighting/microrendering/new.comp)
@@ -329,6 +331,7 @@ add_shader(microrendering_clear_hash.comp    lighting/microrendering/clear_hash.
 add_shader(microrendering_probe_hash.comp    lighting/microrendering/probe_hash.comp)
 add_shader(microrendering_raycast.comp       lighting/microrendering/raycast.comp)
 add_shader(microrendering_lighting.comp      lighting/microrendering/lighting.comp)
+add_shader(microrendering_lighting_hq.comp   lighting/microrendering/lighting.comp -DHQ)
 add_shader(microrendering_lighting_task.comp lighting/microrendering/lighting_task.comp)
 
 add_shader(microrendering_final_gather.frag        lighting/ambient_light.frag -DSSAO -DMICRORENDERING)

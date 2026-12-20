@@ -264,18 +264,21 @@ void Shaders::compileShaders() noexcept {
     microrendering.probeDbg =
         device.pipeline(Triangles, state, device.shader(vert.data, vert.len), device.shader(frag.data, frag.len));
 
-    microrendering.init      = computeShader("microrendering_init.comp.sprv");
-    microrendering.request   = computeShader("microrendering_request.comp.sprv");
-    microrendering.requestC  = computeShader("microrendering_request_c.comp.sprv");
-    microrendering.alloc     = computeShader("microrendering_alloc.comp.sprv");
-    microrendering.freeList  = computeShader("microrendering_free_list.comp.sprv");
-    microrendering.newProbes = computeShader("microrendering_new.comp.sprv");
-    microrendering.clearHash = computeShader("microrendering_clear_hash.comp.sprv");
-    microrendering.hash      = computeShader("microrendering_probe_hash.comp.sprv");
+    microrendering.init          = computeShader("microrendering_init.comp.sprv");
+    microrendering.request       = computeShader("microrendering_request.comp.sprv");
+    microrendering.requestPoints = computeShader("microrendering_request_points.comp.sprv");
+    microrendering.allocPoints   = computeShader("microrendering_alloc_points.comp.sprv");
+    microrendering.interpolate   = computeShader("microrendering_interpolate.comp.sprv");
+    microrendering.alloc         = computeShader("microrendering_alloc.comp.sprv");
+    microrendering.freeList      = computeShader("microrendering_free_list.comp.sprv");
+    microrendering.newProbes     = computeShader("microrendering_new.comp.sprv");
+    microrendering.clearHash     = computeShader("microrendering_clear_hash.comp.sprv");
+    microrendering.hash          = computeShader("microrendering_probe_hash.comp.sprv");
 
     microrendering.raycast   = computeShader("microrendering_raycast.comp.sprv");
 
     microrendering.lighting     = computeShader("microrendering_lighting.comp.sprv");
+    microrendering.lightingHq   = computeShader("microrendering_lighting_hq.comp.sprv");
     microrendering.lightingTask = computeShader("microrendering_lighting_task.comp.sprv");
 
     microrendering.finalGather = ambientLightShader("microrendering_final_gather");

@@ -8,7 +8,7 @@ layout(local_size_x = 64) in;
 
 layout(binding = 1, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
 layout(binding = 8, std430) readonly buffer Reuse { uint reuseBit[]; };
-layout(binding = 9, std430) buffer LightingQueue { uint count, one1, one2, padd; uvec2 tiles[]; } lightingQueue;
+layout(binding = 9, std430) buffer LightingQueue { uint count, one1, one2, padd; uint tiles[]; } lightingQueue;
 
 void main() {
   const uint word = gl_GlobalInvocationID.x;
@@ -18,7 +18,7 @@ void main() {
   uint pending = reuseBit[word];
   for(uint bits = pending; bits != 0u; bits &= bits - 1u) {
     const uint bit = uint(findLSB(bits));
-    if(probes[word * 32u + bit].gbuffer == NULL)
+    if((probes[word * 32u + bit].bits & BAD_BIT) != 0u)
       pending &= ~(1u << bit);
     }
   if(pending == 0u)
@@ -27,7 +27,7 @@ void main() {
   uint slot = atomicAdd(lightingQueue.count, uint(bitCount(pending)));
   for(; pending != 0u; pending &= pending - 1u) {
     const uint id = word * 32u + uint(findLSB(pending));
-    lightingQueue.tiles[slot] = uvec2(id, probes[id].gbuffer);
+    lightingQueue.tiles[slot] = id;
     ++slot;
     }
   }

@@ -5,6 +5,7 @@
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before editing, including the [C++ formatting rules and example](CONTRIBUTING.md#c-formatting).
 - Keep patches small and focused on a single bug or feature.
 - Never declare descriptors in any header file, including shared GLSL includes. Declare shader bindings in the shader entry point files.
+- Use `#if defined(NAME)` and `#if !defined(NAME)` instead of `#ifdef NAME` and `#ifndef NAME`.
 - Prefer private nested types for helper classes used by a single parent class.
 - Avoid nesting a struct inside an already nested type. Declare the helper alongside that type in the enclosing class.
 - Declare translation-unit-private functions at file scope with `static` before any class method definitions.

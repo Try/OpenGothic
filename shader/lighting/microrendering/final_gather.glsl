@@ -1,54 +1,48 @@
 #ifndef MICRORENDERING_FINAL_GATHER_GLSL
 #define MICRORENDERING_FINAL_GATHER_GLSL
 
-#include "lighting/microrendering/microrendering.glsl"
-
-layout(binding = 5, std430) readonly buffer HashTable { uint hashTable[]; };
-layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
-layout(binding = 7) uniform sampler2D depth;
-
-uint findProbe(ivec3 gridPos) {
+uint findPoint(ivec3 gridPos) {
   const uint h = probeGridPosHash(gridPos) % uint(hashTable.length());
   uint id = hashTable[h];
-  for(int i = 0; i < 8 && id != NULL && id <= numProbes && id < probes.length(); ++i) {
-    if(probes[id].pos == gridPos)
+  for(int i = 0; i < 8 && id != NULL && id <= numPoints && id < points.length(); ++i) {
+    if(points[id].pos == gridPos)
       return id;
-    id = probes[id].pNext;
+    id = points[id].pNext;
     }
   return NULL;
   }
 
 vec3 finalGather(ivec2 pixel, vec3 normal) {
-  const ivec2 size = textureSize(depth, 0);
   const float z    = texelFetch(depth, pixel, 0).r;
-  if(numProbes == 0u || z >= SKY_DEPTH)
-    return skyIrradiance(normal); //TODO: store plain sky in probe zero
+  if(z >= SKY_DEPTH)
+    return skyIrradiance(normal);
+  if(numPoints == 0u)
+    return scene.ambient;
 
-  const vec3 pos = probeWorldPos(scene, pixel, z, normal);
-  const int  lod = probeGridComputeLod(pos, scene.camPos, scene.viewProject, 0.5 * size.y * abs(scene.project[1][1]));
+  vec3 basePos;
+  const vec3 pos = probeWorldPos(scene, pixel, z, normal, basePos);
+  const int  lod = pointGridLod(scene, pos);
 
   probeQuery cage;
   probeQueryInitialize(cage, pos, lod);
 
-  const vec3 f = fract(pos / cage.step);
   const vec4 basis = probeSh2Basis(normal);
   vec3  light  = vec3(0);
   float weight = 0.0;
   while(probeQueryProceed(cage)) {
-    const ivec3 corner = ivec3(cage.iterator - 1);
-    const vec3  tri    = mix(f, 1.0 - f, notEqual(corner & ivec3(1, 2, 4), ivec3(0)));
-    const float w      = tri.x * tri.y * tri.z;
-    if(w <= 0.0 || dot(probeQueryWorldPos(cage) - pos, normal) < -0.1)
+    const vec3 dir = probeQueryWorldPos(cage) - basePos;
+    if(dot(dir, normal) <= 0.0)
       continue;
 
-    const uint id = findProbe(probeQueryGridPos(cage));
-    if(id == NULL || probes[id].gbuffer == NULL)
+    const uint id = findPoint(probeQueryGridPos(cage));
+    if(id == NULL)
       continue;
 
-    light += vec3(dot(probes[id].sh2R, basis), dot(probes[id].sh2G, basis), dot(probes[id].sh2B, basis)) * w;
-    weight += w;
+    const float w = max(0.01, dot(normalize(dir), normal)) / (dot(dir, dir) + 0.00001);
+    light += vec3(dot(points[id].sh2R, basis), dot(points[id].sh2G, basis), dot(points[id].sh2B, basis)) * w;
+    weight += w * points[id].weight;
     }
-  return weight > 0.0 ? max(light / weight, vec3(0)) : skyIrradiance(normal);
+  return weight > 0.0 ? max(light, vec3(0)) / weight : scene.ambient;
   }
 
 #endif

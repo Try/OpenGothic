@@ -1,0 +1,93 @@
+#version 450
+
+#extension GL_EXT_control_flow_attributes : enable
+#extension GL_GOOGLE_include_directive    : enable
+
+#include "microrendering.glsl"
+
+#include "scene.glsl"
+#include "common.glsl"
+
+layout(local_size_x = 16, local_size_y = 8) in;
+
+layout(binding = 0, std140) uniform UboScene {
+  SceneDesc scene;
+  };
+layout(binding = 2) uniform usampler2D gbufNormal;
+layout(binding = 3) uniform sampler2D  depth;
+layout(binding = 4, std430) buffer          b4 { uint voteTable[]; };
+
+shared ivec3 pLow, pHigh;
+shared int   tileLod;
+shared uint  tidSh;
+
+ivec2 screenSize, fragCoord;
+uint  threadId;
+
+void processPoint(ivec3 gridPos, uint threadId, int lod, uint dirID) {
+  const uint value    = packRequest(threadId, dirID, lod);
+  const uint voteHash = pcg3d(uvec3(gridPos)).x;
+  const uint bucket   = voteHash % uint(voteTable.length());
+  atomicMax(voteTable[bucket], value);
+  }
+
+void probeLoop(in probeQuery pq, const vec3 basePos, const vec3 norm, const int lod) {
+  while(probeQueryProceed(pq)) {
+    vec3 wpos = probeQueryWorldPos(pq);
+    vec3 dir  = (wpos-basePos);
+    if(dot(dir,norm) < -0.1)
+      continue;
+
+    const int   corner = pq.iterator - 1;
+    const ivec3 gPos   = probeQueryGridPos(pq);
+    processPoint(gPos, threadId, lod, corner);
+    }
+  }
+
+void main() {
+  const uint laneID = gl_LocalInvocationIndex;
+
+  if(laneID == 0u)
+    tidSh = 0xFFFFFFFFu;
+  barrier();
+
+  fragCoord  = ivec2(gl_GlobalInvocationID.xy);
+  screenSize = ivec2(textureSize(depth,0));
+
+  const bool valid = all(lessThan(fragCoord, screenSize));
+  fragCoord = min(fragCoord, screenSize-1);
+  threadId  = fragCoord.x + fragCoord.y * screenSize.x;
+
+  vec3        norm = normalFetch(gbufNormal, fragCoord);
+  const float z    = valid ? texelFetch(depth,fragCoord,0).x : 1.0;
+  const bool  sky  = (z>=SKY_DEPTH);
+
+  if(!sky)
+    atomicMin(tidSh, gl_LocalInvocationIndex);
+  barrier();
+  if(tidSh == 0xFFFFFFFFu)
+    return;
+
+  vec3 basePos = vec3(0);
+  const vec3 pos = sky ? vec3(0) : probeWorldPos(scene, fragCoord, z, norm, basePos);
+  const int  lod = pointGridLod(scene, pos);
+  probeQuery pq;
+  probeQueryInitialize(pq, pos, lod);
+
+  if(gl_LocalInvocationIndex==tidSh) {
+    tileLod = lod;
+    pLow  = pq.pLow;
+    pHigh = pq.pHigh;
+    }
+  barrier();
+
+  if(tileLod==lod && pLow==pq.pLow && pHigh==pq.pHigh) {
+    if(gl_LocalInvocationIndex!=tidSh)
+      return;
+    norm = vec3(0); // full cage
+    }
+
+  if(!sky) {
+    probeLoop(pq, basePos, norm, lod);
+    }
+  }

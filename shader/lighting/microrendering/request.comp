@@ -8,26 +8,14 @@
 #include "scene.glsl"
 #include "common.glsl"
 
-layout(local_size_x = 16, local_size_y = 8) in;
+layout(local_size_x = 64) in;
 
-layout(binding = 0, std140) uniform UboScene {
-  SceneDesc scene;
-  };
-// layout(binding = 1) uniform sampler2D  gbufDiffuse;
-layout(binding = 2) uniform usampler2D gbufNormal;
-layout(binding = 3) uniform sampler2D  depth;
-layout(binding = 4, std430) buffer          b4 { uint voteTable[]; };
-layout(binding = 5, std430) readonly buffer b5 { uint hashTable[]; };
-layout(binding = 6, std430) readonly buffer b6 { uint numProbes; probe probes[]; };
-layout(binding = 8, std430) buffer          b8 { uint reuseBit[]; };
-layout(binding = 9, std430) buffer          b9 { uint count; uint indices[]; } freeList;
-
-shared ivec3 pLow, pHigh;
-shared int   tileLod;
-shared uint  tidSh;
-
-ivec2 screenSize, fragCoord;
-uint  threadId;
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 1, std430) readonly buffer Points { uint numPoints; point points[]; };
+layout(binding = 4, std430) buffer Votes { uint voteTable[]; };
+layout(binding = 5, std430) readonly buffer ProbeHash { uint hashTable[]; };
+layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
+layout(binding = 8, std430) buffer Reuse { uint reuseBit[]; };
 
 bool reuseProbe(ivec3 gridPos, const uint h) {
   uint probeId = hashTable[h % hashTable.length()];
@@ -56,86 +44,18 @@ void processProbe(ivec3 gridPos, uint threadId, int lod, uint dirID) {
   atomicMax(voteTable[bucket], value);
   }
 
-void probeLoop(in probeQuery pq, const vec3 basePos, const vec3 norm, const int lod) {
-  while(probeQueryProceed(pq)) {
-    vec3 wpos = probeQueryWorldPos(pq);
-    vec3 dir  = (wpos-basePos);
-    if(dot(dir,norm) < -0.1)
-      continue;
-
-    const int   corner = pq.iterator - 1;
-    const ivec3 gPos   = probeQueryGridPos(pq);
-    processProbe(gPos, threadId, lod, corner);
-    }
-  }
-
-vec3 _probeWorldPos(const SceneDesc scene, ivec2 frag, float depth, vec3 normal) {
-  const vec2 ndc  = ((frag.xy + 0.5) * scene.screenResInv) * 2.0 - vec2(1.0);
-  const vec4 pos4 = scene.viewProjectLwcInv * vec4(ndc, depth, 1.0);
-
-  //vec4  pos4  = worldPosLwc(fragCoord, depth);
-  vec4  wpos4 = pos4 + vec4(normal * (0.0015 + 5.0*pos4.w), 0);
-  vec3  wpos  = wpos4.xyz/wpos4.w;
-
-  const float dist  = length(wpos);
-  if(dist > coreRadius)
-    wpos *= (coreRadius/dist);
-  return wpos + scene.camPos;
-  }
-
-vec3 probeWorldPos1(ivec2 pixel, ivec2 size, float z, mat4 viewProjectInv) {
-  const vec2 ndc   = vec2(2 * pixel + 1) / vec2(size) - 1.0;
-  const vec4 pos   = viewProjectInv * vec4(ndc, z, 1.0);
-  const vec3 world = pos.xyz / pos.w;
-
-  const float d = length(world);
-  return (d > coreRadius ? world * (coreRadius / d) : world) + scene.camPos;
-  }
-
 void main() {
-  const uint laneID = gl_LocalInvocationIndex;
-
-  if(laneID == 0u)
-    tidSh = 0xFFFFFFFFu;
-  barrier();
-
-  fragCoord  = ivec2(gl_GlobalInvocationID.xy);
-  screenSize = ivec2(textureSize(depth,0));
-
-  const bool valid = all(lessThan(fragCoord, screenSize));
-  fragCoord = min(fragCoord, screenSize-1);
-  threadId  = fragCoord.x + fragCoord.y * screenSize.x;
-
-  vec3        norm = normalFetch(gbufNormal, fragCoord);
-  const float z    = valid ? texelFetch(depth,fragCoord,0).x : 1.0;
-  const bool  sky  = (z>=SKY_DEPTH);
-
-  if(!sky)
-    atomicMin(tidSh, gl_LocalInvocationIndex);
-  barrier();
-  if(tidSh == 0xFFFFFFFFu)
+  const uint id = gl_GlobalInvocationID.x + 1u;
+  if(id > numPoints || id >= points.length())
     return;
 
-  //const vec3 basePos = sky ? vec3(0) : probeWorldPos(fragCoord, screenSize, z, scene.viewProjectInv, scene.camPos);
-  const vec3 basePos = sky ? vec3(0) : probeWorldPos(scene, fragCoord, z, norm);
-  const int  lod     = probeGridComputeLod(basePos, scene.camPos, scene.viewProject, 0.5 * screenSize.y * abs(scene.project[1][1]));
-  probeQuery pq;
-  probeQueryInitialize(pq, basePos, lod);
-
-  if(gl_LocalInvocationIndex==tidSh) {
-    tileLod = lod;
-    pLow  = pq.pLow;
-    pHigh = pq.pHigh;
-    }
-  barrier();
-
-  if(tileLod==lod && pLow==pq.pLow && pHigh==pq.pHigh) {
-    if(gl_LocalInvocationIndex!=tidSh)
-      return;
-    norm = vec3(0); // full cage
-    }
-
-  if(!sky) {
-    probeLoop(pq, basePos, norm, lod);
+  const vec3 pos = vec3(points[id].pos) * probeGridStep;
+  const int lod = probeGridComputeLodOpt(distance(pos, scene.camPos));
+  probeQuery cage;
+  probeQueryInitialize(cage, pos, lod);
+  const vec3 f = fract(pos / cage.step);
+  while(probeQueryProceed(cage)) {
+    if(probeCornerWeight(cage, f) > 0.0)
+      processProbe(probeQueryGridPos(cage), id, lod, uint(cage.iterator - 1));
     }
   }

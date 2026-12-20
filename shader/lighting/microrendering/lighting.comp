@@ -7,6 +7,7 @@
 #include "lighting/tonemapping.glsl"
 #include "lighting/microrendering/microrendering.glsl"
 #include "lighting/microrendering/samples.glsl"
+#include "lighting/shadow_sampling.glsl"
 
 layout(local_size_x = 64) in;
 
@@ -14,40 +15,77 @@ layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
 layout(binding = 1, std430) buffer Probes { uint numProbes; probe probes[]; };
 layout(binding = 2) uniform sampler2D skyLut;
 layout(binding = 3) uniform sampler2D gbufDiff;
-layout(binding = 4) uniform sampler2D gbufNorm;
-layout(binding = 5) uniform sampler2D skyIrradiance;
-layout(binding = 9, std430) readonly buffer LightingQueue { uint count, one1, one2, padd; uvec2 tiles[]; } lightingQueue;
+#ifdef HQ
+layout(binding = 4, rgba8) uniform image2D gbufNorm;
+layout(binding = 5) uniform sampler2D gbufDepth;
+layout(binding = 6) uniform sampler2D shadowMap;
+#endif
+layout(binding = 9, std430) readonly buffer LightingQueue { uint count, one1, one2, padd; uint tiles[]; } lightingQueue;
 
 shared mat3x4 sh[gl_WorkGroupSize.x];
 
-vec3 sampleRadiance(ivec2 texel, vec3 dir) {
+#if defined(HQ)
+float sunVisibility(ivec2 texel, vec4 face, vec3 pos) {
+  const uint flags = uint(face.a * 255.0 + 0.5);
+  const uint cached = flags & 3u;
+
+  const vec4 clip = scene.viewShadow[1] * vec4(pos, 1.0);
+  if(all(lessThan(abs(clip.xy), vec2(0.999 * clip.w))) && clip.z >= 0.0 && clip.z <= clip.w) {
+    const vec3 uv = clip.xyz / clip.w;
+    const float visibility = shadowResolve(shadowSample(shadowMap, uv.xy), uv.z);
+    const uint shadow = visibility >= 0.5 ? 3u : 2u;
+    if(shadow != cached)
+      imageStore(gbufNorm, texel, vec4(face.rgb, float((flags & ~3u) | shadow) / 255.0));
+    return visibility;
+    }
+
+  // TODO: Trace a shadow ray for untested hits outside shadow-map coverage.
+  return cached == 3u ? 1.0 : 0.0;
+  }
+#endif
+
+vec3 sampleIrradiance(uint id, ivec2 texel, vec3 dir) {
+#if defined(HQ)
+  const vec4 face    = imageLoad(gbufNorm, texel);
+  if(face.a < 0.5)
+    return vec3(0);
+  const vec3 norm    = normalize(face.rgb * 2.0 - 1.0);
+  const float cosine = dot(norm, scene.sunDir);
+  if(cosine <= 0.0)
+    return vec3(0);
+
+  const float t          = texelFetch(gbufDepth, texel, 0).r * probeRayDistance;
+  const vec3  pos        = vec3(probes[id].pos) * probeGridStep + dir * t;
+  const float visibility = sunVisibility(texel, face, pos + norm * 0.5);
+
+  vec3 ambient = vec3(0.);
+  ambient += scene.ambient;
+  //ambient += skyIrradiance(norm) * 0.8;
+  ambient += (norm.y*0.25+0.75) * NightAmbient * Fd_Lambert;
+
+  return ambient + scene.sunColor * (cosine * visibility);
+#else
+  return scene.ambient * Fd_LambertInv;
+#endif
+  }
+
+vec3 sampleRadiance(uint id, ivec2 texel, vec3 dir) {
   const vec4 albedo = texelFetch(gbufDiff, texel, 0);
   if(albedo.a == 0.0)
     return textureSkyLUT(skyLut, vec3(0, RPlanet, 0), dir, scene.sunDir) * scene.GSunIntensity;
-  if(albedo.a < 1.0)
-    return vec3(0); // Disabled sample.
 
-  const vec3  n    = normalize(texelFetch(gbufNorm, texel, 0).rgb * 2.0 - 1.0);
-  const ivec3 side = ivec3(greaterThanEqual(n, vec3(0.0)));
-  const vec3  sky  = texelFetch(skyIrradiance, ivec2(0, side.x), 0).rgb * n.x * n.x +
-                     texelFetch(skyIrradiance, ivec2(1, side.y), 0).rgb * n.y * n.y +
-                     texelFetch(skyIrradiance, ivec2(2, side.z), 0).rgb * n.z * n.z;
-  // const vec3  sun  = max(dot(n, scene.sunDir), 0.0) * scene.sunColor * Fd_Lambert;
-  // return textureAlbedo(albedo.rgb) * (scene.ambient + sky * 0.2 + sun);
-  return textureAlbedo(albedo.rgb) * scene.ambient * 0.5;
+  return textureAlbedo(albedo.rgb) * Fd_Lambert * sampleIrradiance(id, texel, dir);
   }
 
 void main() {
-  const uvec2 task = lightingQueue.tiles[gl_WorkGroupID.x];
-  const uint id    = task.x;
-  const uint tile  = task.y;
+  const uint id    = lightingQueue.tiles[gl_WorkGroupID.x];
   const uint lane  = gl_LocalInvocationIndex;
   const uint width = uint(textureSize(gbufDiff, 0).x);
   mat3x4 sum = mat3x4(0.0);
   for(uint i = lane; i < SamplesPerTile; i += gl_WorkGroupSize.x) {
     const uvec2 pixel = uvec2(i % TileSize, i / TileSize);
     const vec3  dir   = sampleDirection(pixel);
-    const vec3  light = sampleRadiance(probeTilePixel(tile, pixel, width), dir);
+    const vec3  light = sampleRadiance(id, probeTilePixel(id, pixel, width), dir);
     const vec4  basis = probeSh2Basis(dir);
     sum += mat3x4(light.r * basis, light.g * basis, light.b * basis);
     }

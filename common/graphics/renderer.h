@@ -252,12 +252,13 @@ class Renderer final {
       const uint32_t            maxProbes = atlasDim*atlasDim; // 65536
       Tempest::StorageBuffer    voteTable, hashTable, freeList;
       Tempest::StorageBuffer    allocQueue, reuseBit;
-      Tempest::StorageBuffer    tileFreeList;
+      const uint32_t            maxPoints = 262144;
+      Tempest::StorageBuffer    points, pointHash;
       Tempest::StorageBuffer    probes;
       Tempest::StorageBuffer    renderQueue;
       Tempest::StorageBuffer    lightingQueue;
 
-      Tempest::StorageImage     gbufDiff, gbufNorm;
+      Tempest::StorageImage     gbufDiff, gbufNorm, gbufDepth;
       } microrendering;
 
     struct {
