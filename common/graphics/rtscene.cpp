@@ -232,5 +232,9 @@ void RtScene::updateDescriptors(const Input& input) {
     vertices.push_back(b.staticMesh != nullptr ? &b.staticMesh->vbo : nullptr);
   vertices.insert(vertices.end(), skinVbos.begin(), skinVbos.end());
   Resources::recycle(std::move(vbo));
+
+  constexpr size_t step = 1024;
+  const size_t     capacity = (vertices.size() + step - 1) / step * step;
+  vertices.resize(capacity, nullptr);//to avoid stutters
   vbo = device.descriptors(vertices);
   }
