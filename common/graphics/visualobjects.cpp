@@ -679,7 +679,6 @@ void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, 
     const auto first   = deformableParts.size();
     for(auto id : ids) {
       auto&       obj = objects[id];
-      const auto& mat = obj.bucketId->mat;
 
       if(deformableParts.size() == first) {
         push.instanceId = obj.objInstance.offsetId<InstanceDesc>();
