@@ -284,14 +284,7 @@ void Shaders::compileShaders() noexcept {
     microrendering.hash      = computeShader("microrendering_probe_hash.comp.sprv");
 
     microrendering.raycast   = computeShader("microrendering_raycast.comp.sprv");
-
-    microrendering.cull      = computeShader("microrendering_cull.comp.sprv");
-    microrendering.splat     = computeShader("microrendering_splat.comp.sprv");
     microrendering.resolve   = computeShader("microrendering_resolve.comp.sprv");
-    if(opts.doBindless)
-      microrendering.resolveBindless = computeShader("microrendering_resolve_bindless.comp.sprv");
-    if(opts.doBindless && device.properties().hasAtomicFormat(TextureFormat::R32U))
-      microrendering.fineRaster = computeShader("microrendering_raster.comp.sprv");
 
     microrendering.lighting     = computeShader("microrendering_lighting.comp.sprv");
     microrendering.lightingTask = computeShader("microrendering_lighting_task.comp.sprv");

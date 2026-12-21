@@ -2412,27 +2412,17 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   static bool dbgRendering = false;
 
-  static int  renderCase = 1;
-
   const uint32_t vbufferSize  = 512;
   const uint32_t visTileSize  = 16;
   const uint32_t tilesPerRow  = vbufferSize / visTileSize;
   const uint32_t maxAlloc     = tilesPerRow * tilesPerRow;
   const uint32_t maxProbes    = microrendering.maxProbes;
   const uint32_t gbufferSize  = microrendering.atlasDim * visTileSize;
-  // const bool     fisrtFrame = gi.voteTable.isEmpty();
 
-  const auto& scene    = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
-  const auto& clusters = wview.clusters();
-  const auto& drawCmd  = wview.drawCommands();
-  const auto& buckets  = wview.drawBuckets();
-  const auto& bvh      = wview.landscape().bvh();
-  const bool  raycast  = renderCase == 1 && !bvh.isEmpty();
-  //const auto& instanceSsbo = wview.instanceSsbo();
-  const auto maxGroupsX = size_t(Resources::device().properties().compute.maxGroups.x);
-  const auto maxMeshlets = std::min({drawCmd.maxMeshlets(), size_t(1u << 16u), maxGroupsX});
-  const bool fineRaster =
-      !shaders.microrendering.fineRaster.isEmpty() && !buckets.ibo().isEmpty() && !buckets.vbo().isEmpty();
+  const auto& scene = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
+  const auto& bvh   = wview.landscape().bvh();
+  if(bvh.isEmpty())
+    return;
 
   auto& hashTable   = usesSsboInit(microrendering.hashTable, 2'097'152 * sizeof(uint32_t)); // 8MB
   auto& voteTable   = usesSsboInit(microrendering.voteTable,  microrendering.hashTable.byteSize());
@@ -2440,17 +2430,13 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   auto& allocQueue  = usesSsboInit(microrendering.allocQueue, shaders.microrendering.alloc.sizeofBuffer(7, maxAlloc));
   auto& reuseBit    = usesSsboInit(microrendering.reuseBit, (maxProbes + 31) / 32 * sizeof(uint32_t));
   auto& freeList    = usesSsbo(microrendering.freeList,    shaders.microrendering.freeList.sizeofBuffer(9, maxProbes));
-  auto& visClusters = usesSsbo(microrendering.visClusters, shaders.microrendering.cull.sizeofBuffer(1, maxMeshlets));
   auto& renderQueue =
       usesSsboInit(microrendering.renderQueue, shaders.microrendering.newProbes.sizeofBuffer(10, maxAlloc));
-  auto& fineQueue   = usesSsbo(microrendering.fineQueue, shaders.microrendering.splat.sizeofBuffer(11, maxMeshlets));
-  auto& fineMask    = usesSsbo(microrendering.fineMask, std::max(size_t(1), (maxMeshlets + 31) / 32) * sizeof(uint32_t));
   auto& lightingQueue =
       usesSsbo(microrendering.lightingQueue, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes - 1));
   auto& vbuffer     = usesImage2d(microrendering.vbuffer, TextureFormat::R32U, vbufferSize, vbufferSize);
   auto& gbufDiff    = usesImage2d(microrendering.gbufDiff, TextureFormat::RGBA8, gbufferSize, gbufferSize);
   auto& gbufNorm    = usesImage2d(microrendering.gbufNorm, TextureFormat::RGBA8, gbufferSize, gbufferSize);
-
 
   cmd.setFramebuffer({});
   cmd.setDebugMarker("GI-Init");
@@ -2458,12 +2444,9 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(0, reuseBit);
     cmd.setBinding(1, allocQueue);
     cmd.setBinding(2, freeList);
-    cmd.setBinding(3, visClusters);
-    cmd.setBinding(4, fineQueue);
-    cmd.setBinding(5, fineMask);
-    cmd.setBinding(6, lightingQueue);
+    cmd.setBinding(3, lightingQueue);
     cmd.setPipeline(shaders.microrendering.init);
-    cmd.dispatchThreads(std::max(reuseBit.byteSize(), fineMask.byteSize()) / sizeof(uint32_t));
+    cmd.dispatchThreads(reuseBit.byteSize() / sizeof(uint32_t));
   }
 
   cmd.setDebugMarker("GI-Alloc");
@@ -2499,55 +2482,21 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.dispatchThreads(microrendering.maxProbes);
   }
 
-  cmd.setDebugMarker("GI-Microrender");
-  if(!raycast) {
-    cmd.setBinding(0, clusters.ssbo());
-    cmd.setBinding(1, visClusters);
-    cmd.setBinding(2, vbuffer);
-    cmd.setBinding(10, renderQueue);
-    cmd.setBinding(11, fineQueue);
-    cmd.setBinding(12, fineMask);
-    cmd.setPushData(uint32_t(clusters.size()));
-
-    cmd.setPipeline(shaders.microrendering.cull);
-    cmd.dispatchThreads(clusters.size());
-
-    cmd.setPipeline(shaders.microrendering.splat);
-    cmd.setPushData(uint32_t(fineRaster));
-    cmd.dispatch(maxAlloc);
-
-    if(fineRaster) {
-      cmd.setBinding(1, buckets.ibo());
-      cmd.setBinding(3, buckets.vbo());
-      cmd.setBinding(12, visClusters);
-      cmd.setPipeline(shaders.microrendering.fineRaster);
-      cmd.dispatchIndirect(fineQueue, 0);
-      }
-    }
-  else {
+  cmd.setDebugMarker("GI-Raycast");
+  {
     cmd.setBinding(0, vbuffer);
     cmd.setBinding(1, bvh);
     cmd.setBinding(2, renderQueue);
     cmd.setPipeline(shaders.microrendering.raycast);
     cmd.dispatch(maxAlloc);
-    }
+  }
 
-  cmd.setDebugMarker("GI-Microrender-resolve");
+  cmd.setDebugMarker("GI-Resolve");
   {
     cmd.setBinding(2, vbuffer);
     cmd.setBinding(3, gbufDiff);
     cmd.setBinding(4, gbufNorm);
-    if(!raycast && !shaders.microrendering.resolveBindless.isEmpty() && !buckets.textures().isEmpty() &&
-       !buckets.ibo().isEmpty() && !buckets.vbo().isEmpty()) {
-      cmd.setBinding(1, buckets.ibo());
-      cmd.setBinding(5, buckets.vbo());
-      cmd.setBinding(8, buckets.textures());
-      cmd.setBinding(9, Sampler::bilinear());
-      cmd.setBinding(12, visClusters);
-      cmd.setPipeline(shaders.microrendering.resolveBindless);
-      } else {
-      cmd.setPipeline(shaders.microrendering.resolve);
-      }
+    cmd.setPipeline(shaders.microrendering.resolve);
     cmd.dispatch(maxAlloc);
   }
 
