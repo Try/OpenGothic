@@ -4788,7 +4788,7 @@ void Npc::updateAnimation(uint64_t dt, bool force) {
       animationUpdate = AnimationUpdate::EffectsOnly; // No need to update poses further than visibility range
       }
     else{
-      int updateInterval = 0;
+      uint64_t updateInterval = 0;
       switch(aiPolicy){//less frequent pose updates for far away NPCs
       case NpcProcessPolicy::AiFar:
         updateInterval = 15; // ms
