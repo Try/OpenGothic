@@ -275,7 +275,7 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
       thruput /= prob;
       }
 
-    HitResolve hit = rayQueryProceedPrimary(rayOrigin, rayDirection, (bounce==0 ? 0 : -1), rngState);
+    HitResolve hit = rayQueryProceedPrimary(rayOrigin, rayDirection, (bounce==0 ? 0 : -1), rngState, bounce);
     if(bounce==0)
       depth = abs(hit.rayT);
 

@@ -34,18 +34,38 @@ float rayPathTextureLOD(float dist, vec3 dir, vec3 norm) {
   return mip;
   }
 
-void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery, inout Random rng) {
+
+
+void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery, inout Random rng, in int maxIter) {
+  uint i = 0;
   while(rayQueryProceedEXT(rayQuery)) {
+
     const uint type = rayQueryGetIntersectionTypeEXT(rayQuery,false);
     if(type==gl_RayQueryCandidateIntersectionTriangleEXT) {
+
+        if(maxIter != -1 && i > maxIter){
+          rayQueryConfirmIntersectionEXT(rayQuery);
+        continue;
+      }
+
       const vec4 d = resolveHit(rayQuery);
       // const bool opaqueHit = (d.a>0.5);
       const bool opaqueHit = (d.a > randf(rng));
       if(opaqueHit)
         rayQueryConfirmIntersectionEXT(rayQuery);
+      else
+        i += 1;
       }
+      
     }
   }
+
+void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery, inout Random rng) {
+  rayQueryProceedAlphaTest(rayQuery, rng, -1);
+  }
+
+
+
 
 float rayQueryProceedShadow(const vec3 rayOrigin, const vec3 rayDirection, float tMax, inout Random rngState) {
 #ifdef PT_INGAME
@@ -61,7 +81,7 @@ float rayQueryProceedShadow(const vec3 rayOrigin, const vec3 rayDirection, float
   rayQueryEXT rayQuery;
   rayQueryInitializeEXT(rayQuery, topLevelAS, flags, CM_ShadowCaster,
                         rayOrigin, tMin, rayDirection, tMax);
-  rayQueryProceedAlphaTest(rayQuery);
+  rayQueryProceedAlphaTest(rayQuery,  rngState, -1);
   //rayQueryProceedAlphaTest(rayQuery, rngState);
   if(rayQueryGetIntersectionTypeEXT(rayQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT)
     return 1;
@@ -72,27 +92,33 @@ float rayQueryProceedShadow(const vec3 rayOrigin, const vec3 rayDirection, inout
   return rayQueryProceedShadow(rayOrigin, rayDirection, TMax, rngState);
   }
 
-HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection, float mipOverride, uint mask, inout Random rngState) {
-  // CullBack due to vegetation
-  uint  flags = gl_RayFlagsSkipAABBEXT | gl_RayFlagsCullBackFacingTrianglesEXT;
-  float tMin  = 0;
+HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection, float mipOverride, uint mask, inout Random rngState, int bounce) {
+    // CullBack due to vegetation
+    uint  flags = gl_RayFlagsSkipAABBEXT | gl_RayFlagsCullBackFacingTrianglesEXT;
+    float tMin  = 0;
 
-  rayQueryEXT rayQuery;
-  rayQueryInitializeEXT(rayQuery, topLevelAS, flags, mask,
-                        rayOrigin, tMin, rayDirection, TMax);
-  rayQueryProceedAlphaTest(rayQuery);
-  // rayQueryProceedAlphaTest(rayQuery, rngState);
-  HitResolve ret;
-#ifdef PT_NRD
-  ret.motion = vec3(0.0);
-#endif
-  if(rayQueryGetIntersectionTypeEXT(rayQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
-    ret.rayT  = TMax;
-    ret.diff  = vec4(0);
-    ret.norm  = vec3(0);
-    ret.water = false;
-    return ret;
-    }
+    rayQueryEXT rayQuery;
+    rayQueryInitializeEXT(rayQuery, topLevelAS, flags, mask,
+                          rayOrigin, tMin, rayDirection, TMax);
+
+    int maxIter = -1;
+    if (bounce == 1)//first indirect
+      maxIter = 1;
+    else if(bounce > 0)
+      maxIter = 0;
+    rayQueryProceedAlphaTest(rayQuery, rngState, maxIter);
+    // rayQueryProceedAlphaTest(rayQuery, rngState);
+    HitResolve ret;
+  #ifdef PT_NRD
+    ret.motion = vec3(0.0);
+  #endif
+    if(rayQueryGetIntersectionTypeEXT(rayQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+      ret.rayT  = TMax;
+      ret.diff  = vec4(0);
+      ret.norm  = vec3(0);
+      ret.water = false;
+      return ret;
+  }
 
   const HitDesc hit = pullCommitedHitDesc(rayQuery);
 
@@ -151,6 +177,16 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
   ret.rayT  = face ? -rayT : rayT;
   ret.water = hit.water;
   return ret;
+}
+
+HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection, float mipOverride, uint mask, inout Random rngState) {
+  return rayQueryProceedPrimary(rayOrigin, rayDirection, mipOverride,  mask, rngState, 0);
+
+ }
+
+  
+HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection, float mipOverride, inout Random rngState, int bounces) {
+  return rayQueryProceedPrimary(rayOrigin, rayDirection, mipOverride, 0xFF, rngState, bounces);
   }
 
 HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection, float mipOverride, inout Random rngState) {
