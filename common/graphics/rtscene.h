@@ -22,7 +22,7 @@ class RtScene {
       };
 
     struct Input {
-      std::span<const VisualObject>                  objects;
+      const std::vector<VisualObject>&               objects;
       std::span<const size_t>                        movables;
       std::span<const DrawBuckets::Bucket>           buckets;
       std::span<const SkinPart>                      skins;

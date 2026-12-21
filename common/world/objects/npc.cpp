@@ -184,7 +184,7 @@ Npc::Npc(World &owner, size_t instance, std::string_view waypoint, NpcProcessPol
 
   static thread_local std::minstd_rand rng;
   //avoid big simultaneous pose updates
-  animAccMs  = std::uniform_int_distribution<int>(0, 29)(rng);
+  animAccMs      = std::uniform_int_distribution<uint64_t>(0, 29)(rng);
   outputPipe     = owner.script().openAiOuput();
 
   hnpc           = std::make_shared<zenkit::INpc>();
