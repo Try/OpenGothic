@@ -34,39 +34,6 @@ float rayPathTextureLOD(float dist, vec3 dir, vec3 norm) {
   return mip;
   }
 
-
-
-void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery, inout Random rng, in int maxIter) {
-  uint i = 0;
-  while(rayQueryProceedEXT(rayQuery)) {
-
-    const uint type = rayQueryGetIntersectionTypeEXT(rayQuery,false);
-    if(type==gl_RayQueryCandidateIntersectionTriangleEXT) {
-
-        if(maxIter != -1 && i > maxIter){
-          rayQueryConfirmIntersectionEXT(rayQuery);
-        continue;
-      }
-
-      const vec4 d = resolveHit(rayQuery);
-      // const bool opaqueHit = (d.a>0.5);
-      const bool opaqueHit = (d.a > randf(rng));
-      if(opaqueHit)
-        rayQueryConfirmIntersectionEXT(rayQuery);
-      else
-        i += 1;
-      }
-      
-    }
-  }
-
-void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery, inout Random rng) {
-  rayQueryProceedAlphaTest(rayQuery, rng, -1);
-  }
-
-
-
-
 float rayQueryProceedShadow(const vec3 rayOrigin, const vec3 rayDirection, float tMax, inout Random rngState) {
 #ifdef PT_INGAME
   uint  flags = RayFlagsShadow;
@@ -81,8 +48,7 @@ float rayQueryProceedShadow(const vec3 rayOrigin, const vec3 rayDirection, float
   rayQueryEXT rayQuery;
   rayQueryInitializeEXT(rayQuery, topLevelAS, flags, CM_ShadowCaster,
                         rayOrigin, tMin, rayDirection, tMax);
-  rayQueryProceedAlphaTest(rayQuery,  rngState, -1);
-  //rayQueryProceedAlphaTest(rayQuery, rngState);
+  rayQueryProceedAlphaTest(rayQuery);
   if(rayQueryGetIntersectionTypeEXT(rayQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT)
     return 1;
   return 0;
@@ -101,13 +67,14 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
     rayQueryInitializeEXT(rayQuery, topLevelAS, flags, mask,
                           rayOrigin, tMin, rayDirection, TMax);
 
-    int maxIter = -1;
-    if (bounce == 1)//first indirect
-      maxIter = 1;
-    else if(bounce > 0)
-      maxIter = 0;
-    rayQueryProceedAlphaTest(rayQuery, rngState, maxIter);
-    // rayQueryProceedAlphaTest(rayQuery, rngState);
+  #ifdef PT_INGAME
+    const int firstIndirectLimit = -1;
+    const int laterIndirectLimit = -1;
+    const int maxIter = bounce==0 ? -1 : (bounce==1 ? firstIndirectLimit : laterIndirectLimit);
+    rayQueryProceedAlphaTest(rayQuery, maxIter);
+  #else
+    rayQueryProceedAlphaTest(rayQuery);
+  #endif
     HitResolve ret;
   #ifdef PT_NRD
     ret.motion = vec3(0.0);

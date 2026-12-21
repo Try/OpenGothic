@@ -150,17 +150,24 @@ bool isOpaqueHit(in rayQueryEXT rayQuery) {
 #endif
 
 #if defined(RAY_QUERY_AT)
-void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery) {
+void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery, int maxIter) {
+  int tests = 0;
   while(rayQueryProceedEXT(rayQuery)) {
     const uint type = rayQueryGetIntersectionTypeEXT(rayQuery,false);
     if(type==gl_RayQueryCandidateIntersectionTriangleEXT) {
-      // if(!rayQueryGetIntersectionFrontFaceEXT(rayQuery, false))//not needed if the flag is already set
-      //   continue;
-      if(!isOpaqueHit(rayQuery))
-        continue;
+      // Once the budget is exhausted, treat the remaining candidates as opaque.
+      if(maxIter<0 || tests<maxIter) {
+        ++tests;
+        if(!isOpaqueHit(rayQuery))
+          continue;
+        }
       rayQueryConfirmIntersectionEXT(rayQuery);
       }
     }
+  }
+
+void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery) {
+  rayQueryProceedAlphaTest(rayQuery, -1);
   }
 #elif defined(RAY_QUERY)
 void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery) {
