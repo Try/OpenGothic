@@ -3179,7 +3179,6 @@ void Npc::startSpellTargetEffect(bool assessMagic) {
       target->visual.startEffect(owner,std::move(targetEffect),-1,true,true);
       }
     }
-
   }
 
 void Npc::stopSpellTargetEffect() {
@@ -3219,23 +3218,23 @@ void Npc::commitSpell() {
     b.setTarget(nullptr);
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
     } else {
-      // NOTE: use pfx_ppsIsLoopingChg ?
-      const VisualFx* vfx = owner.script().spellVfx(splId);
-      const bool hasInvestTarget = usesG1InvestTarget(owner,vfx);
-      if(vfx!=nullptr && !hasInvestTarget) {
-        auto e = Effect(*vfx,owner,Vec3(x,y,z),SpellFxKey::Cast);
-        e.setOrigin(this);
-        e.setTarget((currentTarget==nullptr) ? this : currentTarget);
-        e.setSpellId(splId,owner);
-        e.setActive(true);
-        visual.startEffect(owner,std::move(e),0,true);
-        }
-      visual.setMagicWeaponKey(owner,SpellFxKey::Init);
-      if(currentTarget!=nullptr) {
-        currentTarget->lastHitSpell = splId;
-        if(!hasInvestTarget)
-          currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
-        }
+    // NOTE: use pfx_ppsIsLoopingChg ?
+    const VisualFx* vfx             = owner.script().spellVfx(splId);
+    const bool      hasInvestTarget = usesG1InvestTarget(owner,vfx);
+    if(vfx!=nullptr && !hasInvestTarget) {
+      auto e = Effect(*vfx,owner,Vec3(x,y,z),SpellFxKey::Cast);
+      e.setOrigin(this);
+      e.setTarget((currentTarget==nullptr) ? this : currentTarget);
+      e.setSpellId(splId,owner);
+      e.setActive(true);
+      visual.startEffect(owner,std::move(e),0,true);
+      }
+    visual.setMagicWeaponKey(owner,SpellFxKey::Init);
+    if(currentTarget!=nullptr) {
+      currentTarget->lastHitSpell = splId;
+      if(!hasInvestTarget)
+        currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
+      }
     }
 
   if(active->isSpell()) {

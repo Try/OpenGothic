@@ -325,6 +325,7 @@ void MdlVisual::startEffect(World& owner, Effect&& vfx, int32_t slot, bool noSlo
   uint64_t timeUntil = persistent ? uint64_t(-1) : vfx.effectPrefferedTime();
   if(!persistent && timeUntil!=0)
     timeUntil+=owner.tickCount();
+
   if(skeleton==nullptr)
     return;
 
@@ -341,6 +342,7 @@ void MdlVisual::startEffect(World& owner, Effect&& vfx, int32_t slot, bool noSlo
       return;
       }
     }
+
   PfxSlot slt;
   slt.id         = slot;
   slt.timeUntil  = timeUntil;
