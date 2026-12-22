@@ -88,9 +88,8 @@ float lightIntensityPT(const vec3 normal, const float distance, const vec3 ldir,
   if(distance<=0.0)
     return 0;
 
-  const float normalizedDistance = lightRange / distance;
-  //limit intensity, otherwise light becomes too bright when close to the source
-  const float falloff            = min (20.0, normalizedDistance * normalizedDistance);
+  const float r = 10.0;//fake radius to avoid too intensive light
+  const float falloff = lightRange * lightRange /((distance + r) * (distance + r));
   const float lambert            = max(0.0, -dot(ldir, normal));
 
   return lambert * falloff * 0.25;
