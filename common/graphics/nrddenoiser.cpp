@@ -14,6 +14,7 @@ NrdDenoiser::NrdDenoiser() {
   relaxSettings.enableAntiFirefly             = true;
   relaxSettings.diffuseMaxAccumulatedFrameNum = 120;//larger numbers reduce noise for static objects
   relaxSettings.diffusePrepassBlurRadius      = 3;//smaller radius to reduce blurring
+  relaxSettings.atrousIterationNum            = 4;
   const auto status = nrd::CreateInstance(desc, instance);
   if(status!=nrd::Result::SUCCESS) {
     Tempest::Log::e("NRD creation failed ", int(status));

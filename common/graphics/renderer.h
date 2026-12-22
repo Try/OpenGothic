@@ -178,7 +178,8 @@ class Renderer final {
       float vidResIndex = 0;
 
       float vsmMipBias = 0.25; // TODO: set to lower, eventually
-      bool nrdEnabled = false;
+      bool  nrdEnabled    = false;
+      bool  ptWaterAlbedo = true;
 
       int ptBounces = 0;
       } settings;

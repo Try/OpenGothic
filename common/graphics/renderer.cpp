@@ -116,7 +116,9 @@ void Renderer::setupSettings() {
   const bool enabled    = supported && (pt.reference || CommandLine::inst().isPathTrace());
   const int  bounces    = std::max(1, Gothic::settingsGetI("RENDERER_D3D", "zPathTraceBounces"));
   const bool nrdEnabled = Gothic::settingsGetI("RENDERER_D3D", "zPathTraceNRD") != 0;
-  if(settings.pathTraceEnabled != enabled || settings.ptBounces != bounces || settings.nrdEnabled != nrdEnabled) {
+  const bool waterAlbedo = Gothic::settingsGetI("RENDERER_D3D", "zPathTraceWaterAlbedo") != 0;
+  if(settings.pathTraceEnabled != enabled || settings.ptBounces != bounces || settings.nrdEnabled != nrdEnabled ||
+     settings.ptWaterAlbedo != waterAlbedo) {
 #ifndef OPENGOTHIC_ENABLE_NRD
     if(nrdEnabled && !settings.nrdEnabled)
       Log::i("Ignoring zPathTraceNRD: OpenGothic was built without NRD");
@@ -124,6 +126,7 @@ void Renderer::setupSettings() {
     settings.pathTraceEnabled = enabled;
     settings.ptBounces        = bounces;
     settings.nrdEnabled       = nrdEnabled;
+    settings.ptWaterAlbedo    = waterAlbedo;
     resetPathtrace();
     }
 
@@ -2722,11 +2725,10 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
 
   struct Push {
     uint32_t numFrames;
-    int32_t numBounces;
+    int32_t  numBounces;
+    uint32_t waterAlbedo;
     };
-  Push push;
-  push.numFrames = pt.numFrames++;
-  push.numBounces = settings.ptBounces;
+  Push push = {pt.numFrames++, settings.ptBounces, uint32_t(settings.ptWaterAlbedo)};
   if(useNrd) {
     cmd.setFramebuffer({
       {pt.frame,           Vec4(0),           Tempest::Preserve},

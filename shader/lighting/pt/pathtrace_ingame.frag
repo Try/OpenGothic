@@ -39,6 +39,7 @@ layout(location = 0) out vec4 outColor;
 layout(std140, push_constant) uniform Push {
   uint frameId;
   int  numBounces;
+  uint waterAlbedo;
   };
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
@@ -260,6 +261,126 @@ vec3 sampleLocalLight(vec3 norm, vec3 rayOrigin, inout Random rngState) {
   return (intensity * color) / pdf;
   }
 
+vec3 pathSky(vec3 pos, vec3 dir) {
+  vec3 sky = textureSkyLUT(skyLUT, vec3(0,RPlanet+max(pos.y*0.01,0),0), dir, scene.sunDir) * scene.GSunIntensity;
+  return sky + vec3(0.3, 0.26, 1)*0.15; // HACK for the night sky
+  }
+
+vec3 pathDirect(vec3 normal, vec3 pos, inout Random rngState) {
+  vec3  direct = vec3(0);
+  direct += sampleDirectLight(normal, pos, scene.sunDir, true, 0.54*M_PI/180.0, rngState) * scene.sunColor;
+#if defined(LOCAL_LIGHTS)
+  direct += sampleLocalLight(normal, pos, rngState) * (max(1.0, scene.exposure) / scene.exposure);
+#endif
+  return direct*Fd_Lambert;
+  }
+
+float waterDirections(vec3 wi, vec3 plane, float eta, out vec3 refl, out vec3 refr) {
+  refl = reflect(wi,plane);
+  refr = refract(wi,plane,eta);
+  float cosT = -dot(refr,plane);
+  if(cosT<=0.0)
+    return 1.0;
+
+  // Both directions are known, so Fresnel needs no extra square root.
+  vec2 a = dot(refl,plane)*vec2(eta,1.0);
+  vec2 b = cosT*vec2(1.0,eta);
+  vec2 r = (a-b)/(a+b);
+  return 0.5*dot(r,r);
+  }
+
+void scatterWater(inout vec3 origin, inout vec3 dir, inout bool below, vec3 normal, inout Random rng) {
+  vec3 plane = faceforward(normal,dir,normal);
+  vec3 refl, refr;
+  float f = waterDirections(dir,plane,below ? IorAir : IorWater,refl,refr);
+  bool path = f>=1.0 || randf(rng)<f;
+  dir         = path ? refl : refr;
+  origin     += plane*(path ? 0.125 : -0.125);
+  below       = path ? below : !below;
+  }
+
+#ifdef PT_NRD
+// Combine both paths into a single signal and restore texture detail after RELAX.
+vec3 traceWater(HitResolve surface, inout vec3 origin, inout vec3 dir, inout bool below,
+                inout vec3 thruput, inout Random rng) {
+  vec3  pos       = origin + dir*surface.rayT;
+  vec3  wi        = dir;
+  vec3  plane     = faceforward(surface.norm,wi,surface.norm);
+  bool  fromBelow = below;
+  float eta       = below ? IorAir : IorWater;
+  outNormalRoughness = NRD_FrontEnd_PackNormalAndRoughness(plane,1.0,1.0);
+
+  mat2x3 dd = directionGrad;
+  mat2x3 dp = originGrad + surface.rayT*dd;
+  for(int j=0; j<2; ++j)
+    originGrad[j] = dp[j] - wi*(dot(plane,dp[j])/min(dot(plane,wi),-1e-5));
+
+  vec3 refl, refr;
+  float f = waterDirections(wi,plane,eta,refl,refr);
+
+  // Both first hits contribute directly. Only one path continues, sampled by Fresnel.
+  int   continuation = numBounces>2 && (f>=1.0 || randf(rng)<f) ? 0 : 1;
+  vec3  tint         = thruput*WaterAlbedo;
+  vec3  radiance     = vec3(0);
+  vec3  factor       = vec3(0);
+  thruput = vec3(0);
+  hitDist = 0.0;
+
+  for(int i=0; i<2; ++i) {
+    float weight = i==0 ? f : 1.0-f;
+    if(weight<=0.0)
+      continue;
+
+    vec3 wo = i==0 ? refl : refr;
+    for(int j=0; j<2; ++j) {
+      vec3 d = dd[j];
+      directionGrad[j] = i==0 ? reflect(d,plane) : eta*(d - plane*(dot(d,wo)/min(dot(plane,wo),-1e-5)));
+      }
+
+    // Start on the outgoing side to avoid re-hitting the same triangle at t=0.
+    vec3 start = pos + plane*(i==0 ? 0.125 : -0.125);
+    HitResolve hit = rayQueryProceedPrimary(start,wo,0.0,rng,1);
+    if(hit.rayT<0.0) {
+      hit.rayT = -hit.rayT;
+      hit.norm = -hit.norm;
+      }
+    hitDist += weight*hit.rayT;
+    if(hit.rayT==TMax) {
+      radiance += weight*pathSky(start,wo);
+      factor   += vec3(weight);
+      continue;
+      }
+
+    bool inWater = i==0 ? fromBelow : !fromBelow;
+    vec3 point   = start + wo*hit.rayT;
+    vec3 albedo  = inWater ? waterTransmittance(hit.rayT) : vec3(1);
+    if(!hit.water) {
+      albedo   *= min(textureAlbedo(hit.diff.rgb),0.95);
+      radiance += weight*albedo*pathDirect(hit.norm,point,rng);
+      }
+    factor += weight*albedo;
+
+    if(i==continuation && numBounces>2) {
+      origin  = point;
+      below   = inWater;
+      thruput = tint*albedo;
+      if(hit.water) {
+        dir = wo;
+        scatterWater(origin,dir,below,hit.norm,rng);
+        thruput *= WaterAlbedo;
+        } else {
+        dir = randCosWeightedHemisphereDirection(hit.norm,rng);
+        }
+      }
+    }
+
+  // Quantize before demodulation so copy.frag restores the exact same factor.
+  vec3 material = round(sqrt(clamp(tint*factor,0.0,1.0))*255.0)/255.0;
+  outSurface = vec4(material,0.0);
+  return tint*radiance;
+  }
+#endif
+
 vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
   Random rngState   = srand(uvec2(gl_FragCoord.xy), scene.tickCount32);
   vec3   thruput    = vec3(1);
@@ -287,9 +408,7 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
     if(hit.rayT==TMax) {
       if(bounce==0)
         return vec4(0);
-      vec3 sky = textureSkyLUT(skyLUT, vec3(0,RPlanet+max(rayOrigin.y*0.01,0),0), rayDirection, scene.sunDir) * scene.GSunIntensity;
-      color += thruput*sky;
-      color += thruput*(vec3(0.3, 0.26, 1)*0.15); //HACK for the night sky
+      color += thruput*pathSky(rayOrigin,rayDirection);
       break;
       }
 
@@ -297,7 +416,7 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
     if(bounce==0) {
       outMotionVectors   = vec4(hit.motion, 0.0);
       outNormalRoughness = NRD_FrontEnd_PackNormalAndRoughness(hit.norm, 1.0, 0.0);
-      outSurface         = vec4(hit.diff.rgb, hit.water ? 0.0 : 1.0);
+      outSurface         = hit.water ? vec4(1,1,1,0) : vec4(hit.diff.rgb,1);
       }
     if(bounce==1)
       hitDist = hit.rayT;
@@ -307,16 +426,19 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
       thruput *= waterTransmittance(hit.rayT);
       }
 
+#ifdef PT_NRD
+    if(bounce==0 && hit.water && waterAlbedo!=0u && numBounces>=2) {
+      color += traceWater(hit,rayOrigin,rayDirection,underWater,thruput,rngState);
+      if(all(equal(thruput,vec3(0))))
+        break;
+      ++bounce; // traceWater already evaluated the second hit.
+      continue;
+      }
+#endif
     if(hit.water) {
-      const float ior  = (underWater ? IorAir : IorWater);
-      const vec3  refl = reflect(rayDirection, hit.norm);
-      const float f    = fresnel(refl,hit.norm,ior);
-      const bool  path = (f>randf(rngState));
-
-      rayOrigin    = (rayOrigin + rayDirection * hit.rayT);
-      rayDirection = path ? refl : refract(rayDirection, hit.norm, ior);
-      underWater   = path ? underWater : !underWater;
-      thruput    *= WaterAlbedo;
+      rayOrigin += rayDirection*hit.rayT;
+      scatterWater(rayOrigin,rayDirection,underWater,hit.norm,rngState);
+      thruput *= WaterAlbedo;
       continue;
       }
 
@@ -327,14 +449,7 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
       albedo = min(albedo, 0.95);
     thruput     *= albedo;
 
-    vec3  direct = vec3(0);
-    direct += sampleDirectLight(hit.norm, rayOrigin, scene.sunDir, true, 0.54*M_PI/180.0, rngState) * scene.sunColor;
-    //direct += sampleDirectLight(hit.norm, rayOrigin, normalize(vec3(-1,1,0)), false, 0.56*M_PI/180.0, rngState) * (vec3(0.3, 0.26, 1)*GMoonIntensity);
-#if defined(LOCAL_LIGHTS)
-    direct += sampleLocalLight(hit.norm, rayOrigin, rngState) * (max(1.0, scene.exposure) / scene.exposure);
-#endif
-    color += thruput*direct*Fd_Lambert;
-
+    color += thruput*pathDirect(hit.norm,rayOrigin,rngState);
     }
 
   return vec4(color, depth);

@@ -8,7 +8,8 @@ float ptRadianceScale(float exposure) {
 }
 
 vec3 ptDiffuseFactor(vec4 surface) {
-  return surface.a>0.5 ? textureAlbedo(surface.rgb) : vec3(1.0);
+  // Water stores the square root of the linear material factor in RGBA8.
+  return surface.a>0.5 ? textureAlbedo(surface.rgb) : max(surface.rgb*surface.rgb, vec3(0.002));
   }
 
 #endif
