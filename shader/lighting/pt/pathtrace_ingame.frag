@@ -39,7 +39,6 @@ layout(location = 0) out vec4 outColor;
 layout(std140, push_constant) uniform Push {
   uint frameId;
   int  numBounces;
-  uint waterAlbedo;
   };
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
@@ -427,7 +426,7 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
       }
 
 #ifdef PT_NRD
-    if(bounce==0 && hit.water && waterAlbedo!=0u && numBounces>=2) {
+    if(bounce==0 && hit.water && numBounces>=2) {
       color += traceWater(hit,rayOrigin,rayDirection,underWater,thruput,rngState);
       if(all(equal(thruput,vec3(0))))
         break;

@@ -206,4 +206,3 @@ The in-game path tracer reads the following settings from `[RENDERER_D3D]` in `G
 
 - `zPathTraceBounces=3` sets the maximum path length, including the primary ray (default 3).
 - `zPathTraceNRD=1` enables NVIDIA NRD RELAX on supported builds. Otherwise the in-game tracer accumulates frames without denoising.
-- `zPathTraceWaterAlbedo=1` keeps reflected and refracted texture detail through RELAX (default 1). Requires NRD and at least two path segments. Set it to 0 to sample one water direction per pixel.
