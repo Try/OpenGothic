@@ -203,7 +203,7 @@ class World final {
     void                 invalidateVobIndex();
 
   private:
-    const zenkit::IFocus& searchPolicy(const Npc& pl, TargetCollect& collAlgo, TargetType& collType, WorldObjects::SearchFlg& opt) const;
+    const zenkit::IFocus& searchPolicy(const Npc& pl, TargetCollect& collAlgo, TargetType& collType, WorldObjects::SearchFlg& opt, float& spellRange) const;
     std::string                           wname;
     GameSession&                          game;
 
