@@ -255,6 +255,7 @@ void Shaders::compileShaders() noexcept {
     }
 
   if(isGi3Supported()) {
+    swrtDbg = postEffect("triangle_uv", "swrt_dbg", RenderState::ZTestMode::NoEqual);
     RenderState state;
     state.setCullFaceMode(RenderState::CullMode::NoCull);
     state.setZTestMode(RenderState::ZTestMode::Less);

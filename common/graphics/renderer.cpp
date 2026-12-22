@@ -730,6 +730,7 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
   drawSwrDbg(cmd, wview);
   drawRtsmDbg(cmd, wview);
   drawRayQueryDbg(cmd, wview);
+  drawSwRtDbg(cmd, wview);
   if(const auto& hud = hudCallbacks[size_t(HudStage::AfterWater)]) {
     cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Preserve, Tempest::Preserve});
     hud(cmd);
@@ -2489,7 +2490,6 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(6, probes);
     cmd.setBinding(7, buckets.textures());
     cmd.setBinding(8, Sampler::trillinear());
-    cmd.setBinding(9, buckets.ssbo());
     cmd.setPipeline(shaders.microrendering.raycast);
     cmd.dispatch(maxAlloc);
   }
@@ -2793,6 +2793,23 @@ void Renderer::drawRayQueryDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, co
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
   cmd.setPipeline(shaders.rtDbg);
+  cmd.draw(nullptr, 0, 3);
+  }
+
+void Renderer::drawSwRtDbg(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+  static bool enable = false;
+  if(!enable || !Shaders::isGi3Supported() || wview.landscapeBvh().isEmpty() || shadowMap[1].isEmpty())
+    return;
+
+  cmd.setDebugMarker("SWRT-dbg");
+  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(2, sky.irradianceLut);
+  cmd.setBinding(3, shadowMap[1], Sampler::bilinear());
+  cmd.setBinding(6, wview.landscapeBvh());
+  cmd.setBinding(7, Sampler::trillinear());
+  cmd.setBinding(8, wview.drawBuckets().textures());
+  cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
+  cmd.setPipeline(shaders.swrtDbg);
   cmd.draw(nullptr, 0, 3);
   }
 

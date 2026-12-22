@@ -45,19 +45,21 @@ class PackedMesh {
       };
 
     enum BVH_NodeType : uint32_t {
-      BVH_NullNode  = 0x00000000,
-      BVH_BoxNode   = 0x10000000,
-      BVH_ObjNode   = 0x20000000,
-      BVH_Tri1Node  = 0x30000000,
-      BVH_Tri2Node  = 0x40000000,
-      BVH_LightNode = 0x50000000,
+      BVH_NullNode      = 0x00000000,
+      BVH_BoxNode       = 0x10000000,
+      BVH_ObjNode       = 0x20000000,
+      BVH_Tri1Node      = 0x30000000,
+      BVH_Tri2Node      = 0x40000000,
+      BVH_LightNode     = 0x50000000,
+      BVH_Tri2SidedNode = 0x60000000,
       };
 
     struct BVHNode {
       // Payloads in order by node type
       // Box       left child, right child, next box for relocation, unused
-      // Object    child, material (runtime bucket), treelet length, first box for relocation
+      // Object    child, bucket ID (low 16 bits) and solid flag (bit 16), treelet length, first box for relocation
       // Triangle  UV0..UV3 packed as half2 alongside the origin and three edges
+      // Two-sided triangle stores back UV0..UV2 in rmax in front vertex order.
       Tempest::Vec3 lmin; uint32_t payload0;
       Tempest::Vec3 lmax; uint32_t payload1;
       Tempest::Vec3 rmin; uint32_t payload2;
@@ -144,6 +146,7 @@ class PackedMesh {
       float         sah  = 0;
       uint32_t      iMax = 0;
       uint32_t      iMin = 0;
+      uint32_t      iOpp = 0;
       uint32_t      prim = 0;
       bool          wnd  = false;
       };
@@ -155,6 +158,7 @@ class PackedMesh {
       uint32_t      ibo[4] = {};
       uint32_t      prim0 = 0;
       uint32_t      prim1 = 0xFFFFFFFF;
+      bool          twoSided = false;
       };
 
     struct Block {

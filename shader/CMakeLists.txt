@@ -297,6 +297,7 @@ add_shader(hiz_pot.comp              hiz/hiz_pot.comp)
 
 # RayQuery
 add_shader(rt_dbg.frag               lighting/rt_dbg/rt_dbg.frag -DRAY_QUERY -DRAY_QUERY_AT)
+add_shader(swrt_dbg.frag             lighting/rt_dbg/rt_dbg.frag -DSWRT)
 add_shader(hash_dbg.frag             lighting/rt_dbg/hash_dbg.frag)
 
 # Global illumination

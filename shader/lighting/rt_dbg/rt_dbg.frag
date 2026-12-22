@@ -1,24 +1,35 @@
 #version 460
 
 #define LIGHTING 1
-#define RAY_QUERY
-#define RAY_QUERY_AT
 
-#include "lighting/rt/rt_common.glsl"
+#extension GL_EXT_nonuniform_qualifier : require
+
 #include "lighting/tonemapping.glsl"
 #include "scene.glsl"
 #include "common.glsl"
 
-const float probeRayDistance = 200*100; // Lumen rt-probe uses 200-meters range
-
-layout(location = 0) in  vec2 inUV;
-layout(location = 0) out vec4 outColor;
+#if defined(SWRT)
+#include "swrt/bvh_common.glsl"
+#endif
 
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
   };
 layout(binding = 2) uniform texture2D irradiance;
 layout(binding = 3) uniform sampler2D textureSm1;
+#if defined(SWRT)
+layout(binding = 6, std430) readonly buffer BVH { BVHNode node[]; } topLevelAS;
+layout(binding = 7) uniform sampler smp;
+layout(binding = 8) uniform texture2D textures[];
+#endif
+
+#include "lighting/rt/rt_common.glsl"
+
+layout(location = 0) in  vec2 inUV;
+
+layout(location = 0) out vec4 outColor;
+
+const float probeRayDistance = 200*100; // Lumen rt-probe uses 200-meters range
 
 vec3 skyIrradiance(vec3 n) {
   ivec3 d;
@@ -64,47 +75,26 @@ float computeTextureLOD(float dist, vec3 dir, vec3 norm) {
   }
 
 vec4 raySampleScene(const vec3 rayOrigin, const vec3 rayDirection) {
-  // CullBack due to vegetation
-  uint  flags = gl_RayFlagsSkipAABBEXT | gl_RayFlagsCullBackFacingTrianglesEXT;
-  // uint  flags = gl_RayFlagsSkipAABBEXT;
-  float tMin  = 0;
-
+#if defined(SWRT)
+  rayQuerySw rayQuery;
+  rayQueryInitializeSw(rayQuery, rayOrigin, 0.0, rayDirection, probeRayDistance);
+#else
+  const uint flags = gl_RayFlagsSkipAABBEXT | gl_RayFlagsCullBackFacingTrianglesEXT;
   rayQueryEXT rayQuery;
-  rayQueryInitializeEXT(rayQuery, topLevelAS, flags, 0xFF,
-                        rayOrigin, tMin, rayDirection, probeRayDistance);
+  rayQueryInitializeEXT(rayQuery, topLevelAS, flags, 0xFF, rayOrigin, 0.0, rayDirection, probeRayDistance);
+#endif
   rayQueryProceedAlphaTest(rayQuery);
-  if(rayQueryGetIntersectionTypeEXT(rayQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+  if(!rayQueryHasHit(rayQuery))
     return vec4(-1);
-    }
 
-  const HitDesc hit = pullCommitedHitDesc(rayQuery);
-
-  const float rayT   = rayQueryGetIntersectionTEXT(rayQuery, true);
-  const bool  face   = !(rayQueryGetIntersectionFrontFaceEXT(rayQuery, true)); //NOTE: not working on vegetation
-  if(face)
+  const ResolvedHit hit = resolveCommittedHit(rayQuery);
+  if(!hit.frontFace)
     return vec4(1,1,0,1);
 
-  const uint  id     = hit.instanceId;
-  const uvec3 index  = pullTrinagleIds(id,hit.primitiveId);
-
-  const vec2  uv0    = pullTexcoord(id,index.x);
-  const vec2  uv1    = pullTexcoord(id,index.y);
-  const vec2  uv2    = pullTexcoord(id,index.z);
-
-  const vec3  nr0    = pullNormal(id,index.x);
-  const vec3  nr1    = pullNormal(id,index.y);
-  const vec3  nr2    = pullNormal(id,index.z);
-
-  const vec3  b      = hit.baryCoord;
-  const vec2  uv     = (b.x*uv0 + b.y*uv1 + b.z*uv2);
-  vec3        norm   = (b.x*nr0 + b.y*nr1 + b.z*nr2);
-
-  const mat3x3 matrix = mat3x3(rayQueryGetIntersectionObjectToWorldEXT(rayQuery, true));
-  norm = normalize(matrix*norm);
-
-  //const float mip    = log2(rayT / 500.0);
-  const float mip    = computeTextureLOD(rayT,rayDirection,norm);
-  const vec3  diff   = textureLod(sampler2D(textures[nonuniformEXT(id)], smp),uv,mip).rgb;
+  const float rayT = hit.t;
+  const vec3  norm = hit.normal;
+  const float mip  = computeTextureLOD(rayT, rayDirection, norm);
+  const vec3  diff = sampleHitTexture(hit.textureId, hit.uv, mip).rgb;
 
 #if defined(LIGHTING)
   float lamb   = max(dot(norm, scene.sunDir), 0);

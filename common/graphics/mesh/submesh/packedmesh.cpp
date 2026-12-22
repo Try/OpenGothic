@@ -650,6 +650,7 @@ auto PackedMesh::packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t co
       f.sah  = areaOf(bbox);
       f.iMin = std::min(i0, i1);
       f.iMax = std::max(i0, i1);
+      f.iOpp = ib[(r + 2) % 3];
       f.prim = uint32_t(i);
       f.wnd  = i0==f.iMin;
       edgeFrag.push_back(f);
@@ -662,6 +663,26 @@ auto PackedMesh::packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t co
 
   std::vector<bool>     pairings(count);
   std::vector<Fragment> frag;
+  // Match reversed faces before an adjacent triangle can claim either face for a quad.
+  for(size_t i = 0; i < edgeFrag.size(); ++i) {
+    const auto& a = edgeFrag[i];
+    if(pairings[a.prim] || a.iOpp < a.iMax)
+      continue;
+    for(size_t j = i + 1; j < edgeFrag.size(); ++j) {
+      const auto& b = edgeFrag[j];
+      if(a.iMin != b.iMin || a.iMax != b.iMax)
+        break;
+      if(pairings[b.prim] || a.wnd == b.wnd || a.iOpp != b.iOpp)
+        continue;
+      Fragment f;
+      quadAddPrim(f, mesh, primitive(a.prim), primitive(b.prim), a.iMin, a.iMax);
+      f.twoSided = true;
+      frag.push_back(f);
+      pairings[a.prim] = pairings[b.prim] = true;
+      break;
+      }
+    }
+
   for(size_t i=0; i<edgeFrag.size(); ++i) {
     const auto& a = edgeFrag[i+0];
     const auto& b = (i+1<edgeFrag.size()) ? edgeFrag[i+1] : a;
@@ -886,6 +907,14 @@ uint32_t PackedMesh::packBVH2(const zenkit::Mesh* mesh, std::vector<BVHNode>& no
     node.rmin -= node.lmin;
 
     const size_t nId = nodes.size() - base;
+    if(f.twoSided) {
+      uint32_t uv[3];
+      for(size_t i = 0; i < 3; ++i)
+        pullVert(f.prim1, f.ibo[i], uv[i]);
+      node.rmax = std::bit_cast<Vec3>(uv);
+      nodes.emplace_back(node);
+      return uint32_t(nId | BVH_Tri2SidedNode);
+      }
     if(f.prim1 != 0xFFFFFFFF) {
       node.rmax = pullVert(f.prim1, f.ibo[3], node.payload3);
       node.rmax -= node.lmin;

@@ -312,7 +312,7 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
       landscapeRoots.push_back(root);
       auto& header = landscapeCpu[root];
       header.payload0 += root;
-      header.payload1 = obj.bucketId.toInt();
+      header.payload1 = obj.bucketId.toInt() | (uint32_t(obj.bucketId->mat.alpha == Material::Solid) << 16);
       for(uint32_t j = header.payload3; j != 0; j = landscapeCpu[root + j].payload2) {
         auto& node = landscapeCpu[root + j];
         node.payload0 += root;
