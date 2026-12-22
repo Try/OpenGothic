@@ -3,6 +3,7 @@
 #include <functional>
 #include <future>
 #include <cctype>
+#include <limits>
 
 #include <Tempest/Log>
 #include <Tempest/Painter>
@@ -418,9 +419,10 @@ Focus World::findFocus(const Npc &pl, const Focus& def) {
   auto  opt      = WorldObjects::NoFlg;
   auto  collAlgo = TARGET_COLLECT_FOCUS;
   auto  collType = TARGET_TYPE_ALL;
-  auto& policy   = searchPolicy(pl,collAlgo,collType,opt);
+  float spellRange = std::numeric_limits<float>::max();
+  auto& policy   = searchPolicy(pl,collAlgo,collType,opt,spellRange);
 
-  WorldObjects::SearchOpt optNpc {policy.npc_range1,  policy.npc_range2,  policy.npc_azi,  collAlgo, collType, opt};
+  WorldObjects::SearchOpt optNpc {policy.npc_range1,  std::min(policy.npc_range2,spellRange), policy.npc_azi,  collAlgo, collType, opt};
   WorldObjects::SearchOpt optMob {policy.mob_range1,  policy.mob_range2,  policy.mob_azi,  collAlgo};
   WorldObjects::SearchOpt optItm {policy.item_range1, policy.item_range2, policy.item_azi, collAlgo, collType};
 
@@ -478,9 +480,10 @@ bool World::testFocusNpc(Npc* def) {
   auto  opt      = WorldObjects::NoFlg;
   auto  collAlgo = TARGET_COLLECT_FOCUS;
   auto  collType = TARGET_TYPE_ALL;
-  auto& policy   = searchPolicy(*npcPlayer,collAlgo,collType,opt);
+  float spellRange = std::numeric_limits<float>::max();
+  auto& policy   = searchPolicy(*npcPlayer,collAlgo,collType,opt,spellRange);
 
-  WorldObjects::SearchOpt optNpc{policy.npc_range1, policy.npc_range2, policy.npc_azi, collAlgo, collType, opt};
+  WorldObjects::SearchOpt optNpc{policy.npc_range1, std::min(policy.npc_range2,spellRange), policy.npc_azi, collAlgo, collType, opt};
   return wobj.testFocusNpc(*npcPlayer,def,optNpc);
   }
 
@@ -843,7 +846,7 @@ void World::invalidateVobIndex() {
   wobj.invalidateVobIndex();
   }
 
-const zenkit::IFocus& World::searchPolicy(const Npc& pl, TargetCollect& collAlgo, TargetType& collType, WorldObjects::SearchFlg& opt) const {
+const zenkit::IFocus& World::searchPolicy(const Npc& pl, TargetCollect& collAlgo, TargetType& collType, WorldObjects::SearchFlg& opt, float& spellRange) const {
   opt      = WorldObjects::NoFlg;
   collAlgo = TARGET_COLLECT_FOCUS;
   collType = TARGET_TYPE_ALL;
@@ -864,6 +867,9 @@ const zenkit::IFocus& World::searchPolicy(const Npc& pl, TargetCollect& collAlgo
         auto&   spl = script().spellDesc(id);
         collAlgo = TargetCollect(spl.target_collect_algo);
         collType = TargetType(spl.target_collect_type);
+        // the spell may only shorten the npc reach of the magic focus
+        if(spl.target_collect_range>0)
+          spellRange = float(spl.target_collect_range);
         }
       opt = WorldObjects::SearchFlg(WorldObjects::NoDeath | WorldObjects::NoUnconscious);
       return game.script()->focusMage();
