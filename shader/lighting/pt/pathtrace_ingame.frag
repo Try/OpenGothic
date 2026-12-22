@@ -299,14 +299,13 @@ void scatterWater(inout vec3 origin, inout vec3 dir, inout bool below, vec3 norm
   }
 
 #ifdef PT_NRD
-// Combine both paths into a single signal and restore texture detail after RELAX.
-vec3 traceWater(HitResolve surface, inout vec3 origin, inout vec3 dir, inout bool below,
-                inout vec3 thruput, inout Random rng) {
-  vec3  pos       = origin + dir*surface.rayT;
-  vec3  wi        = dir;
-  vec3  plane     = faceforward(surface.norm,wi,surface.norm);
-  bool  fromBelow = below;
-  float eta       = below ? IorAir : IorWater;
+// Keep the material stable across frames even though only one path is shaded.
+HitResolve traceWater(HitResolve surface, inout vec3 origin, inout vec3 dir, inout bool below,
+                      vec3 tint, inout Random rng) {
+  vec3  pos   = origin + dir*surface.rayT;
+  vec3  wi    = dir;
+  vec3  plane = faceforward(surface.norm,wi,surface.norm);
+  float eta   = below ? IorAir : IorWater;
   outNormalRoughness = NRD_FrontEnd_PackNormalAndRoughness(plane,1.0,1.0);
 
   mat2x3 dd = directionGrad;
@@ -315,15 +314,10 @@ vec3 traceWater(HitResolve surface, inout vec3 origin, inout vec3 dir, inout boo
     originGrad[j] = dp[j] - wi*(dot(plane,dp[j])/min(dot(plane,wi),-1e-5));
 
   vec3 refl, refr;
-  float f = waterDirections(wi,plane,eta,refl,refr);
-
-  // Both first hits contribute directly. Only one path continues, sampled by Fresnel.
-  int   continuation = numBounces>2 && (f>=1.0 || randf(rng)<f) ? 0 : 1;
-  vec3  tint         = thruput*WaterAlbedo;
-  vec3  radiance     = vec3(0);
-  vec3  factor       = vec3(0);
-  thruput = vec3(0);
-  hitDist = 0.0;
+  float f        = waterDirections(wi,plane,eta,refl,refr);
+  int   selected = f>=1.0 || randf(rng)<f ? 0 : 1;
+  vec3  factor   = vec3(0);
+  HitResolve result;
 
   for(int i=0; i<2; ++i) {
     float weight = i==0 ? f : 1.0-f;
@@ -339,44 +333,29 @@ vec3 traceWater(HitResolve surface, inout vec3 origin, inout vec3 dir, inout boo
     // Start on the outgoing side to avoid re-hitting the same triangle at t=0.
     vec3 start = pos + plane*(i==0 ? 0.125 : -0.125);
     HitResolve hit = rayQueryProceedPrimary(start,wo,0.0,rng,1);
-    if(hit.rayT<0.0) {
-      hit.rayT = -hit.rayT;
-      hit.norm = -hit.norm;
-      }
-    hitDist += weight*hit.rayT;
-    if(hit.rayT==TMax) {
-      radiance += weight*pathSky(start,wo);
-      factor   += vec3(weight);
-      continue;
+    if(i==selected) {
+      result = hit;
+      origin = start;
+      dir    = wo;
       }
 
-    bool inWater = i==0 ? fromBelow : !fromBelow;
-    vec3 point   = start + wo*hit.rayT;
-    vec3 albedo  = inWater ? waterTransmittance(hit.rayT) : vec3(1);
-    if(!hit.water) {
-      albedo   *= min(textureAlbedo(hit.diff.rgb),0.95);
-      radiance += weight*albedo*pathDirect(hit.norm,point,rng);
+    vec3 albedo = vec3(1);
+    if(hit.rayT!=TMax) {
+      bool inWater = i==0 ? below : !below;
+      if(inWater)
+        albedo *= waterTransmittance(abs(hit.rayT));
+      if(!hit.water)
+        albedo *= min(textureAlbedo(hit.diff.rgb),0.95);
       }
     factor += weight*albedo;
-
-    if(i==continuation && numBounces>2) {
-      origin  = point;
-      below   = inWater;
-      thruput = tint*albedo;
-      if(hit.water) {
-        dir = wo;
-        scatterWater(origin,dir,below,hit.norm,rng);
-        thruput *= WaterAlbedo;
-        } else {
-        dir = randCosWeightedHemisphereDirection(hit.norm,rng);
-        }
-      }
     }
 
   // Quantize before demodulation so copy.frag restores the exact same factor.
   vec3 material = round(sqrt(clamp(tint*factor,0.0,1.0))*255.0)/255.0;
   outSurface = vec4(material,0.0);
-  return tint*radiance;
+  if(selected==1)
+    below = !below;
+  return result;
   }
 #endif
 
@@ -396,8 +375,20 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
       }
 
     HitResolve hit = rayQueryProceedPrimary(rayOrigin, rayDirection, (bounce==0 ? 0 : -1), rngState, bounce);
-    if(bounce==0)
+    if(bounce==0) {
       depth = abs(hit.rayT);
+#ifdef PT_NRD
+      outMotionVectors = vec4(hit.motion, 0.0);
+      if(hit.water && numBounces>=2) {
+        hit.rayT = depth;
+        if(underWater)
+          thruput *= waterTransmittance(depth);
+        thruput *= WaterAlbedo;
+        hit = traceWater(hit,rayOrigin,rayDirection,underWater,thruput,rngState);
+        ++bounce;
+        }
+#endif
+      }
 
     if(hit.rayT<0) {
       hit.rayT = abs(hit.rayT); // backfaces are fine for PT
@@ -413,7 +404,6 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
 
 #ifdef PT_NRD
     if(bounce==0) {
-      outMotionVectors   = vec4(hit.motion, 0.0);
       outNormalRoughness = NRD_FrontEnd_PackNormalAndRoughness(hit.norm, 1.0, 0.0);
       outSurface         = hit.water ? vec4(1,1,1,0) : vec4(hit.diff.rgb,1);
       }
@@ -425,15 +415,6 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
       thruput *= waterTransmittance(hit.rayT);
       }
 
-#ifdef PT_NRD
-    if(bounce==0 && hit.water && numBounces>=2) {
-      color += traceWater(hit,rayOrigin,rayDirection,underWater,thruput,rngState);
-      if(all(equal(thruput,vec3(0))))
-        break;
-      ++bounce; // traceWater already evaluated the second hit.
-      continue;
-      }
-#endif
     if(hit.water) {
       rayOrigin += rayDirection*hit.rayT;
       scatterWater(rayOrigin,rayDirection,underWater,hit.norm,rngState);
