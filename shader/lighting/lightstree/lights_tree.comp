@@ -32,7 +32,8 @@ layout(binding = 4, std430) buffer B2 {
 void computeHeirarchy(const LightSource light, uint nodeId) {
   float weight = light.range * grayscale(light.color) + 1;
   vec3  center = light.pos;
-  float radius = 0;
+  vec3  lo     = center;
+  vec3  hi     = center;
   nodes[nodeId].centerL = center;
   nodes[nodeId].weightL = weight;
   nodes[nodeId].centerR = light.color;
@@ -41,16 +42,15 @@ void computeHeirarchy(const LightSource light, uint nodeId) {
   while(nodeId>0) {
     const uint parent  = alux[nodeId].parent;
     const uint parentL = nodes[parent].ptrL & 0x0FFFFFFF;
+    const uvec3 bounds = packLightBounds(center, lo, hi);
     if(parentL==nodeId) {
-
       nodes[parent].centerL = center;
       nodes[parent].weightL = weight;
-      nodes[parent].radiusL = radius;
-
+      nodes[parent].boundsL = bounds;
       } else {
       nodes[parent].centerR = center;
       nodes[parent].weightR = weight;
-      nodes[parent].radiusR = radius;
+      nodes[parent].boundsR = bounds;
       }
 
     const uint bit = 1u << (parent%32);
@@ -68,7 +68,11 @@ void computeHeirarchy(const LightSource light, uint nodeId) {
       center /= weight;
       }
 
-    radius = max(distance(center, node.centerL) + node.radiusL, distance(center, node.centerR) + node.radiusR);
+    LightBounds boundsL, boundsR;
+    boundsL = unpackLightBounds(node.centerL, node.boundsL);
+    boundsR = unpackLightBounds(node.centerR, node.boundsR);
+    lo = min(boundsL.lo, boundsR.lo);
+    hi = max(boundsL.hi, boundsR.hi);
     }
   }
 
@@ -79,8 +83,8 @@ void emitTrivialBVH() {
   nodes[0].centerR = vec3(0);
   nodes[0].weightR = 0;
   nodes[0].ptrR    = BVH_NullNode;
-  nodes[0].radiusR = 0;
-  nodes[0].radiusL = 0;
+  nodes[0].boundsL = uvec3(0);
+  nodes[0].boundsR = uvec3(0);
   }
 
 void emitTrivialBVH(const LightSource light) {
@@ -98,8 +102,8 @@ void emitTrivialBVH(const LightSource light) {
   nodes[0].centerR = vec3(0);
   nodes[0].weightR = 0;
   nodes[0].ptrR    = BVH_NullNode;
-  nodes[0].radiusR = 0;
-  nodes[0].radiusL = 0;
+  nodes[0].boundsL = uvec3(0);
+  nodes[0].boundsR = uvec3(0);
   }
 
 

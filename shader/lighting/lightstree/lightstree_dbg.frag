@@ -45,8 +45,8 @@ vec3 traverseLightTree(const vec3 wpos, const vec3 norm, inout Random rng) {
       return intensity * n.centerR;
       }
 
-    const float wLeft  = bvhLightsNodeWeight(wpos, norm, n.centerL, n.weightL, n.radiusL);
-    const float wRight = bvhLightsNodeWeight(wpos, norm, n.centerR, n.weightR, n.radiusR);
+    const float wLeft  = bvhLightsNodeWeight(wpos, norm, n.centerL, n.weightL, n.boundsL);
+    const float wRight = bvhLightsNodeWeight(wpos, norm, n.centerR, n.weightR, n.boundsR);
     if (wLeft + wRight <= 0.0) return vec3(0.0);
     const float pLeft  = wLeft /(wLeft + wRight);
     const float pRight = wRight/(wLeft + wRight);
