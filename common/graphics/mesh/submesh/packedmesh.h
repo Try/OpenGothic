@@ -18,10 +18,9 @@ class PackedMesh {
     using VertexA       = Resources::VertexA;
 
     enum {
-      MaxVert     = 64,
-      MaxPrim     = 64,
-      MaxInd      = MaxPrim * 3,
-      MaxMeshlets = 16,
+      MaxVert = 64,
+      MaxPrim = 64,
+      MaxInd  = MaxPrim * 3,
       };
 
     enum PkgType {
@@ -55,11 +54,6 @@ class PackedMesh {
       };
 
     struct BVHNode {
-      // Payloads in order by node type
-      // Box       left child, right child, next box for relocation, unused
-      // Object    child, bucket ID (low 16 bits) and solid flag (bit 16), treelet length, first box for relocation
-      // Triangle  UV0..UV3 packed as half2 alongside the origin and three edges
-      // Two-sided triangle stores back UV0..UV2 in rmax in front vertex order.
       Tempest::Vec3 lmin; uint32_t payload0;
       Tempest::Vec3 lmax; uint32_t payload1;
       Tempest::Vec3 rmin; uint32_t payload2;
@@ -67,11 +61,10 @@ class PackedMesh {
       };
     static_assert(sizeof(BVHNode) == 64);
 
-    struct Leaf64 {
-      Tempest::Vec3 bbmin; uint32_t ptr;
-      Tempest::Vec3 bbmax; uint32_t padd0;
+    struct ClasRoot {
+      Tempest::Vec3 bbmin, bbmax;
+      uint32_t      offset, size, numBoxes; // Offset and size in uint32_t words.
       };
-    using UVec4 = Tempest::BasicPoint<uint32_t,4>;
 
     std::vector<Vertex>   vertices;
     std::vector<VertexA>  verticesA;
@@ -80,14 +73,11 @@ class PackedMesh {
 
     std::vector<SubMesh>  subMeshes;
     std::vector<Cluster>  meshletBounds;
-    std::vector<BVHNode>  bvhCLASSrc;
-    std::vector<size_t>   bvhCLASRoot; // Untagged BVH_ObjNode offsets in bvhCLASSrc.
+    std::vector<uint32_t> bvhData;
+    std::vector<ClasRoot> bvhCLASRoot;
 
     std::vector<uint32_t> verticesId; // only for morph meshes
     bool                  isUsingAlphaTest = true;
-
-    //FIXME: move into dedicated scene builder
-    static void buildLandscapeBVH(std::vector<BVHNode>& nodes, const std::vector<size_t>& roots);
 
     PackedMesh(const zenkit::MultiResolutionMesh& mesh, PkgType type);
     PackedMesh(const zenkit::Mesh& mesh, PkgType type);
@@ -161,12 +151,7 @@ class PackedMesh {
       bool          twoSided = false;
       };
 
-    struct Block {
-      Tempest::Vec3 bbmin;
-      Tempest::Vec3 bbmax;
-      Fragment*     frag = nullptr;
-      size_t        size = 0;
-      };
+    struct ClasPacket;
 
     bool   addTriangle(Meshlet& dest, const zenkit::Mesh* mesh, const zenkit::SubMesh* proto_mesh, size_t id);
 
@@ -176,14 +161,9 @@ class PackedMesh {
     static void quadAddPrim(Fragment& f, const zenkit::Mesh& shp, uint32_t prim0, uint32_t prim1, uint32_t iMin, uint32_t iMax);
     static auto packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t count) -> std::vector<Fragment>;
 
-    static auto findNodeSplit(const Fragment* frag, size_t size, const bool useSah) -> std::pair<uint32_t, float>;
-    static auto findNodeSplitSah(Fragment* frag, size_t size) -> std::pair<uint32_t, bool>;
-    static void packBlocks(Block* out, uint32_t& outSz, uint8_t destSz, Fragment* frag, size_t size);
-    static void computeBbox(Tempest::Vec3& bbmin, Tempest::Vec3& bbmax, const Fragment* frag, size_t size);
-    void        packCLAS(const zenkit::Mesh& mesh, uint32_t material, Fragment* frag, size_t size);
-
-    static uint32_t packBVH2(const zenkit::Mesh* mesh, std::vector<BVHNode>& nodes, Fragment* frag, size_t size,
-                             size_t base);
+    void packCLAS(const zenkit::Mesh& mesh, Fragment* frag, size_t size);
+    void emitCLAS(const BVHNode* nodes, uint32_t ptr, const Tempest::Vec3& lo, const Tempest::Vec3& hi);
+    static uint32_t packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& nodes, Fragment* frag, size_t size);
 
     //
     void   packMeshletsLnd(const zenkit::Mesh& mesh, bool buildClas);
@@ -198,4 +178,3 @@ class PackedMesh {
     void   dbgUtilization(const std::vector<Meshlet>& meshlets);
     void   dbgMeshlets(const zenkit::Mesh& mesh, const std::vector<Meshlet*>& meshlets);
   };
-

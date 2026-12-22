@@ -29,7 +29,8 @@ Landscape::Landscape(VisualObjects& visual, const PackedMesh &packed)
       }
 
     Block b;
-    b.mesh = visual.get(mesh, material, sub.iboOffset, sub.iboLength, &packed.meshletBounds[id], packed.bvhCLASSrc.data(),
+    b.mesh = visual.get(mesh, material, sub.iboOffset, sub.iboLength, &packed.meshletBounds[id],
+                        packed.bvhData.data(),
                         packed.bvhCLASRoot.data() + sub.bvhOffset, sub.bvhLength, DrawCommands::Landscape);
     b.mesh.setObjMatrix(Matrix4x4::mkIdentity());
     blocks.emplace_back(std::move(b));

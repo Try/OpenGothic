@@ -5,15 +5,15 @@ struct HitResult {
   float t;
   vec2  bc;
   uint  primitive;
-  uint  bucket;
+  uint  packet;
   };
 
 uint hitBucketId(HitResult hit) {
-  return hit.bucket & 0xFFFFu;
+  return topLevelAS.data[hit.packet].y & 0xFFFFu;
   }
 
 bool hitIsOpaque(HitResult hit) {
-  return (hit.bucket & (1u << 16)) != 0u;
+  return (topLevelAS.data[hit.packet].y & (1u << 16)) != 0u;
   }
 
 struct rayQuerySw {
@@ -45,18 +45,23 @@ uvec2 bvhIntersectBox(const Ray ray, const BVHNode n, const float tMax) {
   return uvec2(left, right);
   }
 
-void hitAttributes(HitResult hit, vec3 dir, out vec3 normal, out vec2 uv) {
-  const BVHNode n      = topLevelAS.node[hit.primitive & 0x0FFFFFFFu];
-  const bool    second = bvhGetNodeType(hit.primitive) == BVH_Tri2Node;
-  const vec4    e1     = second ? n.rmin : n.lmax;
-  const vec4    e2     = second ? n.rmax : n.rmin;
-  // Match the winding used by the one-sided rayTriangleTest.
-  normal = normalize(cross(e2.xyz, e1.xyz));
-  const bool back = bvhGetNodeType(hit.primitive) == BVH_Tri2SidedNode && dot(normal, dir) > 0.0;
-  if(back)
-    normal = -normal;
+// Keep the CPU uint blob bound as std430 uvec4[] for aligned 16-byte box and vector loads.
+// Mali Bifrost favors 128-bit transfers. Metal may miss load combining with unsigned
+// indices. Intel's block-read gains depend on coherent accesses across lanes.
+uvec4 triangleSlots(uint packet, uint triangle) {
+  return packet + ((uvec4(triangle) >> uvec4(0, 8, 16, 24)) & 255u);
+  }
 
-  const uvec3 packedUv = floatBitsToUint(back ? n.rmax.xyz : vec3(n.lmin.w, e1.w, e2.w));
+void hitAttributes(HitResult hit, vec3 dir, out vec3 normal, out vec2 uv) {
+  const uvec4 slots = triangleSlots(hit.packet, hit.primitive);
+  const uvec4 e1 = topLevelAS.data[slots.y];
+  const uvec4 e2 = topLevelAS.data[slots.z];
+  normal = normalize(cross(uintBitsToFloat(e2.xyz), uintBitsToFloat(e1.xyz)));
+  uvec3 packedUv = uvec3(topLevelAS.data[slots.x].w, e1.w, e2.w);
+  if(slots.w != hit.packet && dot(normal, dir) > 0.0) {
+    normal = -normal;
+    packedUv = topLevelAS.data[slots.w].xyz;
+    }
   const vec2 a = unpackHalf2x16(packedUv.x);
   const vec2 b = unpackHalf2x16(packedUv.y);
   const vec2 c = unpackHalf2x16(packedUv.z);
@@ -66,11 +71,12 @@ void hitAttributes(HitResult hit, vec3 dir, out vec3 normal, out vec2 uv) {
 void considerHit(inout HitResult closest, HitResult hit, vec3 dir, float tMin) {
   if(hit.t < tMin || hit.t >= closest.t)
     return;
-  if(!hitIsOpaque(hit)) {
+  const uint bucket = topLevelAS.data[hit.packet].y;
+  if((bucket & (1u << 16)) == 0u) {
     vec3 normal;
     vec2 uv;
     hitAttributes(hit, dir, normal, uv);
-    if(sampleHitTexture(hitBucketId(hit), uv, 0.0).a <= 0.5)
+    if(sampleHitTexture(bucket & 0xFFFFu, uv, 0.0).a <= 0.5)
       return;
     }
   closest = hit;
@@ -82,15 +88,17 @@ void rayQueryProceedAlphaTest(inout rayQuerySw rq) {
   HitResult closest = rq.closest;
 
   uint stackPtr = 0;
-  uint bucketId = 0;
+  uint packet   = 0;
 
   uint node = 0 | BVH_BoxNode;
   while(true) {
-    const uint    type = bvhGetNodeType(node);
-    const BVHNode n    = topLevelAS.node[node & 0x0FFFFFFF];
-
-    // frequent node types first
+    const uint type  = bvhGetNodeType(node);
+    const uint index = node & 0x0FFFFFFFu;
     if(type==BVH_BoxNode) {
+      const BVHNode n = BVHNode(uintBitsToFloat(topLevelAS.data[index]),
+                                uintBitsToFloat(topLevelAS.data[index+1u]),
+                                uintBitsToFloat(topLevelAS.data[index+2u]),
+                                uintBitsToFloat(topLevelAS.data[index+3u]));
       const uvec2 ret = bvhIntersectBox(ray, n, closest.t);
       if(ret.y!=BVH_NullNode)
         stack[stackPtr++] = ret.y;
@@ -99,25 +107,26 @@ void rayQueryProceedAlphaTest(inout rayQuerySw rq) {
         continue;
         }
       }
-    else if(type==BVH_Tri2Node) {
-      const uint index = node & 0x0FFFFFFFu;
-      const vec3 first = rayTriangleTest(ray, n.lmin.xyz, n.lmax.xyz, n.rmin.xyz);
-      considerHit(closest, HitResult(first.x, first.yz, BVH_Tri1Node | index, bucketId), ray.dir, rq.tMin);
-
-      const vec3 second = rayTriangleTest(ray, n.lmin.xyz, n.rmin.xyz, n.rmax.xyz);
-      considerHit(closest, HitResult(second.x, second.yz, node, bucketId), ray.dir, rq.tMin);
-      }
     else if(type==BVH_Tri1Node) {
-      const vec3 hit = rayTriangleTest(ray, n.lmin.xyz, n.lmax.xyz, n.rmin.xyz);
-      considerHit(closest, HitResult(hit.x, hit.yz, node, bucketId), ray.dir, rq.tMin);
-      }
-    else if(type==BVH_Tri2SidedNode) {
-      const vec3 hit = rayTriangleTest(ray, n.lmin.xyz, n.lmax.xyz, n.rmin.xyz);
-      considerHit(closest, HitResult(hit.x, hit.yz, node, bucketId), ray.dir, rq.tMin);
+      // Leaf payload packs the remaining count above an 8-bit packet-relative word offset.
+      const uint  word     = index & 255u;
+      const uint  triangle = topLevelAS.data[packet + (word >> 2u)][word & 3u];
+      const uvec4 slots    = triangleSlots(packet, triangle);
+
+      const vec3 o  = uintBitsToFloat(topLevelAS.data[slots.x].xyz);
+      const vec3 e1 = uintBitsToFloat(topLevelAS.data[slots.y].xyz);
+      const vec3 e2 = uintBitsToFloat(topLevelAS.data[slots.z].xyz);
+
+      const vec3 hit = rayTriangleTest(ray, o, e1, e2);
+      considerHit(closest, HitResult(hit.x, hit.yz, triangle, packet), ray.dir, rq.tMin);
+      if((index >> 8u) > 1u) {
+        node = node - 256u + 1u;
+        continue;
+        }
       }
     else if(type==BVH_ObjNode) {
-      node     = floatBitsToUint(n.lmin.w);
-      bucketId = floatBitsToUint(n.lmax.w);
+      packet = index;
+      node   = topLevelAS.data[packet].x;
       continue;
       }
 

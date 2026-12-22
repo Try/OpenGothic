@@ -10,7 +10,7 @@
 
 layout(local_size_x = SamplesPerTile) in;
 
-layout(binding = 1, std430) readonly buffer BVH { BVHNode node[];  } topLevelAS;
+layout(binding = 1, std430) readonly buffer BVH { uvec4 data[];  } topLevelAS;
 layout(binding = 2, std430) readonly buffer RenderQueue { uint renderCount; ivec4 renderRequests[]; };
 layout(binding = 3, rgba8) uniform image2D gbufDiff;
 layout(binding = 4, rgba8) uniform image2D gbufNorm;

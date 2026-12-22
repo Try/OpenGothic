@@ -18,7 +18,7 @@ layout(binding = 0, std140) uniform UboScene {
 layout(binding = 2) uniform texture2D irradiance;
 layout(binding = 3) uniform sampler2D textureSm1;
 #if defined(SWRT)
-layout(binding = 6, std430) readonly buffer BVH { BVHNode node[]; } topLevelAS;
+layout(binding = 6, std430) readonly buffer BVH { uvec4 data[]; } topLevelAS;
 layout(binding = 7) uniform sampler smp;
 layout(binding = 8) uniform texture2D textures[];
 #endif
