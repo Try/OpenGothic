@@ -12,7 +12,7 @@ uint hitBucketId(HitResult hit) {
   return hit.bucket & 0xFFFFu;
   }
 
-bool hitIsSolid(HitResult hit) {
+bool hitIsOpaque(HitResult hit) {
   return (hit.bucket & (1u << 16)) != 0u;
   }
 
@@ -66,7 +66,7 @@ void hitAttributes(HitResult hit, vec3 dir, out vec3 normal, out vec2 uv) {
 void considerHit(inout HitResult closest, HitResult hit, vec3 dir, float tMin) {
   if(hit.t < tMin || hit.t >= closest.t)
     return;
-  if(!hitIsSolid(hit)) {
+  if(!hitIsOpaque(hit)) {
     vec3 normal;
     vec2 uv;
     hitAttributes(hit, dir, normal, uv);

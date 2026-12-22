@@ -37,7 +37,7 @@ bool resolveHit(in rayQuerySw rq, const ivec2 dst) {
   imageStore(gbufDiff, dst, vec4(albedo, 1.0));
   // Normal alpha: bit 7 front face, bit 1 shadow tested, bit 0 sunlit.
   imageStore(gbufNorm, dst, vec4(0.5 + 0.5 * hit.normal, hit.frontFace ? 128.0 / 255.0 : 0.0));
-  return hit.t < 5.0 || (!hit.frontFace && hitIsSolid(rq.closest));
+  return hit.t < 5.0 || (!hit.frontFace && hitIsOpaque(rq.closest));
   }
 
 void main() {
