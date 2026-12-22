@@ -48,6 +48,7 @@ class MainWindow : public Tempest::Window {
     ~MainWindow() override;
 
     float uiScale() const;
+    Focus playerFocus() const;
 
   private:
     void paintEvent     (Tempest::PaintEvent& event) override;

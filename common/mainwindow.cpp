@@ -136,6 +136,10 @@ float MainWindow::uiScale() const {
   return SystemApi::uiScale(hwnd());
   }
 
+Focus MainWindow::playerFocus() const {
+  return player.focus();
+  }
+
 void MainWindow::setupUi() {
   setLayout(new StackLayout());
   addWidget(&document);
