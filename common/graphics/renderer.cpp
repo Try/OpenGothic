@@ -2391,6 +2391,10 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   if(settings.giMethod!=GiMethod::Microrendering)
     return;
 
+  static bool freezeProbes = false;
+  if(freezeProbes && !microrendering.probes.isEmpty())
+    return;
+
   static bool dbgRendering = false;
 
   static bool hqLighting = true;
@@ -2851,7 +2855,7 @@ void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldVie
   if(settings.giMethod!=GiMethod::Microrendering || microrendering.probes.isEmpty())
     return;
 
-  static bool enable = true;
+  static bool enable = false;
   if(!enable)
     return;
 

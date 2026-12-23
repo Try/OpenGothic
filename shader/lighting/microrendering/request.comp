@@ -17,7 +17,7 @@ layout(binding = 5, std430) readonly buffer ProbeHash { uint hashTable[]; };
 layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
 layout(binding = 8, std430) buffer Reuse { uint reuseBit[]; };
 
-bool reuseProbe(ivec3 gridPos, const uint h) {
+bool reuseProbe(ivec3 gridPos, const uint h, inout bool refine) {
   uint probeId = hashTable[h % hashTable.length()];
   for(int i=0; i<8; ++i) {
     if(probeId==0)
@@ -25,6 +25,8 @@ bool reuseProbe(ivec3 gridPos, const uint h) {
     probe p = probes[probeId];
     if(p.pos == gridPos) {
       atomicOr(reuseBit[probeId / 32u], 1u << (probeId % 32u));
+      if((p.bits & BAD_BIT) != 0u)
+        refine = true;
       return true;
       }
     probeId = p.pNext;
@@ -32,16 +34,28 @@ bool reuseProbe(ivec3 gridPos, const uint h) {
   return false;
   }
 
-void processProbe(ivec3 gridPos, uint threadId, int lod, uint dirID) {
+void processProbe(ivec3 gridPos, uint threadId, int lod, uint dirID, inout bool refine) {
   const uint h = probeGridPosHash(gridPos);
 
-  if(reuseProbe(gridPos, h))
+  if(reuseProbe(gridPos, h, refine))
     return;
 
   const uint value    = packRequest(threadId, dirID, lod);
   const uint voteHash = pcg3d(uvec3(gridPos)).x;
   const uint bucket   = voteHash % uint(voteTable.length());
   atomicMax(voteTable[bucket], value);
+  }
+
+bool requestCage(uint id, vec3 pos, int lod) {
+  bool refine = false;
+  probeQuery cage;
+  probeQueryInitialize(cage, pos, lod);
+  const vec3 f = fract(pos / cage.step);
+  while(probeQueryProceed(cage)) {
+    if(probeCornerWeight(cage, f) > 0.0)
+      processProbe(probeQueryGridPos(cage), id, lod, uint(cage.iterator - 1), refine);
+    }
+  return refine;
   }
 
 void main() {
@@ -51,11 +65,6 @@ void main() {
 
   const vec3 pos = vec3(points[id].pos) * probeGridStep;
   const int lod = probeGridComputeLodOpt(distance(pos, scene.camPos));
-  probeQuery cage;
-  probeQueryInitialize(cage, pos, lod);
-  const vec3 f = fract(pos / cage.step);
-  while(probeQueryProceed(cage)) {
-    if(probeCornerWeight(cage, f) > 0.0)
-      processProbe(probeQueryGridPos(cage), id, lod, uint(cage.iterator - 1));
-    }
+  if(requestCage(id, pos, lod) && lod > coreLod)
+    requestCage(id, pos, lod - 1);
   }

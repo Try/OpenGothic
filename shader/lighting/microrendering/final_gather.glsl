@@ -42,6 +42,7 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
     light += vec3(dot(points[id].sh2R, basis), dot(points[id].sh2G, basis), dot(points[id].sh2B, basis)) * w;
     weight += w * points[id].weight;
     }
+  // return weight > 0.0 ? max(light, vec3(0)) / weight : vec3(1000,0,0);
   return weight > 0.0 ? max(light, vec3(0)) / weight : scene.ambient;
   }
 

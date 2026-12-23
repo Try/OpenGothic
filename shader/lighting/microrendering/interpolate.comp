@@ -30,19 +30,38 @@ float visibility(uint id, vec3 delta) {
     return 1.0;
 
   const uvec2 pixel = samplePixel(delta / d);
-  const ivec2 texel = probeTilePixel(id, pixel, uint(textureSize(gbufNorm, 0).x));
+  const ivec2 texel = probeTilePixel(id, pixel, uint(textureSize(gbufDepth, 0).x));
   const float hit   = texelFetch(gbufDepth, texel, 0).r * probeRayDistance;
   if(hit >= probeRayDistance)
     return 1.0;
+  return d <= hit ? 1.0 : 0.0;
+  }
 
-  // Test the point against the sampled triangle plane, accounting for the angular offset.
-  const vec4  face   = texelFetch(gbufNorm, texel, 0);
-  const vec3  normal = face.xyz * 2.0 - 1.0;
-  const vec3  ray    = sampleDirection(pixel);
-  const float side   = dot(delta - ray * hit, normal);
-  if(abs(dot(ray, normal)) < 0.05)
-    return d < hit ? 1.0 : 0.0;
-  return face.w > 0.5 ? smoothstep(-5.0, 0.0, side) : 1.0 - smoothstep(-5.0, 0.0, side);
+bool interpolateCage(vec3 pos, int lod, out mat3x4 sh, out float weight) {
+  probeQuery cage;
+  probeQueryInitialize(cage, pos, lod);
+  const vec3 f = fract(pos / cage.step);
+  bool refine = false;
+  sh = mat3x4(0.0);
+  weight = 0.0;
+  while(probeQueryProceed(cage)) {
+    const float tri = probeCornerWeight(cage, f);
+    if(tri <= 0.0)
+      continue;
+    const uint id = findProbe(probeQueryGridPos(cage));
+    if(id == NULL)
+      continue;
+    if((probes[id].bits & BAD_BIT) != 0u) {
+      refine = true;
+      continue;
+      }
+    const float w = tri * visibility(id, pos - probeQueryWorldPos(cage));
+    if(w <= 0.0)
+      continue;
+    sh += mat3x4(probes[id].sh2R, probes[id].sh2G, probes[id].sh2B) * w;
+    weight += w;
+    }
+  return refine;
   }
 
 void main() {
@@ -51,23 +70,17 @@ void main() {
     return;
 
   const vec3 pos = vec3(points[idx].pos) * probeGridStep;
-  probeQuery cage;
-  probeQueryInitialize(cage, pos, probeGridComputeLodOpt(distance(pos, scene.camPos)));
-  const vec3 f = fract(pos / cage.step);
-  mat3x4 sh = mat3x4(0.0);
-  float weight = 0.0;
-  while(probeQueryProceed(cage)) {
-    const float tri = probeCornerWeight(cage, f);
-    if(tri <= 0.0)
-      continue;
-    const uint id = findProbe(probeQueryGridPos(cage));
-    if(id == NULL || (probes[id].bits & BAD_BIT) != 0u)
-      continue;
-    const float w = tri * visibility(id, pos - probeQueryWorldPos(cage));
-    if(w <= 0.0)
-      continue;
-    sh += mat3x4(probes[id].sh2R, probes[id].sh2G, probes[id].sh2B) * w;
-    weight += w;
+  const int lod = probeGridComputeLodOpt(distance(pos, scene.camPos));
+  mat3x4 sh;
+  float weight;
+  if(interpolateCage(pos, lod, sh, weight) && lod > coreLod) {
+    mat3x4 fineSh;
+    float fineWeight;
+    interpolateCage(pos, lod - 1, fineSh, fineWeight);
+    if(fineWeight > 0.0) {
+      sh = fineSh;
+      weight = fineWeight;
+      }
     }
   // Keep SH premultiplied by confidence until final gather.
   points[idx].sh2R = sh[0];
