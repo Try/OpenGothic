@@ -273,7 +273,8 @@ vec3 pathDirect(vec3 normal, vec3 pos, inout Random rngState) {
   vec3  direct = vec3(0);
   direct += sampleDirectLight(normal, pos, scene.sunDir, true, 0.54*M_PI/180.0, rngState) * scene.sunColor;
 if(scene.isNight > 0.0)
-  direct += sampleDirectLight(normal, pos, normalize(vec3(-1,1,0)), true, 0.56*M_PI/180.0, rngState) * (vec3(0.3, 0.26, 1)*GMoonIntensity);
+  direct += sampleDirectLight(normal, pos, normalize(vec3(-1,1,0)), true, 0.56*M_PI/180.0, rngState)
+  * (vec3(0.3, 0.26, 1)*GMoonIntensity) * scene.isNight;
 #if defined(LOCAL_LIGHTS)
   direct += sampleLocalLight(normal, pos, rngState) * (max(1.0, scene.exposure) / scene.exposure);
 #endif
