@@ -837,6 +837,8 @@ bool GameMenu::isEnabled(const std::shared_ptr<zenkit::IMenuItem>& item) {
     return false;
   if((item->flags & zenkit::MenuItemFlag::ONLY_OUTGAME) && Gothic::inst().isInGameAndAlive())
     return false;
+  if(item->on_sel_action_s[0]=="MENU_SAVEGAME_SAVE" && !Gothic::inst().isSaveAllowed())
+    return false;
   return true;
   }
 

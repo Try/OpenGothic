@@ -142,6 +142,7 @@ class PlayerControl final {
     WeaponAction   wctrlLast = WeaponAction::WeaponMele; //!< Reminder for weapon toggle.
 
     bool           cacheFocus=false;
+    bool           wasControlling=false;
     Focus          currentFocus;
     float          rotMouse=0;
     float          rotMouseY=0;

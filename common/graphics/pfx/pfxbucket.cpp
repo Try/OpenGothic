@@ -343,6 +343,10 @@ void PfxBucket::init(PfxBucket::Block& block, ImplEmitter& emitter, size_t parti
       switch(decl.dirModeTargetFOR) {
         case ParticleFx::Frame::World:
           targetPos = decl.dirModeTargetPos;
+          if(emitter.targetNpc!=nullptr) {
+            // MFX_CONTROL_BRIDGE, MFX_TELEKINESIS_BRIDGE: the data position is a placeholder.
+            targetPos = emitter.targetNpc->mapHeadBone();
+            }
           break;
         case ParticleFx::Frame::Node:
         case ParticleFx::Frame::Object: {

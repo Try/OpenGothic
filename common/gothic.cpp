@@ -18,6 +18,7 @@
 
 #include "world/objects/npc.h"
 #include "world/objects/sound.h"
+#include "world/world.h"
 
 #include "utils/fileutil.h"
 #include "utils/fileext.h"
@@ -325,6 +326,11 @@ bool Gothic::isInGameAndAlive() const {
   if(pl==nullptr || pl->isDead())
     return false;
   return isInGame();
+  }
+
+bool Gothic::isSaveAllowed() const {
+  auto w = world();
+  return isInGameAndAlive() && !(w!=nullptr && w->isControlling());
   }
 
 const World *Gothic::world() const {
