@@ -20,7 +20,7 @@ layout(binding = 4, rgba8) uniform image2D gbufNorm;
 layout(binding = 5) uniform sampler2D gbufDepth;
 layout(binding = 6) uniform sampler2D shadowMap;
 #endif
-layout(binding = 9, std430) readonly buffer LightingQueue { uint count, one1, one2, padd; uint tiles[]; } lightingQueue;
+layout(binding = 9, std430) readonly buffer LightTasks { uint count, one1, one2, padd; uint tiles[]; } lightTasks;
 
 shared mat3x4 sh[gl_WorkGroupSize.x];
 
@@ -78,7 +78,7 @@ vec3 sampleRadiance(uint id, ivec2 texel, vec3 dir) {
   }
 
 void main() {
-  const uint id    = lightingQueue.tiles[gl_WorkGroupID.x];
+  const uint id    = lightTasks.tiles[gl_WorkGroupID.x];
   const uint lane  = gl_LocalInvocationIndex;
   const uint width = uint(textureSize(gbufDiff, 0).x);
   mat3x4 sum = mat3x4(0.0);

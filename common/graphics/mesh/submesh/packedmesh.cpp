@@ -29,6 +29,10 @@ static uint32_t packHalf(float value) {
   return sign | ((mag - 0x38000000u + 0xFFFu + ((mag >> 13) & 1u)) >> 13);
   }
 
+static uint32_t packHalf2x16(zenkit::Vec2 v) {
+  return packHalf(v.x) | (packHalf(v.y) << 16);
+  }
+
 static uint64_t mkUInt64(uint32_t a, uint32_t b) {
   return (uint64_t(a)<<32) | uint64_t(b);
   };
@@ -66,24 +70,23 @@ static float areaOf(const Vec3 sz) {
   }
 
 struct PackedMesh::ClasPacket {
-  using ClasSlot                     = std::array<uint32_t, 4>;
-  static constexpr uint32_t MaxSlots = 512 / sizeof(ClasSlot);
+  static constexpr uint32_t MaxElements = 512 / sizeof(Tempest::IVec4);
 
   const PackedMesh::BVHNode* src;
   BVHNode                    boxes[3];
-  ClasSlot                   vectors[MaxSlots];
-  uint32_t                   triangles[MaxSlots * 4];
+  Tempest::IVec4             vectors[MaxElements];
+  uint32_t                   triangles[MaxElements * 4];
   uint32_t                   numBoxes = 0, numVectors = 0, numTriangles = 0;
 
   uint32_t size() const {
     return 1 + 4 * numBoxes + (numTriangles + 3) / 4 + numVectors;
     }
 
-  uint32_t addVector(const ClasSlot& v) {
+  uint32_t addVector(const Tempest::IVec4& v) {
     for(uint32_t i = 0; i < numVectors; ++i)
       if(vectors[i] == v)
         return i + 1;
-    if(numVectors == MaxSlots)
+    if(numVectors == MaxElements)
       return 0;
     vectors[numVectors++] = v;
     return numVectors;
@@ -95,19 +98,19 @@ struct PackedMesh::ClasPacket {
     if(type == PackedMesh::BVH_BoxNode)
       return collect(n.payload0) && collect(n.payload1);
 
-    const auto v = std::bit_cast<std::array<ClasSlot, 4>>(n);
+    const auto v = std::bit_cast<std::array<Tempest::IVec4, 4>>(n);
     const auto a = addVector(v[0]);
     const auto b = addVector(v[1]);
     const auto c = addVector(v[2]);
     const auto d = type == PackedMesh::BVH_Tri1Node ? 0u : addVector(v[3]);
-    if(numTriangles + 2 > MaxSlots * 4)
+    if(numTriangles + 2 > MaxElements * 4)
       return false;
     // The fourth byte points to the reverse UV triplet, or zero for a single side.
     const uint32_t back       = type == PackedMesh::BVH_Tri2SidedNode ? d : 0u;
     triangles[numTriangles++] = a | (b << 8) | (c << 16) | (back << 24);
     if(type == PackedMesh::BVH_Tri2Node)
       triangles[numTriangles++] = a | (c << 8) | (d << 16);
-    return size() <= MaxSlots;
+    return size() <= MaxElements;
     }
 
   uint32_t build(uint32_t ptr, uint32_t depth) {
@@ -139,7 +142,7 @@ struct PackedMesh::ClasPacket {
 
   void emit(std::vector<uint32_t>& dst, uint32_t root) const {
     // Header, boxes, padded triangle words, then origin/edge vectors.
-    uint32_t packet[MaxSlots * 4] = {};
+    uint32_t packet[MaxElements * 4] = {};
     const auto tri = 4 + 16 * numBoxes;
     const auto vec = (tri + numTriangles + 3) / 4;
     auto relocate = [tri](uint32_t ptr) {
@@ -159,11 +162,11 @@ struct PackedMesh::ClasPacket {
       // One-based vector indices reserve zero for absent reverse UVs.
       packet[tri + i] = t + (vec - 1) * ((t >> 24) ? 0x01010101u : 0x00010101u);
       }
-    std::memcpy(packet + vec * 4, vectors, numVectors * sizeof(ClasSlot));
+    std::memcpy(packet + vec * 4, vectors, numVectors * sizeof(Tempest::IVec4));
 
     const auto base = dst.size();
     dst.resize(base + size() * 4);
-    std::memcpy(dst.data() + base, packet, size() * sizeof(ClasSlot));
+    std::memcpy(dst.data() + base, packet, size() * sizeof(Tempest::IVec4));
     }
   };
 
@@ -847,7 +850,7 @@ uint32_t PackedMesh::packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& no
     const auto&    indices = mesh.polygons.vertex_indices;
     const uint32_t corner  = indices[first] == i ? first : (indices[first + 1] == i ? first + 1 : first + 2);
     const auto&    uv      = mesh.features[mesh.polygons.feature_indices[corner]].texture;
-    packedUv               = packHalf(uv.x) | (packHalf(uv.y) << 16);
+    packedUv               = packHalf2x16(uv);
     const auto& v          = mesh.vertices[i];
     return Tempest::Vec3(v.x, v.y, v.z);
   };

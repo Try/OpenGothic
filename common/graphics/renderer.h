@@ -257,7 +257,7 @@ class Renderer final {
       Tempest::StorageBuffer    points, pointHash;
       Tempest::StorageBuffer    probes;
       Tempest::StorageBuffer    renderQueue;
-      Tempest::StorageBuffer    lightingQueue;
+      Tempest::StorageBuffer    lightTasks;
 
       Tempest::StorageImage     gbufDiff, gbufNorm, gbufDepth;
       } microrendering;

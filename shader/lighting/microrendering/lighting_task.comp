@@ -8,7 +8,7 @@ layout(local_size_x = 64) in;
 
 layout(binding = 1, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
 layout(binding = 8, std430) readonly buffer Reuse { uint reuseBit[]; };
-layout(binding = 9, std430) buffer LightingQueue { uint count, one1, one2, padd; uint tiles[]; } lightingQueue;
+layout(binding = 9, std430) buffer LightTasks { uint count, one1, one2, padd; uint tiles[]; } lightTasks;
 
 void main() {
   const uint word = gl_GlobalInvocationID.x;
@@ -24,10 +24,10 @@ void main() {
   if(pending == 0u)
     return;
 
-  uint slot = atomicAdd(lightingQueue.count, uint(bitCount(pending)));
+  uint slot = atomicAdd(lightTasks.count, uint(bitCount(pending)));
   for(; pending != 0u; pending &= pending - 1u) {
     const uint id = word * 32u + uint(findLSB(pending));
-    lightingQueue.tiles[slot] = id;
+    lightTasks.tiles[slot] = id;
     ++slot;
     }
   }

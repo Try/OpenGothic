@@ -2414,12 +2414,11 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   auto& probes      = usesSsboInit(microrendering.probes, shaders.microrendering.request.sizeofBuffer(6, maxProbes));
   auto& allocQueue  = usesSsboInit(microrendering.allocQueue, shaders.microrendering.alloc.sizeofBuffer(7, maxAlloc));
   auto& reuseBit    = usesSsboInit(microrendering.reuseBit, (maxProbes + 31) / 32 * sizeof(uint32_t));
-  auto& freeList    = usesSsbo(microrendering.freeList,    shaders.microrendering.freeList.sizeofBuffer(9, maxProbes));
+  auto& freeList    = usesSsbo(microrendering.freeList, shaders.microrendering.freeList.sizeofBuffer(9, maxProbes));
   auto& renderQueue = usesSsboInit(microrendering.renderQueue, shaders.microrendering.newProbes.sizeofBuffer(10, maxAlloc));
   auto& pointHash   = usesSsbo(microrendering.pointHash, microrendering.hashTable.byteSize());
   auto& points      = usesSsbo(microrendering.points, shaders.microrendering.allocPoints.sizeofBuffer(6, microrendering.maxPoints));
-  auto& lightingQueue =
-      usesSsbo(microrendering.lightingQueue, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes - 1));
+  auto& lightTasks  = usesSsbo(microrendering.lightTasks, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes - 1));
   auto& gbufDiff    = usesImage2d(microrendering.gbufDiff, TextureFormat::RGBA8, gbufferSize, gbufferSize);
   auto& gbufNorm    = usesImage2d(microrendering.gbufNorm, TextureFormat::RGBA8, gbufferSize, gbufferSize);
   auto& gbufDepth   = usesImage2d(microrendering.gbufDepth, TextureFormat::R16, gbufferSize, gbufferSize);
@@ -2430,7 +2429,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(0, reuseBit);
     cmd.setBinding(1, allocQueue);
     cmd.setBinding(2, freeList);
-    cmd.setBinding(3, lightingQueue);
+    cmd.setBinding(3, lightTasks);
     cmd.setBinding(4, points);
     cmd.setPipeline(shaders.microrendering.init);
     cmd.dispatchThreads(reuseBit.byteSize() / sizeof(uint32_t));
@@ -2502,7 +2501,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   {
     cmd.setBinding(1, probes);
     cmd.setBinding(8, reuseBit);
-    cmd.setBinding(9, lightingQueue);
+    cmd.setBinding(9, lightTasks);
     cmd.setPipeline(shaders.microrendering.lightingTask);
     cmd.dispatchThreads(reuseBit.byteSize() / sizeof(uint32_t));
 
@@ -2517,7 +2516,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
       } else {
       cmd.setPipeline(shaders.microrendering.lighting);
       }
-    cmd.dispatchIndirect(lightingQueue, 0);
+    cmd.dispatchIndirect(lightTasks, 0);
   }
 
   cmd.setDebugMarker("GI-Interpolate");
