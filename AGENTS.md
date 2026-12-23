@@ -5,6 +5,7 @@
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before editing, including the [C++ formatting rules and example](CONTRIBUTING.md#c-formatting).
 - Keep patches small and focused on a single bug or feature.
 - Never declare descriptors in any header file, including shared GLSL includes. Declare shader bindings in the shader entry point files.
+- Never use `atomicCompSwap` in shaders. It is broken on some GPUs.
 - Use `#ifndef NAME` for include guards. For other macro checks, use `#if defined(NAME)` and `#if !defined(NAME)`.
 - After `#version`, use the following GLSL section order and separate sections with a blank line.
   1. Defines

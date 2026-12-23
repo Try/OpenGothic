@@ -10,25 +10,38 @@
 
 layout(local_size_x = 16, local_size_y = 8) in;
 
+const uint NumThreads = gl_WorkGroupSize.x*gl_WorkGroupSize.y*gl_WorkGroupSize.z;
+const uint VoteBits   = 14u; // 4 bits for lod+1, 7 for lane, 3 for corner
+
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
   };
 layout(binding = 2) uniform usampler2D gbufNormal;
 layout(binding = 3) uniform sampler2D  depth;
-layout(binding = 4, std430) buffer          b4 { uint voteTable[]; };
+layout(binding = 4, std430) buffer b4 { uint voteTable[]; };
 
-shared ivec3 pLow, pHigh;
-shared int   tileLod;
-shared uint  tidSh;
+shared uint votes[NumThreads];
 
-ivec2 screenSize, fragCoord;
-uint  threadId;
+void spillVote(uint slot, uint vote) {
+  const uint  bucket = (vote >> VoteBits) * NumThreads + slot;
+  const uint  lane   = (vote >> 3) % NumThreads;
+  const uvec2 frag   = gl_WorkGroupID.xy * gl_WorkGroupSize.xy +
+                       uvec2(lane % gl_WorkGroupSize.x, lane / gl_WorkGroupSize.x);
 
-void processPoint(ivec3 gridPos, uint threadId, int lod, uint dirID) {
-  const uint value    = packRequest(threadId, dirID, lod);
+  const uint pixel  = frag.x + frag.y * uint(textureSize(depth, 0).x);
+  const uint lod    = ((vote >> 10) & 15u) - 1u;
+  atomicMax(voteTable[bucket], packRequest(pixel, vote & 7u, lod));
+  }
+
+void processPoint(ivec3 gridPos, int lod, uint dirID) {
   const uint voteHash = pcg3d(uvec3(gridPos)).x;
   const uint bucket   = voteHash % uint(voteTable.length());
-  atomicMax(voteTable[bucket], value);
+  const uint slot     = bucket % NumThreads;
+  const uint tag      = bucket / NumThreads;
+  const uint vote     = (tag << VoteBits) | ((uint(lod)+1u) << 10) | (gl_LocalInvocationIndex << 3) | dirID;
+  const uint prev     = atomicMax(votes[slot], vote);
+  if(prev != 0u && (prev >> VoteBits) != tag)
+    spillVote(slot, min(prev, vote));
   }
 
 void probeLoop(in probeQuery pq, const vec3 basePos, const vec3 norm, const int lod) {
@@ -40,54 +53,34 @@ void probeLoop(in probeQuery pq, const vec3 basePos, const vec3 norm, const int 
 
     const int   corner = pq.iterator - 1;
     const ivec3 gPos   = probeQueryGridPos(pq);
-    processPoint(gPos, threadId, lod, corner);
+    processPoint(gPos, lod, corner);
+    }
+  }
+
+void requestMain() {
+  const ivec2 fragCoord  = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 screenSize = textureSize(depth, 0);
+  const float z = all(lessThan(fragCoord, screenSize)) ? texelFetch(depth, fragCoord, 0).x : 1.0;
+  if(z < SKY_DEPTH) {
+    const vec3 norm = normalFetch(gbufNormal, fragCoord);
+    vec3 basePos;
+    const vec3 pos = probeWorldPos(scene, fragCoord, z, norm, basePos);
+    const int  lod = pointGridLod(scene, pos);
+    probeQuery pq;
+    probeQueryInitialize(pq, pos, lod);
+    probeLoop(pq, basePos, norm, lod);
     }
   }
 
 void main() {
   const uint laneID = gl_LocalInvocationIndex;
 
-  if(laneID == 0u)
-    tidSh = 0xFFFFFFFFu;
+  votes[laneID] = 0u;
   barrier();
 
-  fragCoord  = ivec2(gl_GlobalInvocationID.xy);
-  screenSize = ivec2(textureSize(depth,0));
-
-  const bool valid = all(lessThan(fragCoord, screenSize));
-  fragCoord = min(fragCoord, screenSize-1);
-  threadId  = fragCoord.x + fragCoord.y * screenSize.x;
-
-  vec3        norm = normalFetch(gbufNormal, fragCoord);
-  const float z    = valid ? texelFetch(depth,fragCoord,0).x : 1.0;
-  const bool  sky  = (z>=SKY_DEPTH);
-
-  if(!sky)
-    atomicMin(tidSh, gl_LocalInvocationIndex);
-  barrier();
-  if(tidSh == 0xFFFFFFFFu)
-    return;
-
-  vec3 basePos = vec3(0);
-  const vec3 pos = sky ? vec3(0) : probeWorldPos(scene, fragCoord, z, norm, basePos);
-  const int  lod = pointGridLod(scene, pos);
-  probeQuery pq;
-  probeQueryInitialize(pq, pos, lod);
-
-  if(gl_LocalInvocationIndex==tidSh) {
-    tileLod = lod;
-    pLow  = pq.pLow;
-    pHigh = pq.pHigh;
-    }
+  requestMain();
   barrier();
 
-  if(tileLod==lod && pLow==pq.pLow && pHigh==pq.pHigh) {
-    if(gl_LocalInvocationIndex!=tidSh)
-      return;
-    norm = vec3(0); // full cage
-    }
-
-  if(!sky) {
-    probeLoop(pq, basePos, norm, lod);
-    }
+  if(votes[laneID] != 0u)
+    spillVote(laneID, votes[laneID]);
   }
