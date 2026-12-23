@@ -73,13 +73,13 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
     return ret;
     }
 
-  const HitDesc hit = pullCommitedHitDesc(rayQuery);
+  const HitDesc hit = pullCommittedHitDesc(rayQuery);
 
   const float rayT   = rayQueryGetIntersectionTEXT(rayQuery, true);
   const bool  face   = !(rayQueryGetIntersectionFrontFaceEXT(rayQuery, true)); //NOTE: not working on vegetation
 
   const uint  id     = hit.instanceId;
-  const uvec3 index  = pullTrinagleIds(id,hit.primitiveId);
+  const uvec3 index  = pullTriangleIds(id,hit.primitiveId);
 
   const vec2  uv0    = pullTexcoord(id,index.x);
   const vec2  uv1    = pullTexcoord(id,index.y);

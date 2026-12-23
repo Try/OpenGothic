@@ -1,60 +1,43 @@
 #version 450
 
-#extension GL_GOOGLE_include_directive : enable
+#define SWRT
 
-#define BVH_TWO_SIDED
+#extension GL_GOOGLE_include_directive : enable
+#extension GL_EXT_nonuniform_qualifier : require
+
 #include "swrt/bvh_common.glsl"
 #include "samples.glsl"
 
 layout(local_size_x = SamplesPerTile) in;
 
-layout(binding = 0, r32ui)  uniform uimage2D visibility;
-layout(binding = 1, std430) readonly buffer BVH { BVHNode node[];  } nodeData;
-layout(binding = 2, std430) readonly buffer b10 { uint renderCount; ivec4 renderRequests[]; };
+layout(binding = 1, std430) readonly buffer BVH { uvec4 data[];  } topLevelAS;
+layout(binding = 2, std430) readonly buffer RenderQueue { uint renderCount; ivec4 renderRequests[]; };
+layout(binding = 3, rgba8) uniform image2D gbufDiff;
+layout(binding = 4, rgba8) uniform image2D gbufNorm;
+layout(binding = 5, r16)   uniform image2D gbufDepth;
+layout(binding = 6, std430) buffer Probes { uint numProbes; probe probes[]; };
+layout(binding = 7) uniform texture2D textures[];
+layout(binding = 8) uniform sampler smp;
 
-uvec2 bvhIntersectBox(const Ray ray, const BVHNode n, const float tMax) {
-  const vec4 lmin = n.lmin, lmax = n.lmax;
-  const vec4 rmin = n.rmin, rmax = n.rmax;
+#include "lighting/rt/rt_common.glsl"
 
-  float dist1 = rayBoxTest(ray, lmin.xyz, lmax.xyz, tMax);
-  float dist2 = rayBoxTest(ray, rmin.xyz, rmax.xyz, tMax);
-  uint  left  = dist1 != TMax ? floatBitsToUint(lmin.w) : BVH_NullNode;
-  uint  right = dist2 != TMax ? floatBitsToUint(lmax.w) : BVH_NullNode;
+shared uint badHits;
 
-  if(dist1 > dist2)
-    return uvec2(right, left);
-  return uvec2(left, right);
-  }
-
-uint stack[64];
-float traverseBVH2(const Ray ray, const float tMax) {
-  vec3 hit = vec3(tMax);
-  uint stackPtr = 0;
-
-  uint node = 0 | BVH_BoxNode;
-  while(true) {
-    const uint    type = bvhGetNodeType(node);
-    const BVHNode n    = nodeData.node[node & 0x0FFFFFFF];
-
-    if(type==BVH_BoxNode) {
-      const uvec2 ret = bvhIntersectBox(ray, n, hit.x);
-      if(ret.y!=BVH_NullNode)
-        stack[stackPtr++] = ret.y;
-      if(ret.x!=BVH_NullNode) {
-        node = ret.x;
-        continue;
-        }
-      }
-    else if(type==BVH_Tri1Node || type==BVH_Tri2Node) {
-      bvhIntersectTri(ray, n, type, hit);
-      }
-
-    if(stackPtr == 0)
-      break;
-    node = stack[--stackPtr];
+bool resolveHit(in rayQuerySw rq, const ivec2 dst) {
+  if(!rayQueryHasHit(rq)) {
+    imageStore(gbufDepth, dst, vec4(1));
+    imageStore(gbufDiff, dst, vec4(0));
+    imageStore(gbufNorm, dst, vec4(0));
+    return rq.ray.dir.y < -0.9;
     }
 
-  return hit.x;
+  const ResolvedHit hit = resolveCommittedHit(rq);
+  const vec3 albedo = sampleHitTexture(hit.textureId, hit.uv, 4.0).rgb;
+  imageStore(gbufDepth, dst, vec4(hit.t / probeRayDistance));
+  imageStore(gbufDiff, dst, vec4(albedo, 1.0));
+  // Normal alpha: bit 7 front face, bit 1 shadow tested, bit 0 sunlit.
+  imageStore(gbufNorm, dst, vec4(0.5 + 0.5 * hit.normal, hit.frontFace ? 128.0 / 255.0 : 0.0));
+  return hit.t < 5.0 || (!hit.frontFace && hitIsOpaque(rq.closest));
   }
 
 void main() {
@@ -62,15 +45,23 @@ void main() {
   if(batch >= renderCount)
     return;
 
-  const uint  lane  = gl_LocalInvocationIndex;
-  const uvec2 pixel = uvec2(lane % TileSize, lane / TileSize);
-  Ray ray;
-  ray.origin = vec3(renderRequests[batch].xyz) * probeGridStep;
-  ray.dir    = sampleDirection(pixel);
-  ray.invDir = 1.0 / ray.dir;
-  ray.oriDir = -(ray.origin * ray.invDir);
+  const uint lane = gl_LocalInvocationIndex;
+  if(lane == 0u)
+    badHits = 0u;
+  barrier();
 
-  const float depth = traverseBVH2(ray, probeRayDistance);
-  const uint  vhit  = depth < probeRayDistance ? floatBitsToUint(depth) : ProbeMiss;
-  imageStore(visibility, probeTilePixel(batch, pixel, uint(imageSize(visibility).x)), uvec4(vhit));
+  const uvec2 pixel = uvec2(lane % TileSize, lane / TileSize);
+  const uint  tile  = uint(renderRequests[batch].w);
+  const ivec2 dst   = probeTilePixel(tile, pixel, uint(imageSize(gbufDiff).x));
+
+  rayQuerySw rq;
+  const vec3 origin = vec3(renderRequests[batch].xyz) * probeGridStep;
+  rayQueryInitializeSw(rq, origin, 0.0, sampleDirection(pixel), probeRayDistance);
+  rayQueryProceedAlphaTest(rq);
+  if(resolveHit(rq, dst))
+    atomicAdd(badHits, 1u);
+  barrier();
+
+  if(lane == 0u)
+    probes[tile].bits = (probes[tile].bits & ~BAD_BIT) | (badHits > 16u ? BAD_BIT : 0u);
   }

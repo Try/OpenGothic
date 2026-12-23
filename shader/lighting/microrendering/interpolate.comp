@@ -1,0 +1,90 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "samples.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 1, std430) buffer Points { uint numPoints; point points[]; };
+layout(binding = 3) uniform sampler2D gbufDepth;
+layout(binding = 4) uniform sampler2D gbufNorm;
+layout(binding = 5, std430) readonly buffer HashTable { uint hashTable[]; };
+layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
+
+uint findProbe(ivec3 gridPos) {
+  const uint h = probeGridPosHash(gridPos) % uint(hashTable.length());
+  uint id = hashTable[h];
+  for(int i = 0; i < 8 && id != NULL && id <= numProbes && id < probes.length(); ++i) {
+    if(probes[id].pos == gridPos)
+      return id;
+    id = probes[id].pNext;
+    }
+  return NULL;
+  }
+
+float visibility(uint id, vec3 delta) {
+  const float d = length(delta);
+  if(d == 0.0)
+    return 1.0;
+
+  const uvec2 pixel = samplePixel(delta / d);
+  const ivec2 texel = probeTilePixel(id, pixel, uint(textureSize(gbufDepth, 0).x));
+  const float hit   = texelFetch(gbufDepth, texel, 0).r * probeRayDistance;
+  if(hit >= probeRayDistance)
+    return 1.0;
+  return d <= hit ? 1.0 : 0.0;
+  }
+
+bool interpolateCage(vec3 pos, int lod, out mat3x4 sh, out float weight) {
+  probeQuery cage;
+  probeQueryInitialize(cage, pos, lod);
+  const vec3 f = fract(pos / cage.step);
+  bool refine = false;
+  sh = mat3x4(0.0);
+  weight = 0.0;
+  while(probeQueryProceed(cage)) {
+    const float tri = probeCornerWeight(cage, f);
+    if(tri <= 0.0)
+      continue;
+    const uint id = findProbe(probeQueryGridPos(cage));
+    if(id == NULL)
+      continue;
+    if((probes[id].bits & BAD_BIT) != 0u) {
+      refine = true;
+      continue;
+      }
+    const float w = tri * visibility(id, pos - probeQueryWorldPos(cage));
+    if(w <= 0.0)
+      continue;
+    sh += mat3x4(probes[id].sh2R, probes[id].sh2G, probes[id].sh2B) * w;
+    weight += w;
+    }
+  return refine;
+  }
+
+void main() {
+  const uint idx = gl_GlobalInvocationID.x + 1u;
+  if(idx > numPoints || idx >= points.length())
+    return;
+
+  const vec3 pos = vec3(points[idx].pos) * probeGridStep;
+  const int lod = probeGridComputeLodOpt(distance(pos, scene.camPos));
+  mat3x4 sh;
+  float weight;
+  if(interpolateCage(pos, lod, sh, weight) && lod > coreLod) {
+    mat3x4 fineSh;
+    float fineWeight;
+    interpolateCage(pos, lod - 1, fineSh, fineWeight);
+    if(fineWeight > 0.0) {
+      sh = fineSh;
+      weight = fineWeight;
+      }
+    }
+  // Keep SH premultiplied by confidence until final gather.
+  points[idx].sh2R = sh[0];
+  points[idx].sh2G = sh[1];
+  points[idx].sh2B = sh[2];
+  points[idx].weight = weight;
+  }

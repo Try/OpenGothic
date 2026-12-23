@@ -125,6 +125,7 @@ class Renderer final {
     void stashSceneAux    (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
     void drawRayQueryDbg  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void drawSwRtDbg      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawProbesDbg    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawMicrorenderingDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSurfelsDbg   (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
@@ -252,11 +253,13 @@ class Renderer final {
       const uint32_t            maxProbes = atlasDim*atlasDim; // 65536
       Tempest::StorageBuffer    voteTable, hashTable, freeList;
       Tempest::StorageBuffer    allocQueue, reuseBit;
+      const uint32_t            maxPoints = 262144;
+      Tempest::StorageBuffer    points, pointHash;
       Tempest::StorageBuffer    probes;
       Tempest::StorageBuffer    renderQueue;
-      Tempest::StorageBuffer    lightingQueue;
+      Tempest::StorageBuffer    lightTasks;
 
-      Tempest::StorageImage     vbuffer, gbufDiff, gbufNorm;
+      Tempest::StorageImage     gbufDiff, gbufNorm, gbufDepth;
       } microrendering;
 
     struct {

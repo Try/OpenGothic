@@ -18,10 +18,9 @@ class PackedMesh {
     using VertexA       = Resources::VertexA;
 
     enum {
-      MaxVert     = 64,
-      MaxPrim     = 64,
-      MaxInd      = MaxPrim * 3,
-      MaxMeshlets = 16,
+      MaxVert = 64,
+      MaxPrim = 64,
+      MaxInd  = MaxPrim * 3,
       };
 
     enum PkgType {
@@ -35,6 +34,8 @@ class PackedMesh {
       zenkit::Material material;
       size_t           iboOffset = 0;
       size_t           iboLength = 0;
+      size_t           bvhOffset = 0;
+      size_t           bvhLength = 0;
       };
 
     struct Cluster final {
@@ -43,27 +44,27 @@ class PackedMesh {
       };
 
     enum BVH_NodeType : uint32_t {
-      BVH_NullNode = 0x00000000,
-      BVH_BoxNode  = 0x10000000,
-      BVH_Tri1Node = 0x20000000,
-      BVH_Tri2Node = 0x30000000,
+      BVH_NullNode      = 0x00000000,
+      BVH_BoxNode       = 0x10000000,
+      BVH_ObjNode       = 0x20000000,
+      BVH_Tri1Node      = 0x30000000,
+      BVH_Tri2Node      = 0x40000000,
+      BVH_LightNode     = 0x50000000,
+      BVH_Tri2SidedNode = 0x60000000,
       };
 
     struct BVHNode {
-      // Alternative 64-byte BVH node layout, which specifies the bounds of
-      // the children rather than the node itself. This layout is used by
-      // Aila and Laine in their seminal GPU ray tracing paper.
-      Tempest::Vec3 lmin; uint32_t left;
-      Tempest::Vec3 lmax; uint32_t right;
-      Tempest::Vec3 rmin; uint32_t padd0;
-      Tempest::Vec3 rmax; uint32_t padd1;
+      Tempest::Vec3 lmin; uint32_t payload0;
+      Tempest::Vec3 lmax; uint32_t payload1;
+      Tempest::Vec3 rmin; uint32_t payload2;
+      Tempest::Vec3 rmax; uint32_t payload3;
       };
+    static_assert(sizeof(BVHNode) == 64);
 
-    struct Leaf64 {
-      Tempest::Vec3 bbmin; uint32_t ptr;
-      Tempest::Vec3 bbmax; uint32_t padd0;
+    struct ClasRoot {
+      Tempest::Vec3 bbmin, bbmax;
+      uint32_t      offset, size, numBoxes; // Offset and size in uint32_t words.
       };
-    using UVec4 = Tempest::BasicPoint<uint32_t,4>;
 
     std::vector<Vertex>   vertices;
     std::vector<VertexA>  verticesA;
@@ -72,13 +73,11 @@ class PackedMesh {
 
     std::vector<SubMesh>  subMeshes;
     std::vector<Cluster>  meshletBounds;
+    std::vector<uint32_t> bvhData;
+    std::vector<ClasRoot> bvhCLASRoot;
 
     std::vector<uint32_t> verticesId; // only for morph meshes
     bool                  isUsingAlphaTest = true;
-
-    // sw-raytracing
-    std::vector<BVHNode>  bvhNodes;
-    std::vector<UVec4>    bvh8Nodes;
 
     PackedMesh(const zenkit::MultiResolutionMesh& mesh, PkgType type);
     PackedMesh(const zenkit::Mesh& mesh, PkgType type);
@@ -137,6 +136,7 @@ class PackedMesh {
       float         sah  = 0;
       uint32_t      iMax = 0;
       uint32_t      iMin = 0;
+      uint32_t      iOpp = 0;
       uint32_t      prim = 0;
       bool          wnd  = false;
       };
@@ -148,63 +148,25 @@ class PackedMesh {
       uint32_t      ibo[4] = {};
       uint32_t      prim0 = 0;
       uint32_t      prim1 = 0xFFFFFFFF;
+      bool          twoSided = false;
       };
 
-    struct Block {
-      Tempest::Vec3 bbmin;
-      Tempest::Vec3 bbmax;
-      Fragment*     frag = nullptr;
-      size_t        size = 0;
-      };
-
-    struct CWBVH8 {
-      float    p[3];
-      uint8_t  e[3], imask;
-
-      uint32_t pNodes      = 0;
-      uint32_t pPrimitives = 0;
-      uint8_t  meta  [8]   = {};
-
-      uint8_t  qmin_x[8] = {};
-      uint8_t  qmax_x[8] = {};
-      uint8_t  qmin_y[8] = {};
-      uint8_t  qmax_y[8] = {};
-      uint8_t  qmin_z[8] = {};
-      uint8_t  qmax_z[8] = {};
-      };
-    static_assert(sizeof(CWBVH8)==80);
+    struct ClasPacket;
 
     bool   addTriangle(Meshlet& dest, const zenkit::Mesh* mesh, const zenkit::SubMesh* proto_mesh, size_t id);
 
     void   packPhysics(const zenkit::Mesh& mesh, PkgType type);
 
-    // bvh common
+    // bvh
     static void quadAddPrim(Fragment& f, const zenkit::Mesh& shp, uint32_t prim0, uint32_t prim1, uint32_t iMin, uint32_t iMax);
-    static auto packQuads(const zenkit::Mesh& mesh) -> std::vector<PackedMesh::Fragment>;
+    static auto packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t count) -> std::vector<Fragment>;
 
-    static auto findNodeSplit(const Fragment* frag, size_t size, const bool useSah) -> std::pair<uint32_t, float>;
-    static auto findNodeSplitSah(Fragment* frag, size_t size) -> std::pair<uint32_t, bool>;
-    static void packBlocks(Block* out, uint32_t& outSz, uint8_t destSz, Fragment* frag, size_t size);
-    static void computeBbox(Tempest::Vec3& bbmin, Tempest::Vec3& bbmax, const Fragment* frag, size_t size);
-    void        packBVH(const zenkit::Mesh& mesh);
-
-    // bvh2
-    void     packBVH2(const zenkit::Mesh& mesh);
-    uint32_t packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& nodes, Fragment* frag, size_t size, size_t parentSz);
-
-    // cwbvh8
-    void     packCWBVH8(const zenkit::Mesh& mesh);
-    CWBVH8   packCWBVH8(const zenkit::Mesh& mesh, std::vector<UVec4>& nodes, Fragment* frag, size_t size);
-
-    CWBVH8   packCWBVH8(const zenkit::Mesh& mesh, std::vector<UVec4>& nodes,
-                        const std::vector<uint32_t>& ibo, Fragment* frag, size_t size);
-    void     packCW8Blocks(Block* out, uint32_t& outSz, const zenkit::Mesh& mesh, std::vector<UVec4>& nodes,
-                           Fragment* frag, size_t size, uint8_t depth);
-    CWBVH8   nodeFromBlocks(Block* block);
-    void     orderBlocks(Block* block, const uint32_t numBlocks, const Tempest::Vec3 bbmin, const Tempest::Vec3 bbmax);
+    void packCLAS(const zenkit::Mesh& mesh, Fragment* frag, size_t size);
+    void emitCLAS(const BVHNode* nodes, uint32_t ptr, const Tempest::Vec3& lo, const Tempest::Vec3& hi);
+    static uint32_t packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& nodes, Fragment* frag, size_t size);
 
     //
-    void   packMeshletsLnd(const zenkit::Mesh& mesh);
+    void   packMeshletsLnd(const zenkit::Mesh& mesh, bool buildClas);
     void   packMeshletsObj(const zenkit::MultiResolutionMesh& mesh, PkgType type,
                            const std::vector<SkeletalData>* skeletal);
 
@@ -216,4 +178,3 @@ class PackedMesh {
     void   dbgUtilization(const std::vector<Meshlet>& meshlets);
     void   dbgMeshlets(const zenkit::Mesh& mesh, const std::vector<Meshlet*>& meshlets);
   };
-

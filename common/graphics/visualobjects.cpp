@@ -1,9 +1,12 @@
 #include "visualobjects.h"
 
 #include <Tempest/Log>
+#include <algorithm>
+#include <cstring>
 #include <cassert>
 
 #include "graphics/mesh/submesh/animmesh.h"
+#include "graphics/mesh/submesh/bvhpartition.h"
 #include "gothic.h"
 
 using namespace Tempest;
@@ -276,8 +279,9 @@ VisualObjects::Item VisualObjects::get(const AnimMesh& mesh, const Material& mat
   return Item(*this, id);
   }
 
-VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& mat,
-                                       size_t iboOff, size_t iboLen, const PackedMesh::Cluster* cluster,
+VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& mat, size_t iboOff, size_t iboLen,
+                                       const PackedMesh::Cluster* cluster, const uint32_t* bvhData,
+                                       const PackedMesh::ClasRoot* clasRoot, size_t clasRootNum,
                                        DrawCommands::Type type) {
   // return Item();
   // 64x64 meshlets
@@ -299,6 +303,36 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
 
   if(obj.isEmpty())
     return Item(); // null command
+
+  if(clasRootNum > 0) {
+    if(clasData.empty())
+      clasData.resize(16); // Reserve the traversal root at slot zero.
+    const auto  bucket = obj.bucketId.toInt() | (obj.bucketId->flags() << 16);
+    const auto  base   = uint32_t(clasData.size());
+    const auto  first  = clasRoot[0].offset;
+    const auto& last   = clasRoot[clasRootNum - 1];
+    clasData.insert(clasData.end(), bvhData + first, bvhData + last.offset + last.size);
+    for(size_t i=0; i<clasRootNum; ++i) {
+      const auto& c      = clasRoot[i];
+      const auto  offset = base + (c.offset - first);
+      const auto  root   = offset / 4; // GPU addresses are in uvec4 slots.
+      tlasLeaves.push_back({(c.bbmin+c.bbmax)*0.5f,c.bbmin,c.bbmax,root | PackedMesh::BVH_ObjNode});
+      auto*       packet = clasData.data() + offset;
+      packet[1]          = bucket;
+      // Relocate box references only. Triangle runs remain packet-relative.
+      if(c.numBoxes > 0)
+        packet[0] += root;
+      for(uint32_t j=0; j<c.numBoxes; ++j) {
+        for(uint32_t k=0; k<2; ++k) {
+          auto& child = packet[4 + 16 * j + 4 * k + 3];
+          if((child & 0xF0000000u) == PackedMesh::BVH_BoxNode)
+            child += root;
+          }
+        }
+      }
+    tlasDirty = true;
+    }
+
   updateRtAs(id);
   return Item(*this, id);
   }
@@ -465,7 +499,38 @@ void VisualObjects::prepareGlobals(Encoder<CommandBuffer>& enc, uint8_t fId) {
   bucketsMem.commit(enc, fId);
   }
 
+uint32_t VisualObjects::buildTlas(TlasLeaf* leaves, size_t count) {
+  PackedMesh::BVHNode node = {};
+  if(count==1) {
+    node.lmin        = leaves->bbmin;
+    node.lmax        = leaves->bbmax;
+    node.payload0    = leaves->root;
+    } else {
+    const auto block = BvhPartition<TlasLeaf>::split(leaves, count);
+    node.lmin        = block[0].bbmin;
+    node.lmax        = block[0].bbmax;
+    node.rmin        = block[1].bbmin;
+    node.rmax        = block[1].bbmax;
+    node.payload0    = block[0].size == 1 ? block[0].frag->root : buildTlas(block[0].frag, block[0].size);
+    node.payload1    = block[1].size == 1 ? block[1].frag->root : buildTlas(block[1].frag, block[1].size);
+    }
+
+  const auto base = count == tlasLeaves.size() ? 0u : uint32_t(clasData.size());
+  if(base != 0)
+    clasData.resize(base + 16);
+  std::memcpy(clasData.data() + base, &node, sizeof(node));
+  return PackedMesh::BVH_BoxNode | (base / 4);
+  }
+
 void VisualObjects::preFrameUpdate() {
+  if(tlasDirty) {
+    const auto end = clasData.size();
+    buildTlas(tlasLeaves.data(), tlasLeaves.size());
+    swTlasGpu = Resources::ssbo(clasData.data(), clasData.size() * sizeof(uint32_t));
+    clasData.resize(end);
+    tlasDirty = false;
+    }
+
   preFrameUpdateWind();
   preFrameUpdateMorph();
   }
@@ -734,4 +799,3 @@ void VisualObjects::dbgDrawBBox(Tempest::Painter& p, Tempest::Vec2 wsz, const Ca
   p.drawRect(int(aabb.x), int(aabb.y), int(aabb.z-aabb.x), int(aabb.w-aabb.y));
   */
   }
-

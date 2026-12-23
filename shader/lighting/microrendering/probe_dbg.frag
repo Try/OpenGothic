@@ -10,6 +10,7 @@
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
 layout(binding = 3) uniform sampler2D gbufDiff;
 layout(binding = 4) uniform sampler2D skyLut;
+layout(binding = 5, std430) readonly buffer Points { uint numPoints; point points[]; };
 layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
 layout(push_constant, std140) uniform Push { int viewMode; };
 
@@ -34,7 +35,7 @@ void main() {
 
   if(viewMode == 0) {
     const uvec2 pixel = samplePixel(normalize(direction));
-    const uint  tile  = probes[surfaceIndex].gbuffer;
+    const uint  tile  = surfaceIndex;
     const ivec2 texel = probeTilePixel(tile, pixel, uint(textureSize(gbufDiff, 0).x));
     const vec4  data  = texelFetch(gbufDiff, texel, 0);
     vec3 color = data.rgb;
@@ -46,7 +47,23 @@ void main() {
     return;
     }
 
+  const vec4 disabled = vec4(0.6, 0.0, 1.0, 1.0);
   const vec4 basis = probeSh2Basis(direction);
+  if(viewMode == 1) {
+    const point p = points[surfaceIndex];
+    if(p.weight <= 0.0) {
+      outColor = disabled;
+      return;
+      }
+    const vec3 sh = vec3(dot(p.sh2R, basis), dot(p.sh2G, basis), dot(p.sh2B, basis));
+    const vec3 color = max(sh / p.weight, vec3(0));
+    outColor = vec4(color * scene.exposure, 1.0);
+    return;
+    }
+  if((probes[surfaceIndex].bits & BAD_BIT) != 0u) {
+    outColor = disabled;
+    return;
+    }
   const vec3 color = vec3(dot(probes[surfaceIndex].sh2R, basis),
                           dot(probes[surfaceIndex].sh2G, basis),
                           dot(probes[surfaceIndex].sh2B, basis));

@@ -1,0 +1,56 @@
+#version 450
+
+#extension GL_EXT_control_flow_attributes : enable
+#extension GL_GOOGLE_include_directive    : enable
+
+#include "microrendering.glsl"
+
+#include "scene.glsl"
+#include "common.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(binding = 0, std140) uniform UboScene {
+  SceneDesc scene;
+  };
+layout(binding = 2) uniform usampler2D gbufNormal;
+layout(binding = 3) uniform sampler2D  depth;
+layout(binding = 4, std430) buffer b4 { uint voteTable[]; };
+layout(binding = 5, std430) buffer PointHash { uint pointHash[]; };
+layout(binding = 6, std430) buffer Points { uint numPoints; point points[]; };
+
+ivec3 constructPoint(ivec2 fragCoord, int dirId, int lod) {
+  const float z       = texelFetch(depth, fragCoord, 0).x;
+  const vec3  norm    = normalFetch(gbufNormal, fragCoord);
+  const vec3  basePos = probeWorldPos(scene, fragCoord, z, norm);
+  probeQuery pq;
+  probeQueryInitialize(pq, basePos, lod);
+  probeQueryProceed(pq, dirId);
+  return probeQueryGridPos(pq);
+  }
+
+void main() {
+  const uint id          = gl_GlobalInvocationID.x;
+  const ivec2 screenSize = ivec2(textureSize(depth,0));
+
+  if(id >= voteTable.length())
+    return;
+
+  const uint vote = voteTable[id];
+  if(vote == 0u)
+    return;
+
+  voteTable[id] = 0u;
+  const int lod = requestLod(vote);
+
+  const uint idx = atomicAdd(numPoints, 1u) + 1u;
+  if(idx >= points.length())
+    return;
+
+  const uint pixel = requestPixel(vote);
+  const ivec2 frag = ivec2(pixel % uint(screenSize.x), pixel / uint(screenSize.x));
+  const ivec3 pos = constructPoint(frag, int(vote & 7u), lod);
+  const uint h = probeGridPosHash(pos) % pointHash.length();
+  points[idx].pos = pos;
+  points[idx].pNext = atomicExchange(pointHash[h], idx);
+  }

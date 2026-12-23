@@ -4,9 +4,24 @@
 
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before editing, including the [C++ formatting rules and example](CONTRIBUTING.md#c-formatting).
 - Keep patches small and focused on a single bug or feature.
+- Never declare descriptors in any header file, including shared GLSL includes. Declare shader bindings in the shader entry point files.
+- Never use `atomicCompSwap` in shaders. It is broken on some GPUs.
+- Use `#ifndef NAME` for include guards. For other macro checks, use `#if defined(NAME)` and `#if !defined(NAME)`.
+- After `#version`, use the following GLSL section order and separate sections with a blank line.
+  1. Defines
+  2. Extensions
+  3. Includes
+  4. Global shader layouts, including workgroup size
+  5. Constants
+  6. Descriptors
+  7. Late includes
+  8. Varyings
+  9. Fragment shader outputs
+  10. Code
+- In compute shaders, place workgroup-dependent constants such as `const uint NumThreads = gl_WorkGroupSize.x*gl_WorkGroupSize.y*gl_WorkGroupSize.z;` in the constants section.
 - Prefer private nested types for helper classes used by a single parent class.
 - Avoid nesting a struct inside an already nested type. Declare the helper alongside that type in the enclosing class.
-- Declare translation-unit-private functions at file scope with `static`.
+- Declare translation-unit-private functions at file scope with `static` before any class method definitions.
 - Avoid recursive lambdas. Use a named function for recursive traversal.
 - Use existing constants directly at the point of use. Avoid local `constexpr` aliases that only rename them.
 - In UI code, include the headers for the UI controls you use directly.

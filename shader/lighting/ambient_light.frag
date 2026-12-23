@@ -24,6 +24,12 @@ layout(binding  = 4) uniform sampler2D  ssao;
 #endif
 
 #if defined(MICRORENDERING)
+#include "lighting/microrendering/microrendering.glsl"
+
+layout(binding = 5, std430) readonly buffer HashTable { uint hashTable[]; };
+layout(binding = 6, std430) readonly buffer Points { uint numPoints; point points[]; };
+layout(binding = 7) uniform sampler2D depth;
+
 vec3 skyIrradiance(vec3 n);
 #include "lighting/microrendering/final_gather.glsl"
 #endif
@@ -64,17 +70,16 @@ vec3 luminance(ivec2 fragCoord, vec3 norm) {
 #if defined(SURFEL_GI)
   vec3 ambient = textureLod(surfGi, uv, 0).rgb;
   return ambient;
+#elif defined(MICRORENDERING)
+  vec3 ambient = finalGather(fragCoord, norm);
+  return ambient;
 #else
   vec3 ambient = scene.ambient;
-#if defined(MICRORENDERING)
-  vec3 indirect = finalGather(fragCoord, norm);
-#else
-  vec3 indirect = skyIrradiance(norm);
-#endif
+  vec3 sky     = skyIrradiance(norm);
 
   vec3 ret  = vec3(0);
   ret += ambient;
-  ret += indirect*0.8;
+  ret += sky*0.8;
   ret += (norm.y*0.25+0.75) * NightAmbient * Fd_Lambert;
   return ret;
 #endif

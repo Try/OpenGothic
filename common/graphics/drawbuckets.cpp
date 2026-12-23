@@ -15,6 +15,19 @@ static size_t roundup(size_t i) {
   return i;
   };
 
+uint32_t DrawBuckets::Bucket::flags() const {
+  uint32_t ret = 0;
+  if(staticMesh!=nullptr && staticMesh->morph.anim!=nullptr)
+    ret |= BK_MORPH;
+  if(animMesh!=nullptr)
+    ret |= BK_SKIN;
+  if(mat.alpha==Material::Solid)
+    ret |= BK_SOLID;
+  if(mat.alpha==Material::Water)
+    ret |= BK_WATER;
+  return ret;
+  }
+
 DrawBuckets::Id::Id(DrawBuckets* owner, size_t id):owner(owner), id(uint16_t(id)) {
   }
 
@@ -127,25 +140,19 @@ bool DrawBuckets::commit(Encoder<CommandBuffer>& cmd, uint8_t fId) {
     bx.waveMaxAmplitude   = i.mat.waveMaxAmplitude;
     bx.alphaWeight        = i.mat.alphaWeight;
     bx.envMapping         = i.mat.envMapping;
+    bx.flags              = i.flags();
     if(i.staticMesh!=nullptr) {
       auto& bbox    = i.staticMesh->bbox.bbox;
       bx.bboxRadius = i.staticMesh->bbox.rConservative;
       bx.bbox[0]    = Vec4(bbox[0].x,bbox[0].y,bbox[0].z,0.f);
       bx.bbox[1]    = Vec4(bbox[1].x,bbox[1].y,bbox[1].z,0.f);
-      if(i.staticMesh->morph.anim!=nullptr)
-        bx.flags |= BK_MORPH;
       }
     else if(i.animMesh!=nullptr) {
       auto& bbox    = i.animMesh->bbox.bbox;
       bx.bboxRadius = i.animMesh->bbox.rConservative;
       bx.bbox[0]    = Vec4(bbox[0].x,bbox[0].y,bbox[0].z,0.f);
       bx.bbox[1]    = Vec4(bbox[1].x,bbox[1].y,bbox[1].z,0.f);
-      bx.flags     |= BK_SKIN;
       }
-    if(i.mat.alpha==Material::Solid)
-      bx.flags |= BK_SOLID;
-    if(i.mat.alpha==Material::Water)
-      bx.flags |= BK_WATER;
     bucket.push_back(bx);
     }
 
