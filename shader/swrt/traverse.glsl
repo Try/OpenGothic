@@ -72,7 +72,12 @@ void considerHit(inout HitResult closest, HitResult hit, vec3 dir, float tMin) {
   if(hit.t < tMin || hit.t >= closest.t)
     return;
   const uint bucket = topLevelAS.data[hit.packet].y;
-  if((bucket & (1u << 16)) == 0u) {
+  const uint flags  = bucket >> 16;
+
+  if(flags==BK_WATER)
+    return;
+
+  if((flags&BK_SOLID) == 0) {
     vec3 normal;
     vec2 uv;
     hitAttributes(hit, dir, normal, uv);

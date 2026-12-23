@@ -307,7 +307,7 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
   if(clasRootNum > 0) {
     if(clasData.empty())
       clasData.resize(16); // Reserve the traversal root at slot zero.
-    const auto  bucket = obj.bucketId.toInt() | (uint32_t(obj.bucketId->mat.alpha == Material::Solid) << 16);
+    const auto  bucket = obj.bucketId.toInt() | (obj.bucketId->flags() << 16);
     const auto  base   = uint32_t(clasData.size());
     const auto  first  = clasRoot[0].offset;
     const auto& last   = clasRoot[clasRootNum - 1];
