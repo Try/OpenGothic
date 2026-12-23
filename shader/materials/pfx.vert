@@ -119,6 +119,10 @@ vec4 processVertex(out Varyings shOut, in Vertex v, uint instanceId, uint vboOff
 
       v.uv.x = dxQ[vboOffset]+0.5;
       v.uv.y = 1.0-(tA + (dyQ[vboOffset]+0.5)*(tB-tA));
+
+      // spell beams: the texture runs along the segment, not across it
+      if(bitfieldExtract(v.bits0, 6, 1)!=0)
+        v.uv = v.uv.yx;
       }
     else if(visOrientation==PfxOrientationVelocity3d) {
       float ldir = length(v.dir);

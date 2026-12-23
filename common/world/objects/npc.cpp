@@ -3227,11 +3227,34 @@ void Npc::extendSpellChain() {
   next->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
   }
 
+void Npc::updateSpellBeam() {
+  if(spellChain.empty())
+    return;
+
+  auto active = invent.getItem(currentSpellCast);
+  if(active==nullptr || !active->isSpellOrRune())
+    return;
+
+  const VisualFx* vfx = owner.script().spellVfx(active->spellId());
+  if(vfx==nullptr)
+    return;
+
+  if(spellBeam.isEmpty())
+    spellBeam = owner.addPfxView(Gothic::inst().loadBeamFx(*vfx));
+
+  std::vector<Vec3> joints = {mapBone(vfx->emTrjOriginNode)};
+  for(auto i:spellChain)
+    if(!i->isDown())
+      joints.push_back(i->centerPosition());
+  spellBeam.setBeam(joints);
+  }
+
 void Npc::stopSpellChain() {
   for(auto i:spellChain)
     if(!i->isDown())
       i->perceptionProcess(*this,nullptr,0,PERC_ASSESSSTOPMAGIC);
   spellChain.clear();
+  spellBeam = PfxEmitter();
   }
 
 void Npc::stopSpellTargetEffect() {
@@ -4064,6 +4087,8 @@ bool Npc::tickCast(uint64_t dt) {
 
   if(active==nullptr)
     return false;
+
+  updateSpellBeam();
 
   if(bodyStateMasked()!=BS_CASTING)
     return true;

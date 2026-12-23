@@ -1,5 +1,6 @@
 #pragma once
 
+#include "world/objects/pfxemitter.h"
 #include "graphics/mesh/pose.h"
 #include "graphics/mesh/animation.h"
 #include "graphics/meshobjects.h"
@@ -411,6 +412,7 @@ class Npc final {
     void      startSpellTargetEffect(bool assessMagic);
     void      stopSpellTargetEffect();
     void      extendSpellChain();
+    void      updateSpellBeam();
     void      stopSpellChain();
     void      takeDamage(Npc& other, const Bullet* b);
     void      takeDamage(Npc& other, const Bullet* b, const VisualFx* vfx, int32_t splId);
@@ -599,6 +601,7 @@ class Npc final {
     Npc*                           spellEffectTarget   = nullptr;
     const VisualFx*                spellEffectTargetFx = nullptr;
     std::vector<Npc*>              spellChain;
+    PfxEmitter                     spellBeam;
 
     // transform-backshape
     struct TransformBack;
