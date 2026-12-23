@@ -433,9 +433,9 @@ Focus World::findFocus(const Npc &pl, const Focus& def) {
   auto  collType = TARGET_TYPE_ALL;
   auto& policy   = searchPolicy(pl,collAlgo,collType,opt);
 
-  WorldObjects::SearchOpt optNpc {policy.npc_range1,  policy.npc_range2,  policy.npc_azi,  collAlgo, collType, opt};
-  WorldObjects::SearchOpt optMob {policy.mob_range1,  policy.mob_range2,  policy.mob_azi,  collAlgo};
-  WorldObjects::SearchOpt optItm {policy.item_range1, policy.item_range2, policy.item_azi, collAlgo, collType};
+  WorldObjects::SearchOpt optNpc {policy.npc_range1,  policy.npc_range2,  policy.npc_azi,  policy.npc_elevdo,  policy.npc_elevup,  collAlgo, collType, opt};
+  WorldObjects::SearchOpt optMob {policy.mob_range1,  policy.mob_range2,  policy.mob_azi,  policy.mob_elevdo,  policy.mob_elevup,  collAlgo};
+  WorldObjects::SearchOpt optItm {policy.item_range1, policy.item_range2, policy.item_azi, policy.item_elevdo, policy.item_elevup, collAlgo, collType};
 
   if(pl.weaponState()==WeaponState::NoWeapon) {
     // used only for dialogs it seems
@@ -493,7 +493,7 @@ bool World::testFocusNpc(Npc* def) {
   auto  collType = TARGET_TYPE_ALL;
   auto& policy   = searchPolicy(*npcPlayer,collAlgo,collType,opt);
 
-  WorldObjects::SearchOpt optNpc{policy.npc_range1, policy.npc_range2, policy.npc_azi, collAlgo, collType, opt};
+  WorldObjects::SearchOpt optNpc{policy.npc_range1, policy.npc_range2, policy.npc_azi, policy.npc_elevdo, policy.npc_elevup, collAlgo, collType, opt};
   return wobj.testFocusNpc(*npcPlayer,def,optNpc);
   }
 
