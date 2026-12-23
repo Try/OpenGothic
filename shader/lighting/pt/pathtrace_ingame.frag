@@ -8,7 +8,6 @@
 #define PT_INGAME
 
 #include "lighting/rt/rt_common.glsl"
-#include "lighting/pt/pathtrace_common.glsl"
 #include "lighting/lightstree/lights_common.glsl"
 #include "lighting/tonemapping.glsl"
 #include "scene.glsl"
@@ -54,6 +53,7 @@ layout(binding = 12, std140) readonly buffer Bbo {
   };
 
 #include "water/gerstner_wave.glsl"
+#include "lighting/pt/pathtrace_common.glsl"
 vec3 skyIrradiance(vec3 n) {
   ivec3 d;
   d.x = n.x>=0 ? 1 : 0;

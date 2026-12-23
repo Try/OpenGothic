@@ -104,8 +104,26 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
   const vec3  nr2    = pullNormal(hit.vboId,index.z);
 
   const vec3  b      = hit.baryCoord;
-  const vec2  uv     = (b.x*uv0 + b.y*uv1 + b.z*uv2);
+  vec2  uv     = (b.x*uv0 + b.y*uv1 + b.z*uv2);
   vec3        norm   = (b.x*nr0 + b.y*nr1 + b.z*nr2);
+
+  #ifdef PT_INGAME
+  ivec2 texAniMapDirPeriod = bucket[hit.bucketId].texAniMapDirPeriod;
+
+   vec2 texAnim = vec2(0);
+  {
+    // FIXME: this not suppose to run for every-single material
+    if(texAniMapDirPeriod.x!=0) {
+      uint fract = scene.tickCount32 % abs(texAniMapDirPeriod.x);
+      texAnim.x  = float(fract)/float(texAniMapDirPeriod.x);
+      }
+    if(texAniMapDirPeriod.y!=0) {
+      uint fract = scene.tickCount32 % abs(texAniMapDirPeriod.y);
+      texAnim.y  = float(fract)/float(texAniMapDirPeriod.y);
+      }
+  }
+  uv = uv + texAnim;
+  #endif
 
   const mat3x3 matrix = mat3x3(rayQueryGetIntersectionObjectToWorldEXT(rayQuery, true));
   norm = normalize(matrix*norm);
