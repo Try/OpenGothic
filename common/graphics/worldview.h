@@ -85,6 +85,7 @@ class WorldView {
 
     const SceneGlobals& sceneGlobals() const { return sGlobal; }
     const Sky&          sky() const { return gSky; }
+    auto                landscapeBvh() const -> const Tempest::StorageBuffer& { return visuals.landscapeBvh(); }
     const Landscape&    landscape() const { return land; }
     const LightGroup&   lights() const { return gLights; }
     const DrawClusters& clusters() const;

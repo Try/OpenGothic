@@ -6,7 +6,6 @@
 
 const uint TileSize       = 16u;
 const uint SamplesPerTile = TileSize * TileSize;
-const uint ProbeMiss      = 0xFFFFFFFFu;
 
 ivec2 probeTilePixel(uint tile, uvec2 pixel, uint width) {
   const uint tilesPerRow = width / TileSize;

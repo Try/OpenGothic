@@ -13,8 +13,6 @@ class Landscape final {
   public:
     Landscape(VisualObjects& visual, const PackedMesh& wmesh);
 
-    const Tempest::StorageBuffer& bvh() const { return bvhNodes; }
-
   private:
     using Item = VisualObjects::Item;
 
@@ -25,6 +23,4 @@ class Landscape final {
     std::vector<Block>     blocks;
     StaticMesh             mesh;
     Tempest::StorageBuffer meshletDesc;
-
-    Tempest::StorageBuffer bvhNodes;
   };

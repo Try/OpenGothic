@@ -1,7 +1,11 @@
 #include "packedmesh.h"
+#include "bvhpartition.h"
 
 #include <Tempest/Application>
 #include <Tempest/Log>
+#include <array>
+#include <bit>
+#include <cstring>
 #include <cassert>
 #include <fstream>
 #include <algorithm>
@@ -10,6 +14,24 @@
 #include "graphics/shaders.h"
 
 using namespace Tempest;
+
+static uint32_t packHalf(float value) {
+  const uint32_t bits = std::bit_cast<uint32_t>(value);
+  const uint32_t sign = (bits >> 16) & 0x8000u;
+  const uint32_t mag  = bits & 0x7FFFFFFFu;
+  if(mag >= 0x47800000u)
+    return sign | 0x7C00u;
+  if(mag < 0x38800000u) {
+    // At 0.5 the float mantissa step matches the half subnormal step.
+    const float rounded = std::bit_cast<float>(mag) + 0.5f;
+    return sign | (std::bit_cast<uint32_t>(rounded) - 0x3F000000u);
+    }
+  return sign | ((mag - 0x38000000u + 0xFFFu + ((mag >> 13) & 1u)) >> 13);
+  }
+
+static uint32_t packHalf2x16(zenkit::Vec2 v) {
+  return packHalf(v.x) | (packHalf(v.y) << 16);
+  }
 
 static uint64_t mkUInt64(uint32_t a, uint32_t b) {
   return (uint64_t(a)<<32) | uint64_t(b);
@@ -43,18 +65,110 @@ static bool isVisuallySame(const zenkit::Material& a, const zenkit::Material& b)
     a.default_mapping              == b.default_mapping;
   }
 
-static float areaOf(const Vec3 sahMin, const Vec3 sahMax) {
-  auto sz = sahMax - sahMin;
-  return 2*(sz.x*sz.y + sz.x*sz.z + sz.y*sz.z);
-  }
-
 static float areaOf(const Vec3 sz) {
   return 2*(sz.x*sz.y + sz.x*sz.z + sz.y*sz.z);
   }
 
-static uint32_t floatBitsToUint(float f) {
-  return reinterpret_cast<uint32_t&>(f);
-  }
+struct PackedMesh::ClasPacket {
+  static constexpr uint32_t MaxElements = 512 / sizeof(Tempest::IVec4);
+
+  const PackedMesh::BVHNode* src;
+  BVHNode                    boxes[3];
+  Tempest::IVec4             vectors[MaxElements];
+  uint32_t                   triangles[MaxElements * 4];
+  uint32_t                   numBoxes = 0, numVectors = 0, numTriangles = 0;
+
+  uint32_t size() const {
+    return 1 + 4 * numBoxes + (numTriangles + 3) / 4 + numVectors;
+    }
+
+  uint32_t addVector(const Tempest::IVec4& v) {
+    for(uint32_t i = 0; i < numVectors; ++i)
+      if(vectors[i] == v)
+        return i + 1;
+    if(numVectors == MaxElements)
+      return 0;
+    vectors[numVectors++] = v;
+    return numVectors;
+    }
+
+  bool collect(uint32_t ptr) {
+    const auto  type = ptr & 0xF0000000u;
+    const auto& n    = src[ptr & 0x0FFFFFFFu];
+    if(type == PackedMesh::BVH_BoxNode)
+      return collect(n.payload0) && collect(n.payload1);
+
+    const auto v = std::bit_cast<std::array<Tempest::IVec4, 4>>(n);
+    const auto a = addVector(v[0]);
+    const auto b = addVector(v[1]);
+    const auto c = addVector(v[2]);
+    const auto d = type == PackedMesh::BVH_Tri1Node ? 0u : addVector(v[3]);
+    if(numTriangles + 2 > MaxElements * 4)
+      return false;
+    // The fourth byte points to the reverse UV triplet, or zero for a single side.
+    const uint32_t back       = type == PackedMesh::BVH_Tri2SidedNode ? d : 0u;
+    triangles[numTriangles++] = a | (b << 8) | (c << 16) | (back << 24);
+    if(type == PackedMesh::BVH_Tri2Node)
+      triangles[numTriangles++] = a | (c << 8) | (d << 16);
+    return size() <= MaxElements;
+    }
+
+  uint32_t build(uint32_t ptr, uint32_t depth) {
+    const auto& n = src[ptr & 0x0FFFFFFFu];
+    if(depth < 2 && (ptr & 0xF0000000u) == PackedMesh::BVH_BoxNode) {
+      // Collapse overlapping children when both cover most of their parent's area.
+      auto area = [](Vec3 d) { return d.x*d.y + d.y*d.z + d.z*d.x; };
+      const Vec3 lo(std::min(n.lmin.x, n.rmin.x), std::min(n.lmin.y, n.rmin.y), std::min(n.lmin.z, n.rmin.z));
+      const Vec3 hi(std::max(n.lmax.x, n.rmax.x), std::max(n.lmax.y, n.rmax.y), std::max(n.lmax.z, n.rmax.z));
+      if(area(n.lmax-n.lmin) + area(n.rmax-n.rmin) < 1.5f * area(hi-lo)) {
+        const auto i   = numBoxes++;
+        auto&      box = boxes[i];
+        box            = n;
+        box.payload0   = build(n.payload0, depth + 1);
+        if(box.payload0 == 0)
+          return 0;
+        box.payload1 = build(n.payload1, depth + 1);
+        if(box.payload1 == 0)
+          return 0;
+        return PackedMesh::BVH_BoxNode | (1 + 4 * i);
+        }
+      }
+
+    const auto first = numTriangles;
+    if(!collect(ptr))
+      return 0;
+    return PackedMesh::BVH_Tri1Node | ((numTriangles - first) << 8) | first;
+    }
+
+  void emit(std::vector<uint32_t>& dst, uint32_t root) const {
+    // Header, boxes, padded triangle words, then origin/edge vectors.
+    uint32_t packet[MaxElements * 4] = {};
+    const auto tri = 4 + 16 * numBoxes;
+    const auto vec = (tri + numTriangles + 3) / 4;
+    auto relocate = [tri](uint32_t ptr) {
+      // Box slots are relocated on upload. Triangle runs use packet-relative words.
+      return (ptr & 0xF0000000u) == BVH_BoxNode ? ptr : ptr + tri;
+      };
+
+    packet[0] = relocate(root);
+    for(uint32_t i=0; i<numBoxes; ++i) {
+      auto box     = boxes[i];
+      box.payload0 = relocate(box.payload0);
+      box.payload1 = relocate(box.payload1);
+      std::memcpy(packet + 4 + 16 * i, &box, sizeof(box));
+      }
+    for(uint32_t i=0; i<numTriangles; ++i) {
+      const uint32_t t = triangles[i];
+      // One-based vector indices reserve zero for absent reverse UVs.
+      packet[tri + i] = t + (vec - 1) * ((t >> 24) ? 0x01010101u : 0x00010101u);
+      }
+    std::memcpy(packet + vec * 4, vectors, numVectors * sizeof(Tempest::IVec4));
+
+    const auto base = dst.size();
+    dst.resize(base + size() * 4);
+    std::memcpy(dst.data() + base, packet, size() * sizeof(Tempest::IVec4));
+    }
+  };
 
 struct PackedMesh::PrimitiveHeap {
   using value_type = std::pair<uint64_t,uint32_t>;
@@ -406,16 +520,9 @@ void PackedMesh::Meshlet::merge(const Meshlet& other) {
 
 
 PackedMesh::PackedMesh(const zenkit::Mesh& mesh, PkgType type) {
-  if(type==PK_VisualLnd && (Shaders::options().doSoftwareRT || Shaders::isGi3Supported())) {
-    packBVH(mesh);
-    }
-
-  if(type==PK_VisualLnd) {
-    // dbgMesh(mesh);
-    }
-
   if(type==PK_VisualLnd || type==PK_Visual) {
-    packMeshletsLnd(mesh);
+    const bool buildClas = (type == PK_VisualLnd && (Shaders::options().doSoftwareRT || Shaders::isGi3Supported()));
+    packMeshletsLnd(mesh, buildClas);
     computeBbox();
     return;
     }
@@ -552,9 +659,36 @@ void PackedMesh::packPhysics(const zenkit::Mesh& mesh, PkgType type) {
     }
   }
 
-void PackedMesh::packBVH(const zenkit::Mesh& mesh) {
-  packBVH2(mesh);
-  // packCWBVH8(mesh);
+void PackedMesh::packCLAS(const zenkit::Mesh& mesh, Fragment* frag, size_t size) {
+  // Limit the temporary tree before splitting it into 512-byte packets.
+  if(size > 64) {
+    for(auto& b : BvhPartition<Fragment>::split(frag, size))
+      packCLAS(mesh, b.frag, b.size);
+    return;
+    }
+
+  Vec3 lo, hi;
+  BvhPartition<Fragment>::computeBbox(lo, hi, frag, size);
+  std::vector<BVHNode> nodes;
+  nodes.reserve(2 * size - 1);
+  const auto root = packBVH2(mesh, nodes, frag, size);
+  emitCLAS(nodes.data(), root, lo, hi);
+  }
+
+void PackedMesh::emitCLAS(const BVHNode* nodes, uint32_t ptr, const Vec3& lo, const Vec3& hi) {
+  ClasPacket packet;
+  packet.src      = nodes;
+  const auto root = packet.build(ptr, 0);
+  if(root != 0) {
+    bvhCLASRoot.push_back({lo, hi, uint32_t(bvhData.size()), packet.size()*4, packet.numBoxes});
+    packet.emit(bvhData, root);
+    return;
+    }
+
+  assert((ptr & 0xF0000000u) == BVH_BoxNode);
+  const auto& n = nodes[ptr & 0x0FFFFFFFu];
+  emitCLAS(nodes, n.payload0, n.lmin, n.lmax);
+  emitCLAS(nodes, n.payload1, n.rmin, n.rmax);
   }
 
 void PackedMesh::quadAddPrim(Fragment& f, const zenkit::Mesh& mesh, uint32_t prim0, uint32_t prim1, uint32_t iMin, uint32_t iMax) {
@@ -593,7 +727,7 @@ void PackedMesh::quadAddPrim(Fragment& f, const zenkit::Mesh& mesh, uint32_t pri
   f.ibo[3] = i1;
   }
 
-std::vector<PackedMesh::Fragment> PackedMesh::packQuads(const zenkit::Mesh& mesh) {
+auto PackedMesh::packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t count) -> std::vector<Fragment> {
   auto pullVert = [&](const zenkit::Mesh& mesh, uint32_t i) {
     auto v = mesh.vertices[i];
     return Tempest::Vec3(v.x, v.y, v.z);
@@ -602,11 +736,12 @@ std::vector<PackedMesh::Fragment> PackedMesh::packQuads(const zenkit::Mesh& mesh
   auto& ibo  = mesh.polygons.vertex_indices;
   //auto& feat = mesh.polygons.feature_indices;
   auto& mid  = mesh.polygons.material_indices;
+  auto primitive = [prim](size_t i) { return prim ? prim[i].primId / 3u : uint32_t(i); };
 
   // https://www.highperformancegraphics.org/posters23/Fast_Triangle_Pairing_for_Ray_Tracing.pdf
   std::vector<HalfEdge> edgeFrag;
-  for(size_t i=0; i<mid.size(); ++i) {
-    const auto primId = uint32_t(i*3);
+  for(size_t i = 0; i < count; ++i) {
+    const auto primId = primitive(i) * 3u;
     uint32_t ib[3] = {};
     ib[0] = ibo[primId+0];
     ib[1] = ibo[primId+1];
@@ -627,6 +762,7 @@ std::vector<PackedMesh::Fragment> PackedMesh::packQuads(const zenkit::Mesh& mesh
       f.sah  = areaOf(bbox);
       f.iMin = std::min(i0, i1);
       f.iMax = std::max(i0, i1);
+      f.iOpp = ib[(r + 2) % 3];
       f.prim = uint32_t(i);
       f.wnd  = i0==f.iMin;
       edgeFrag.push_back(f);
@@ -637,19 +773,42 @@ std::vector<PackedMesh::Fragment> PackedMesh::packQuads(const zenkit::Mesh& mesh
     return std::tie(l.sah, l.iMin, l.iMax, l.prim) > std::tie(r.sah, r.iMin, r.iMax, r.prim);
     });
 
-  std::vector<bool>     pairings(mid.size());
+  std::vector<bool>     pairings(count);
   std::vector<Fragment> frag;
+  // Match reversed faces before an adjacent triangle can claim either face for a quad.
+  for(size_t i = 0; i < edgeFrag.size(); ++i) {
+    const auto& a = edgeFrag[i];
+    if(pairings[a.prim] || a.iOpp < a.iMax)
+      continue;
+    for(size_t j = i + 1; j < edgeFrag.size(); ++j) {
+      const auto& b = edgeFrag[j];
+      if(a.iMin != b.iMin || a.iMax != b.iMax)
+        break;
+      if(pairings[b.prim] || a.wnd == b.wnd || a.iOpp != b.iOpp)
+        continue;
+      Fragment f;
+      quadAddPrim(f, mesh, primitive(a.prim), primitive(b.prim), a.iMin, a.iMax);
+      f.twoSided = true;
+      frag.push_back(f);
+      pairings[a.prim] = pairings[b.prim] = true;
+      break;
+      }
+    }
+
   for(size_t i=0; i<edgeFrag.size(); ++i) {
     const auto& a = edgeFrag[i+0];
     const auto& b = (i+1<edgeFrag.size()) ? edgeFrag[i+1] : a;
     if(pairings[a.prim] || pairings[b.prim])
       continue;
 
+    if(mid[primitive(a.prim)] != mid[primitive(b.prim)])
+      continue;
+
     Fragment f;
     if(i+1<edgeFrag.size() && a.iMin==b.iMin && a.iMax==b.iMax) {
       pairings[a.prim] = true;
       pairings[b.prim] = true;
-      quadAddPrim(f, mesh, a.prim, b.prim, a.iMin, a.iMax);
+      quadAddPrim(f, mesh, primitive(a.prim), primitive(b.prim), a.iMin, a.iMax);
       frag.push_back(f);
       ++i;
       continue;
@@ -659,7 +818,7 @@ std::vector<PackedMesh::Fragment> PackedMesh::packQuads(const zenkit::Mesh& mesh
     if(pairings[i])
       continue;
     Fragment f;
-    quadAddPrim(f, mesh, uint32_t(i), 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
+    quadAddPrim(f, mesh, primitive(i), 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
     frag.push_back(f);
     }
 
@@ -685,172 +844,38 @@ std::vector<PackedMesh::Fragment> PackedMesh::packQuads(const zenkit::Mesh& mesh
   return frag;
   }
 
-std::pair<uint32_t, float> PackedMesh::findNodeSplit(const Fragment* frag, size_t size, const bool useSah) {
-  if(!useSah)
-    return std::make_pair(size/2, 0); // median split
-
-  size_t split    = size/2;
-  float  bestCost = std::numeric_limits<float>::max();
-
-  std::vector<float> sahB(size);
-  Vec3 sahMin = frag[size-1].bbmin;
-  Vec3 sahMax = frag[size-1].bbmax;
-  for(size_t i=size; i>1; ) {
-    --i;
-    auto& f = frag[i];
-    sahMin.x = std::min(sahMin.x, f.bbmin.x);
-    sahMin.y = std::min(sahMin.y, f.bbmin.y);
-    sahMin.z = std::min(sahMin.z, f.bbmin.z);
-
-    sahMax.x = std::max(sahMax.x, f.bbmax.x);
-    sahMax.y = std::max(sahMax.y, f.bbmax.y);
-    sahMax.z = std::max(sahMax.z, f.bbmax.z);
-
-    sahB[i-1] = areaOf(sahMin, sahMax);
-    }
-
-  sahMin = frag[0].bbmin;
-  sahMax = frag[0].bbmax;
-  for(size_t i=0; i+1<size; ++i) {
-    auto& f = frag[i];
-    sahMin.x = std::min(sahMin.x, f.bbmin.x);
-    sahMin.y = std::min(sahMin.y, f.bbmin.y);
-    sahMin.z = std::min(sahMin.z, f.bbmin.z);
-
-    sahMax.x = std::max(sahMax.x, f.bbmax.x);
-    sahMax.y = std::max(sahMax.y, f.bbmax.y);
-    sahMax.z = std::max(sahMax.z, f.bbmax.z);
-
-    const float sahA = areaOf(sahMin, sahMax);
-    const float cost = sahA*float(i) + sahB[i]*float(size-i);
-    if(cost<bestCost) {
-      bestCost = cost;
-      split    = i+1;
-      }
-    }
-
-  return std::make_pair(split, bestCost);
-  }
-
-std::pair<uint32_t, bool> PackedMesh::findNodeSplitSah(Fragment* frag, size_t size) {
-  const bool useSah = true;
-  if(!useSah)
-    return std::make_pair(size/2, 0); // median split
-
-  std::sort(frag, frag+size, [](const Fragment& l, const Fragment& r){ return l.centroid.x < r.centroid.x; });
-  const auto retX = findNodeSplit(frag, size, useSah);
-
-  std::sort(frag, frag+size, [](const Fragment& l, const Fragment& r){ return l.centroid.y < r.centroid.y; });
-  const auto retY = findNodeSplit(frag, size, useSah);
-
-  std::sort(frag, frag+size, [](const Fragment& l, const Fragment& r){ return l.centroid.z < r.centroid.z; });
-  const auto retZ = findNodeSplit(frag, size, useSah);
-
-  if(retZ.second <= retX.second && retZ.second <= retY.second)
-    return std::make_pair(retZ.first, true);
-  if(retY.second <= retX.second && retY.second <= retZ.second) {
-    std::sort(frag, frag+size, [](const Fragment& l, const Fragment& r){ return l.centroid.y < r.centroid.y; });
-    return std::make_pair(retY.first, true);
-    }
-  std::sort(frag, frag+size, [](const Fragment& l, const Fragment& r){ return l.centroid.x < r.centroid.x; });
-  return std::make_pair(retX.first, true);
-  }
-
-void PackedMesh::packBlocks(Block* out, uint32_t& outSz, uint8_t destSz, Fragment* frag, size_t size) {
-  out[outSz].frag  = frag;
-  out[outSz].size  = size;
-  ++outSz;
-
-  while(outSz<destSz) {
-    uint32_t current = 0;
-    for(uint32_t i=1; i<outSz; ++i) {
-      if(out[i].size > out[current].size)
-        current = i;
-      }
-
-    auto& cur = out[current];
-    if(cur.size<=1)
-      break;
-
-    const auto   splitV = findNodeSplitSah(cur.frag, cur.size);
-    const size_t split  = splitV.first;
-
-    auto& nxt = out[outSz]; ++outSz;
-    nxt.frag = cur.frag+split;
-    nxt.size = cur.size-split;
-    cur.size = split;
-    }
-
-  for(size_t i=0; i<outSz; ++i) {
-    auto& cur = out[i];
-    computeBbox(cur.bbmin, cur.bbmax, cur.frag, cur.size);
-    }
-
-  std::sort(out, out+outSz, [](const Block& l, const Block& r){
-    return areaOf(l.bbmin, l.bbmax)*float(l.size) < areaOf(r.bbmin, r.bbmax)*float(r.size);
-    });
-  }
-
-void PackedMesh::computeBbox(Tempest::Vec3& bbmin, Tempest::Vec3& bbmax, const Fragment* frag, size_t size) {
-  bbmin = frag[0].bbmin;
-  bbmax = frag[0].bbmax;
-  for(size_t i=1; i<size; ++i) {
-    auto& f = frag[i];
-    bbmin.x = std::min(bbmin.x, f.bbmin.x);
-    bbmin.y = std::min(bbmin.y, f.bbmin.y);
-    bbmin.z = std::min(bbmin.z, f.bbmin.z);
-
-    bbmax.x = std::max(bbmax.x, f.bbmax.x);
-    bbmax.y = std::max(bbmax.y, f.bbmax.y);
-    bbmax.z = std::max(bbmax.z, f.bbmax.z);
-    }
-  }
-
-void PackedMesh::packBVH2(const zenkit::Mesh& mesh) {
-  auto frag = packQuads(mesh);
-  if(frag.empty())
-    return;
-
-  std::vector<BVHNode> nodes;
-  if(frag.size() == 1) {
-    nodes.emplace_back();
-    const auto leaf = packBVH2(mesh, nodes, frag.data(), frag.size(), size_t(-1));
-    nodes[0].left = leaf;
-    nodes[0].lmin = frag[0].bbmin;
-    nodes[0].lmax = frag[0].bbmax;
-    } else {
-    packBVH2(mesh, nodes, frag.data(), frag.size(), size_t(-1));
-    }
-
-  bvhNodes = std::move(nodes);
-  }
-
-uint32_t PackedMesh::packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& nodes,
-                              Fragment* frag, size_t size, size_t parentSz) {
-  auto pullVert = [&](const zenkit::Mesh& mesh, uint32_t i) {
-    auto v = mesh.vertices[i];
+uint32_t PackedMesh::packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& nodes, Fragment* frag, size_t size) {
+  auto pullVert = [&](uint32_t prim, uint32_t i, uint32_t& packedUv) {
+    const uint32_t first   = prim * 3;
+    const auto&    indices = mesh.polygons.vertex_indices;
+    const uint32_t corner  = indices[first] == i ? first : (indices[first + 1] == i ? first + 1 : first + 2);
+    const auto&    uv      = mesh.features[mesh.polygons.feature_indices[corner]].texture;
+    packedUv               = packHalf2x16(uv);
+    const auto& v          = mesh.vertices[i];
     return Tempest::Vec3(v.x, v.y, v.z);
-    };
+  };
 
-  if(size==0) {
-    assert(0);
-    return BVH_NullNode;
-    }
-
-  if(size<=1) {
+  assert(size > 0);
+  if(size==1) {
     const auto& f = frag[0];
     BVHNode node = {};
-    node.padd0 = 0;
-    node.padd1 = f.prim0;
-    node.lmin  = pullVert(mesh, f.ibo[0]);
-    node.lmax  = pullVert(mesh, f.ibo[1]);
-    node.rmin  = pullVert(mesh, f.ibo[2]);
+    node.lmin     = pullVert(f.prim0, f.ibo[0], node.payload0);
+    node.lmax     = pullVert(f.prim0, f.ibo[1], node.payload1);
+    node.rmin     = pullVert(f.prim0, f.ibo[2], node.payload2);
     node.lmax -= node.lmin;
     node.rmin -= node.lmin;
 
     const size_t nId = nodes.size();
-    if(true && frag[0].prim1!=0xFFFFFFFF) {
-      node.rmax  = pullVert(mesh, f.ibo[3]);
+    if(f.twoSided) {
+      uint32_t uv[3];
+      for(size_t i = 0; i < 3; ++i)
+        pullVert(f.prim1, f.ibo[i], uv[i]);
+      node.rmax = std::bit_cast<Vec3>(uv);
+      nodes.emplace_back(node);
+      return uint32_t(nId | BVH_Tri2SidedNode);
+      }
+    if(f.prim1 != 0xFFFFFFFF) {
+      node.rmax = pullVert(f.prim1, f.ibo[3], node.payload3);
       node.rmax -= node.lmin;
       nodes.emplace_back(node);
       return uint32_t(nId | BVH_Tri2Node);
@@ -860,384 +885,21 @@ uint32_t PackedMesh::packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& no
     return uint32_t(nId | BVH_Tri1Node);
     }
 
-  Block block[2] = {};
-  {
-  uint32_t blockSz = 0;
-  packBlocks(block, blockSz, 2, frag, size);
-  }
-
-  const size_t nId = nodes.size();
-  nodes.emplace_back(); //reserve memory
-
+  const auto   block = BvhPartition<Fragment>::split(frag, size);
+  const size_t nId   = nodes.size();
+  nodes.emplace_back();
   BVHNode node = {};
-  node.left  = packBVH2(mesh, nodes, block[0].frag, block[0].size, size);
-  node.right = packBVH2(mesh, nodes, block[1].frag, block[1].size, size);
-  node.lmin  = block[0].bbmin;
-  node.lmax  = block[0].bbmax;
-  node.rmin  = block[1].bbmin;
-  node.rmax  = block[1].bbmax;
-  nodes[nId] = node;
-  /*
-  if(size<=16 && parentSz>16) {
-    paintBvh(nodes.data(), (nId | BVH_BoxNode), counter);
-    ++counter;
-    }
-  */
+  node.payload0 = packBVH2(mesh, nodes, block[0].frag, block[0].size);
+  node.payload1 = packBVH2(mesh, nodes, block[1].frag, block[1].size);
+  node.lmin     = block[0].bbmin;
+  node.lmax     = block[0].bbmax;
+  node.rmin     = block[1].bbmin;
+  node.rmax     = block[1].bbmax;
+  nodes[nId]    = node;
   return uint32_t(nId | BVH_BoxNode);
   }
 
-void PackedMesh::packCWBVH8(const zenkit::Mesh& mesh) {
-  //TODO: quad packing in leaf nodes
-  auto frag = packQuads(mesh);
-
-  std::vector<UVec4> nodes(sizeof(CWBVH8)/sizeof(UVec4));
-  auto root = packCWBVH8(mesh, nodes, frag.data(), frag.size());
-  std::memcpy(nodes.data(), &root, sizeof(root));
-
-  //TODO: ensure, that first node is a box node
-  bvh8Nodes = std::move(nodes);
-  }
-
-PackedMesh::CWBVH8 PackedMesh::packCWBVH8(const zenkit::Mesh& mesh, std::vector<UVec4>& nodes, Fragment* frag, size_t size) {
-  auto pullVert = [&](const zenkit::Mesh& mesh, uint32_t i) {
-    auto v = mesh.vertices[i];
-    return Tempest::Vec3(v.x, v.y, v.z);
-    };
-
-  auto toUvec4 = [](const Vec3 a){
-    UVec4 v;
-    v.x = floatBitsToUint(a.x);
-    v.y = floatBitsToUint(a.y);
-    v.z = floatBitsToUint(a.z);
-    v.w = 0; //TODO: texcoords
-    return v;
-    };
-
-  if(size==0) {
-    assert(0);
-    return CWBVH8();
-    }
-
-  Block block[8] = {};
-  {
-  uint32_t blockSz = 0;
-  packBlocks(block, blockSz, 8, frag, size);
-  assert(blockSz<=8);
-  }
-
-  constexpr uint32_t numVec = (sizeof(CWBVH8)/sizeof(UVec4));
-  auto node = nodeFromBlocks(block);
-
-  const uint32_t numNodes = node.pNodes;
-  const uint32_t numPrims = node.pPrimitives;
-
-  node.pNodes      = node.pNodes==0      ? 0 : uint32_t(nodes.size());
-  node.pPrimitives = node.pPrimitives==0 ? 0 : uint32_t(nodes.size() + numNodes*numVec);
-  nodes.resize(nodes.size() + numNodes*numVec + numPrims*3);
-
-  uint32_t iNode = 0, iPrim = 0;
-  for(size_t i=0; i<8; ++i) {
-    auto& b = block[i];
-    if(b.size==0)
-      continue;
-
-    if((node.imask & (1u << i))!=0) {
-      auto  child  = packCWBVH8(mesh, nodes, b.frag, b.size);
-      auto* cwnode = reinterpret_cast<CWBVH8*>(nodes.data() + node.pNodes);
-      cwnode[iNode] = child;
-      iNode++;
-      continue;
-      }
-
-    if(b.size<=1) {
-      const auto&    f    = b.frag[0];
-      const uint32_t prim = b.frag[0].prim0;
-      const Vec3     ta   = pullVert(mesh, f.ibo[0]);
-      const Vec3     tb   = pullVert(mesh, f.ibo[1]);
-      const Vec3     tc   = pullVert(mesh, f.ibo[2]);
-
-      auto* cwnode = (nodes.data() + node.pPrimitives + iPrim*3);
-      cwnode[0] = toUvec4(ta);
-      cwnode[1] = toUvec4(tb);
-      cwnode[2] = toUvec4(tc);
-
-      cwnode[0].w = prim;
-      iPrim++;
-      continue;
-      }
-
-    assert(0);
-    }
-
-  return node;
-  }
-
-
-PackedMesh::CWBVH8 PackedMesh::packCWBVH8(const zenkit::Mesh& mesh, std::vector<UVec4>& nodes,
-                                          const std::vector<uint32_t>& ibo, Fragment* frag, size_t size) {
-  auto pullVert = [&](uint32_t i) {
-    auto v = mesh.vertices[i];
-    return Tempest::Vec3(v.x, v.y, v.z);
-    };
-
-  auto toUvec4 = [](const Vec3 a){
-    UVec4 v;
-    v.x = floatBitsToUint(a.x);
-    v.y = floatBitsToUint(a.y);
-    v.z = floatBitsToUint(a.z);
-    v.w = 0; //TODO: texcoords
-    return v;
-    };
-
-  if(size==0) {
-    assert(0);
-    return CWBVH8();
-    }
-
-  Block block[8] = {};
-  {
-  uint32_t blockSz = 0;
-  packCW8Blocks(block, blockSz, mesh, nodes, frag, size, 0);
-  assert(blockSz<=8);
-  }
-
-  constexpr uint32_t numVec = (sizeof(CWBVH8)/sizeof(UVec4));
-  CWBVH8 node = nodeFromBlocks(block);
-
-  const uint32_t numNodes = node.pNodes;
-  const uint32_t numPrims = node.pPrimitives;
-
-  node.pNodes      = node.pNodes==0      ? 0 : uint32_t(nodes.size());
-  node.pPrimitives = node.pPrimitives==0 ? 0 : uint32_t(nodes.size()) + numNodes*numVec;
-  nodes.resize(nodes.size() + numNodes*numVec + numPrims*3);
-
-  uint32_t iNode = 0, iPrim = 0;
-  for(size_t i=0; i<8; ++i) {
-    auto& b = block[i];
-    if(b.size==0)
-      continue;
-
-    if((node.imask & (1u << i))!=0) {
-      auto  child  = packCWBVH8(mesh, nodes, ibo, b.frag, b.size);
-      auto* cwnode = reinterpret_cast<CWBVH8*>(nodes.data() + node.pNodes);
-      cwnode[iNode] = child;
-      iNode++;
-      continue;
-      }
-
-    if(b.size<=1) {
-      const uint32_t prim = b.frag[0].prim0;
-      const Vec3     ta   = pullVert(ibo[prim+0]);
-      const Vec3     tb   = pullVert(ibo[prim+1]);
-      const Vec3     tc   = pullVert(ibo[prim+2]);
-
-      auto* cwnode = (nodes.data() + node.pPrimitives + iPrim*3);
-      cwnode[0] = toUvec4(ta);
-      cwnode[1] = toUvec4(tb);
-      cwnode[2] = toUvec4(tc);
-
-      cwnode[0].w = prim;
-      iPrim++;
-      continue;
-      }
-
-    assert(0);
-    }
-
-  return node;
-  }
-
-void PackedMesh::packCW8Blocks(Block* out, uint32_t& outSz, const zenkit::Mesh& mesh, std::vector<UVec4>& nodes,
-                               Fragment* frag, size_t size, uint8_t depth) {
-  Tempest::Vec3 bbmin = {}, bbmax = {};
-  bbmin = frag[0].bbmin;
-  bbmax = frag[0].bbmax;
-  for(size_t i=1; i<size; ++i) {
-    auto& f = frag[i];
-    bbmin.x = std::min(bbmin.x, f.bbmin.x);
-    bbmin.y = std::min(bbmin.y, f.bbmin.y);
-    bbmin.z = std::min(bbmin.z, f.bbmin.z);
-
-    bbmax.x = std::max(bbmax.x, f.bbmax.x);
-    bbmax.y = std::max(bbmax.y, f.bbmax.y);
-    bbmax.z = std::max(bbmax.z, f.bbmax.z);
-    }
-
-  if(depth>=3) {
-    out[outSz].bbmin = bbmin;
-    out[outSz].bbmax = bbmax;
-    out[outSz].frag  = frag;
-    out[outSz].size  = size;
-    outSz++;
-    return;
-    }
-
-  Vec3 sz = bbmax-bbmin;
-  if(sz.x>sz.y && sz.x>sz.z) {
-    std::sort(frag, frag+size, [](const Fragment& l, const Fragment& r){ return l.centroid.x < r.centroid.x; });
-    }
-  else if(sz.y>sz.x && sz.y>sz.z) {
-    std::sort(frag, frag+size, [](const Fragment& l, const Fragment& r){ return l.centroid.y < r.centroid.y; });
-    }
-  else {
-    std::sort(frag, frag+size, [](const Fragment& l, const Fragment& r){ return l.centroid.z < r.centroid.z; });
-    }
-  //
-  const bool useSah = false;
-  const auto split  = findNodeSplit(frag, size, useSah).first;
-
-  packCW8Blocks(out, outSz, mesh, nodes, frag,       split,      depth+1);
-  packCW8Blocks(out, outSz, mesh, nodes, frag+split, size-split, depth+1);
-
-  if(depth==0) {
-    orderBlocks(out, outSz, bbmin, bbmax);
-    }
-  }
-
-void PackedMesh::orderBlocks(Block* block, const uint32_t numBlocks, const Tempest::Vec3 bbmin, const Tempest::Vec3 bbmax) {
-  // Greedy child node ordering
-  const Vec3 nodeCen = (bbmin + bbmax) * 0.5f;
-
-  int assignment[8] = {};
-  float cost[8][8];
-  bool  isSlotEmpty[8];
-
-  for(uint32_t s=0; s<8; s++) {
-    isSlotEmpty[s] = true;
-    for(size_t i=0; i<8; ++i)
-      cost[s][i] = std::numeric_limits<float>::max();
-    }
-
-  for(size_t i=0; i<8; i++)
-    assignment[i] = -1;
-
-  for(uint32_t s = 0; s < 8; s++) {
-    Vec3 ds = Vec3(
-      (((s >> 2) & 1) == 1) ? -1.0f : 1.0f,
-      (((s >> 1) & 1) == 1) ? -1.0f : 1.0f,
-      (((s >> 0) & 1) == 1) ? -1.0f : 1.0f);
-
-    for(size_t i=0; i<numBlocks; ++i) {
-      Vec3 cen = (block[i].bbmin + block[i].bbmax) * 0.5f;
-      cost[s][i] = Vec3::dotProduct(cen - nodeCen, ds);
-      }
-    }
-
-  while(true) {
-    float minCost  = std::numeric_limits<float>::max();
-    IVec2 minEntry = IVec2(-1);
-
-    for(int s = 0; s < 8; s++) {
-      for(int i = 0; i < 8; i++) {
-        if(assignment[i] == -1 && isSlotEmpty[s] && cost[s][i] < minCost) {
-          minCost  = cost[s][i];
-          minEntry = IVec2(s, i);
-          }
-        }
-      }
-
-    if(minEntry.x != -1 || minEntry.y != -1) {
-      assert(minEntry.x != -1 && minEntry.y != -1);
-      isSlotEmpty[minEntry.x] = false;
-      assignment [minEntry.y] = minEntry.x;
-      } else {
-      assert(minEntry.x == -1 && minEntry.y == -1);
-      break;
-      }
-    }
-
-  for(size_t i = 0; i < 8; i++) {
-    if(assignment[i] == -1) {
-      for(int s = 0; s < 8; s++) {
-        if(isSlotEmpty[s]) {
-          isSlotEmpty[s] = false;
-          assignment[i] = s;
-          break;
-          }
-        }
-      }
-    }
-
-  Block tmp[8];
-  for(size_t i=0; i<8; ++i)
-    tmp[i] = block[assignment[i]];
-  std::memcpy(block, tmp, sizeof(Block)*8);
-  }
-
-PackedMesh::CWBVH8 PackedMesh::nodeFromBlocks(Block* block) {
-  CWBVH8 node = {};
-
-  Vec3 bbmin = block[0].bbmin;
-  Vec3 bbmax = block[0].bbmax;
-  for(size_t i=1; i<8; ++i) {
-    auto& f = block[i];
-    bbmin.x = std::min(bbmin.x, f.bbmin.x);
-    bbmin.y = std::min(bbmin.y, f.bbmin.y);
-    bbmin.z = std::min(bbmin.z, f.bbmin.z);
-
-    bbmax.x = std::max(bbmax.x, f.bbmax.x);
-    bbmax.y = std::max(bbmax.y, f.bbmax.y);
-    bbmax.z = std::max(bbmax.z, f.bbmax.z);
-    }
-
-  node.p[0] = bbmin.x;
-  node.p[1] = bbmin.y;
-  node.p[2] = bbmin.z;
-
-  // Calculate quantization parameters for each axis respectively
-  constexpr int   Nq    = 8;
-  constexpr float denom = 1.0f / float((1 << Nq) - 1);
-
-  const float ex = exp2f(ceilf(log2f((bbmax.x - bbmin.x) * denom)));
-  const float ey = exp2f(ceilf(log2f((bbmax.y - bbmin.y) * denom)));
-  const float ez = exp2f(ceilf(log2f((bbmax.z - bbmin.z) * denom)));
-
-  const float inv_ex = 1.f/ex;
-  const float inv_ey = 1.f/ey;
-  const float inv_ez = 1.f/ez;
-
-  node.e[0] = uint8_t(reinterpret_cast<const uint32_t&>(ex) >> 23);
-  node.e[1] = uint8_t(reinterpret_cast<const uint32_t&>(ey) >> 23);
-  node.e[2] = uint8_t(reinterpret_cast<const uint32_t&>(ez) >> 23);
-
-  node.imask       = 0;
-  node.pPrimitives = 0;
-  node.pNodes      = 0;
-
-  const size_t maxPrimPerNode = 1;
-  for(size_t i=0; i<8; ++i) {
-    auto& b = block[i];
-    if(b.size==0)
-      continue;
-
-    if(b.size<=maxPrimPerNode) {
-      static const uint32_t uNum[] = {0b000, 0b001, 0b011, 0b111};
-      const uint32_t triIndex = node.pPrimitives * 3; // 3 x uvec4, per trinagle
-      node.pPrimitives++;
-      assert(triIndex<=24);
-
-      node.imask |= (0u << i); // nop
-      node.meta[i] = uint8_t((uNum[b.size] << 5) | (triIndex & 0b11111));
-      } else {
-      node.pNodes++;
-
-      node.imask |= (1u << i);
-      node.meta[i] = (1u << 5) | ((24+i) & 0b11111);
-      }
-
-    node.qmin_x[i] = uint8_t(floorf((b.bbmin.x - node.p[0]) * inv_ex));
-    node.qmin_y[i] = uint8_t(floorf((b.bbmin.y - node.p[1]) * inv_ey));
-    node.qmin_z[i] = uint8_t(floorf((b.bbmin.z - node.p[2]) * inv_ez));
-
-    node.qmax_x[i] = uint8_t(ceilf ((b.bbmax.x - node.p[0]) * inv_ex));
-    node.qmax_y[i] = uint8_t(ceilf ((b.bbmax.y - node.p[1]) * inv_ey));
-    node.qmax_z[i] = uint8_t(ceilf ((b.bbmax.z - node.p[2]) * inv_ez));
-    }
-
-  return node;
-  }
-
-void PackedMesh::packMeshletsLnd(const zenkit::Mesh& mesh) {
+void PackedMesh::packMeshletsLnd(const zenkit::Mesh& mesh, bool buildClas) {
   auto& ibo  = mesh.polygons.vertex_indices;
   auto& feat = mesh.polygons.feature_indices;
   auto& mid  = mesh.polygons.material_indices;
@@ -1278,7 +940,8 @@ void PackedMesh::packMeshletsLnd(const zenkit::Mesh& mesh) {
   indices8.reserve(ibo.size());
   meshletBounds.reserve(prim.size()/MaxPrim);
   for(size_t i=0; i<prim.size();) {
-    const auto mId = prim[i].mat;
+    const auto mId   = prim[i].mat;
+    const auto first = i;
 
     heap.clear();
     for(; i<prim.size() && prim[i].mat==mId; ++i) {
@@ -1296,6 +959,13 @@ void PackedMesh::packMeshletsLnd(const zenkit::Mesh& mesh) {
     if(heap.size()==0)
       continue;
 
+    const size_t bvhOffset = bvhCLASRoot.size();
+    if(buildClas) {
+      auto frag = packQuads(mesh, prim.data() + first, i - first);
+      if(!frag.empty())
+        packCLAS(mesh, frag.data(), frag.size());
+      }
+
     std::vector<Meshlet> meshlets = buildMeshlets(&mesh,nullptr,heap,used);
     for(size_t i=0; i<meshlets.size(); ++i)
       meshlets[i].updateBounds(mesh);
@@ -1306,9 +976,10 @@ void PackedMesh::packMeshletsLnd(const zenkit::Mesh& mesh) {
     for(auto& i:meshlets)
       i.flush(vertices,indices,indices8,meshletBounds,mesh);
     pack.iboLength = indices.size() - pack.iboOffset;
+    pack.bvhOffset = bvhOffset;
+    pack.bvhLength = bvhCLASRoot.size() - bvhOffset;
     if(pack.iboLength>0)
       subMeshes.push_back(std::move(pack));
-
     //dbgUtilization(meshlets);
     }
   }

@@ -5,7 +5,7 @@
 
 const uint BVH_NullNode  = 0x00000000;
 const uint BVH_BoxNode   = 0x10000000;
-const uint BVH_LightNode = 0x40000000;
+const uint BVH_LightNode = 0x50000000;
 
 struct PTreeNode {
 #ifdef PT_REFERENCE

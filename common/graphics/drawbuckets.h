@@ -16,6 +16,7 @@ class DrawBuckets {
       const StaticMesh* staticMesh = nullptr;
       const AnimMesh*   animMesh   = nullptr;
       Material          mat;
+      uint32_t          flags() const;
       };
 
     class Id {
