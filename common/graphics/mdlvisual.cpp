@@ -971,7 +971,7 @@ void MdlVisual::stopDlgAnim(Npc& npc) {
     skInst->stopAnim(buf);
     }
 
-  if(npc.processPolicy()<=NpcProcessPolicy::AiNormal) {
+  if(npc.processPolicy()!=NpcProcessPolicy::AiFar) {
     // avoid PCI traffic on distant npc's
     startFaceAnim(npc,"VISEME",1,0);
     }
