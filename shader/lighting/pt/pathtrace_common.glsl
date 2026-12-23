@@ -10,6 +10,7 @@ struct HitResolve {
   vec3  norm;
   float rayT;
   bool  water;
+  uint bucketId;
 #ifdef PT_NRD
   vec3  motion;
 #endif
@@ -143,6 +144,7 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
   ret.norm  = norm;
   ret.rayT  = face ? -rayT : rayT;
   ret.water = hit.water;
+  ret.bucketId = hit.bucketId;
   return ret;
 }
 

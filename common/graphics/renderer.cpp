@@ -2761,6 +2761,8 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
   cmd.setBinding(9, scene.rtScene.vbo);
   cmd.setBinding(10,scene.rtScene.ibo);
   cmd.setBinding(11,scene.rtScene.rtDesc);
+  if(!reference)
+    cmd.setBinding(12, wview.drawBuckets().ssbo());
   if(reference)
     cmd.setPipeline(shaders.rtPathtrace);
   else

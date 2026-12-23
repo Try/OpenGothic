@@ -49,7 +49,11 @@ layout(binding = 4) uniform sampler2D textureSm1;
 layout(binding = 5, std430) readonly buffer BVH {
   PTreeNode node[];
   } bvhData;
+layout(binding = 12, std140) readonly buffer Bbo {
+  Bucket bucket[];
+  };
 
+#include "water/gerstner_wave.glsl"
 vec3 skyIrradiance(vec3 n) {
   ivec3 d;
   d.x = n.x>=0 ? 1 : 0;
@@ -298,6 +302,7 @@ void scatterWater(inout vec3 origin, inout vec3 dir, inout bool below, vec3 norm
   below       = path ? below : !below;
   }
 
+
 #ifdef PT_NRD
 // Keep the material stable across frames even though only one path is shaded.
 HitResolve traceWater(HitResolve surface, inout vec3 origin, inout vec3 dir, inout bool below,
@@ -312,9 +317,17 @@ HitResolve traceWater(HitResolve surface, inout vec3 origin, inout vec3 dir, ino
   mat2x3 dp = originGrad + surface.rayT*dd;
   for(int j=0; j<2; ++j)
     originGrad[j] = dp[j] - wi*(dot(plane,dp[j])/min(dot(plane,wi),-1e-5));
+  const float waveMaxAmplitude = bucket[surface.bucketId].waveMaxAmplitude;
+  vec3 lx = originGrad[0], ly = originGrad[1];
+  float minLength = max(length(lx), length(ly));
+  Wave wx = wave(pos, minLength, waveIterationsHigh, waveAmplitude(waveMaxAmplitude));
+
+  vec3 n = faceforward(wx.normal, wi, wx.normal);
+
 
   vec3 refl, refr;
-  float f        = waterDirections(wi,plane,eta,refl,refr);
+  //use wave normal for reflections and refractions
+  float f        = waterDirections(wi,n,eta,refl,refr);
   int   selected = f>=1.0 || randf(rng)<f ? 0 : 1;
   vec3  factor   = vec3(0);
   HitResolve result;
