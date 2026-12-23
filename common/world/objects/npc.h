@@ -410,6 +410,8 @@ class Npc final {
     void      commitSpell();
     void      startSpellTargetEffect(bool assessMagic);
     void      stopSpellTargetEffect();
+    void      extendSpellChain();
+    void      stopSpellChain();
     void      takeDamage(Npc& other, const Bullet* b);
     void      takeDamage(Npc& other, const Bullet* b, const VisualFx* vfx, int32_t splId);
     bool      isTargetableBySpell(TargetType t) const;
@@ -596,6 +598,7 @@ class Npc final {
 
     Npc*                           spellEffectTarget   = nullptr;
     const VisualFx*                spellEffectTargetFx = nullptr;
+    std::vector<Npc*>              spellChain;
 
     // transform-backshape
     struct TransformBack;
