@@ -2,6 +2,7 @@
 
 #include <string>
 #include <memory>
+#include <deque>
 #include <thread>
 
 #include <Tempest/Signal>
@@ -123,7 +124,6 @@ class Gothic final {
     void         pushPause();
     void         popPause();
     bool         isPause() const;
-    bool         isExitRequested() const { return exitRequested; }
 
     bool         isMarvinEnabled() const;
     void         setMarvinEnabled(bool m);
@@ -224,7 +224,6 @@ class Gothic final {
     std::mt19937                            randGen;
     uint16_t                                pauseSum=0;
     bool                                    isMarvin       = false;
-    bool                                    exitRequested  = false;
     bool                                    godMode        = false;
     bool                                    desktop        = false;
     bool                                    showFpsCounter = false;
@@ -258,8 +257,13 @@ class Gothic final {
     std::unique_ptr<AsyncSoundFx>           sndFx; // joins the worker before soundDef is destroyed
 
     std::vector<std::unique_ptr<DocumentMenu::Show>> documents;
-    ChapterScreen::Show                     chapter;
-    bool                                    pendingChapter=false;
+    // rare script requests, executed in order from tick()
+    struct PendingCmd {
+      enum Type : uint8_t { IntroChapter, ExitGame };
+      Type                type = IntroChapter;
+      ChapterScreen::Show chapter;
+      };
+    std::deque<PendingCmd>                  pendingCmd;
 
     std::vector<ItmFlags>                   inventoryOrder;
 
@@ -269,6 +273,7 @@ class Gothic final {
                                                               bool load,
                                                               const std::function<std::unique_ptr<GameSession>(std::unique_ptr<GameSession>&&)> f);
 
+    void                                    tickPendingCmd();
     void                                    detectGothicVersion();
     void                                    setupSettings();
 
