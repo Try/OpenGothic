@@ -2086,7 +2086,7 @@ void GameScript::npc_exchangeroutine(std::shared_ptr<zenkit::INpc> npcRef, std::
 
 bool GameScript::npc_isdead(std::shared_ptr<zenkit::INpc> npcRef) {
   auto npc = findNpc(npcRef);
-  return npc==nullptr || npc->attribute(ATR_HITPOINTS)<=0;
+  return npc==nullptr || npc->isDead();
   }
 
 bool GameScript::npc_knowsinfo(std::shared_ptr<zenkit::INpc> npcRef, int infoinstance) {
