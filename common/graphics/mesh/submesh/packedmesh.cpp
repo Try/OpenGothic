@@ -70,6 +70,8 @@ static float areaOf(const Vec3 sz) {
   }
 
 struct PackedMesh::ClasPacket {
+  // Temporary tree only: 12-bit node index, two flag bytes, 4-bit node type.
+  static constexpr uint32_t IndexMask = 0xFFFu;
   static constexpr uint32_t MaxElements = 512 / sizeof(Tempest::IVec4);
 
   const PackedMesh::BVHNode* src;
@@ -85,16 +87,16 @@ struct PackedMesh::ClasPacket {
   uint32_t addVector(const Tempest::IVec4& v) {
     for(uint32_t i = 0; i < numVectors; ++i)
       if(vectors[i] == v)
-        return i + 1;
+        return i;
     if(numVectors == MaxElements)
       return 0;
-    vectors[numVectors++] = v;
-    return numVectors;
+    vectors[numVectors] = v;
+    return numVectors++;
     }
 
   bool collect(uint32_t ptr) {
     const auto  type = ptr & 0xF0000000u;
-    const auto& n    = src[ptr & 0x0FFFFFFFu];
+    const auto& n    = src[ptr & IndexMask];
     if(type == PackedMesh::BVH_BoxNode)
       return collect(n.payload0) && collect(n.payload1);
 
@@ -102,19 +104,19 @@ struct PackedMesh::ClasPacket {
     const auto a = addVector(v[0]);
     const auto b = addVector(v[1]);
     const auto c = addVector(v[2]);
-    const auto d = type == PackedMesh::BVH_Tri1Node ? 0u : addVector(v[3]);
     if(numTriangles + 2 > MaxElements * 4)
       return false;
-    // The fourth byte points to the reverse UV triplet, or zero for a single side.
-    const uint32_t back       = type == PackedMesh::BVH_Tri2SidedNode ? d : 0u;
-    triangles[numTriangles++] = a | (b << 8) | (c << 16) | (back << 24);
-    if(type == PackedMesh::BVH_Tri2Node)
-      triangles[numTriangles++] = a | (c << 8) | (d << 16);
+    const uint32_t flags = ptr >> 12;
+    triangles[numTriangles++] = a | (b << 8) | (c << 16) | (flags << 24);
+    if(type == PackedMesh::BVH_Tri2Node) {
+      const auto d = addVector(v[3]);
+      triangles[numTriangles++] = a | (c << 8) | (d << 16) | ((flags >> 8) << 24);
+      }
     return size() <= MaxElements;
     }
 
   uint32_t build(uint32_t ptr, uint32_t depth) {
-    const auto& n = src[ptr & 0x0FFFFFFFu];
+    const auto& n = src[ptr & IndexMask];
     if(depth < 2 && (ptr & 0xF0000000u) == PackedMesh::BVH_BoxNode) {
       // Collapse overlapping children when both cover most of their parent's area.
       auto area = [](Vec3 d) { return d.x*d.y + d.y*d.z + d.z*d.x; };
@@ -157,11 +159,8 @@ struct PackedMesh::ClasPacket {
       box.payload1 = relocate(box.payload1);
       std::memcpy(packet + 4 + 16 * i, &box, sizeof(box));
       }
-    for(uint32_t i=0; i<numTriangles; ++i) {
-      const uint32_t t = triangles[i];
-      // One-based vector indices reserve zero for absent reverse UVs.
-      packet[tri + i] = t + (vec - 1) * ((t >> 24) ? 0x01010101u : 0x00010101u);
-      }
+    for(uint32_t i=0; i<numTriangles; ++i)
+      packet[tri + i] = triangles[i] + vec * 0x00010101u;
     std::memcpy(packet + vec * 4, vectors, numVectors * sizeof(Tempest::IVec4));
 
     const auto base = dst.size();
@@ -686,7 +685,7 @@ void PackedMesh::emitCLAS(const BVHNode* nodes, uint32_t ptr, const Vec3& lo, co
     }
 
   assert((ptr & 0xF0000000u) == BVH_BoxNode);
-  const auto& n = nodes[ptr & 0x0FFFFFFFu];
+  const auto& n = nodes[ptr & ClasPacket::IndexMask];
   emitCLAS(nodes, n.payload0, n.lmin, n.lmax);
   emitCLAS(nodes, n.payload1, n.rmin, n.rmax);
   }
@@ -734,9 +733,13 @@ auto PackedMesh::packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t co
     };
 
   auto& ibo  = mesh.polygons.vertex_indices;
-  //auto& feat = mesh.polygons.feature_indices;
+  const auto& feat = mesh.polygons.feature_indices;
   auto& mid  = mesh.polygons.material_indices;
   auto primitive = [prim](size_t i) { return prim ? prim[i].primId / 3u : uint32_t(i); };
+  auto feature = [&](uint32_t p, uint32_t v) {
+    const auto i = primitive(p)*3;
+    return feat[ibo[i]==v ? i : (ibo[i+1]==v ? i+1 : i+2)];
+    };
 
   // https://www.highperformancegraphics.org/posters23/Fast_Triangle_Pairing_for_Ray_Tracing.pdf
   std::vector<HalfEdge> edgeFrag;
@@ -773,24 +776,21 @@ auto PackedMesh::packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t co
     return std::tie(l.sah, l.iMin, l.iMax, l.prim) > std::tie(r.sah, r.iMin, r.iMax, r.prim);
     });
 
+  std::vector<uint8_t>  flags(count);
   std::vector<bool>     pairings(count);
   std::vector<Fragment> frag;
   // Match reversed faces before an adjacent triangle can claim either face for a quad.
   for(size_t i = 0; i < edgeFrag.size(); ++i) {
     const auto& a = edgeFrag[i];
-    if(pairings[a.prim] || a.iOpp < a.iMax)
+    if(flags[a.prim]!=0 || a.iOpp < a.iMax)
       continue;
     for(size_t j = i + 1; j < edgeFrag.size(); ++j) {
       const auto& b = edgeFrag[j];
       if(a.iMin != b.iMin || a.iMax != b.iMax)
         break;
-      if(pairings[b.prim] || a.wnd == b.wnd || a.iOpp != b.iOpp)
+      if(flags[b.prim]!=0 || a.wnd == b.wnd || a.iOpp != b.iOpp)
         continue;
-      Fragment f;
-      quadAddPrim(f, mesh, primitive(a.prim), primitive(b.prim), a.iMin, a.iMax);
-      f.twoSided = true;
-      frag.push_back(f);
-      pairings[a.prim] = pairings[b.prim] = true;
+      flags[a.prim] = flags[b.prim] = Fragment::CullBackface;
       break;
       }
     }
@@ -806,6 +806,14 @@ auto PackedMesh::packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t co
 
     Fragment f;
     if(i+1<edgeFrag.size() && a.iMin==b.iMin && a.iMax==b.iMax) {
+      if(a.iOpp==b.iOpp || a.wnd==b.wnd)
+        continue;
+      // A quad shares both edge UVs. Keep reversed faces separate across seams.
+      if((flags[a.prim] | flags[b.prim])!=0 &&
+         (feature(a.prim,a.iMin)!=feature(b.prim,a.iMin) || feature(a.prim,a.iMax)!=feature(b.prim,a.iMax)))
+        continue;
+      f.triangleFlags[0] = flags[a.prim];
+      f.triangleFlags[1] = flags[b.prim];
       pairings[a.prim] = true;
       pairings[b.prim] = true;
       quadAddPrim(f, mesh, primitive(a.prim), primitive(b.prim), a.iMin, a.iMax);
@@ -819,6 +827,7 @@ auto PackedMesh::packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t co
       continue;
     Fragment f;
     quadAddPrim(f, mesh, primitive(i), 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
+    f.triangleFlags[0] = flags[i];
     frag.push_back(f);
     }
 
@@ -865,15 +874,8 @@ uint32_t PackedMesh::packBVH2(const zenkit::Mesh& mesh, std::vector<BVHNode>& no
     node.lmax -= node.lmin;
     node.rmin -= node.lmin;
 
-    const size_t nId = nodes.size();
-    if(f.twoSided) {
-      uint32_t uv[3];
-      for(size_t i = 0; i < 3; ++i)
-        pullVert(f.prim1, f.ibo[i], uv[i]);
-      node.rmax = std::bit_cast<Vec3>(uv);
-      nodes.emplace_back(node);
-      return uint32_t(nId | BVH_Tri2SidedNode);
-      }
+    assert(nodes.size() <= ClasPacket::IndexMask);
+    const uint32_t nId = uint32_t(nodes.size()) | (uint32_t(f.triangleFlags[0]) << 12) | (uint32_t(f.triangleFlags[1]) << 20);
     if(f.prim1 != 0xFFFFFFFF) {
       node.rmax = pullVert(f.prim1, f.ibo[3], node.payload3);
       node.rmax -= node.lmin;
