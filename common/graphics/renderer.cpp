@@ -2805,7 +2805,7 @@ void Renderer::drawRayQueryDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, co
   }
 
 void Renderer::drawSwRtDbg(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
-  static bool enable = true;
+  static bool enable = false;
   if(!enable || !Shaders::isGi3Supported() || wview.landscapeBvh().isEmpty() || shadowMap[1].isEmpty())
     return;
 
