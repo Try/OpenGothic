@@ -441,8 +441,10 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
     rayOrigin    = (rayOrigin + rayDirection * hit.rayT);
     rayDirection = randCosWeightedHemisphereDirection(hit.norm, rngState);
     vec3 albedo  = textureAlbedo(hit.diff.rgb);
-    if(bounce>0)
-      albedo = min(albedo, 0.95);
+    if(bounce > 0) {
+      float peak = max(albedo.r, max(albedo.g, albedo.b));
+      albedo *= 0.95 / max(peak, 0.95);
+      }
     thruput     *= albedo;
 
     color += thruput*pathDirect(hit.norm,rayOrigin,rngState);
