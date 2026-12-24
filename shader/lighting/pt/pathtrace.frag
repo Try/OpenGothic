@@ -280,7 +280,12 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
       }
 
     if(hit.water) {
+      #ifdef PT_INGAME
+      //use realistic values for path tracing
+      const float ior = (underWater ? 1.333: 1.0/1.333;
+      #else
       const float ior  = (underWater ? IorAir : IorWater);
+      #endif
       const vec3  refl = reflect(rayDirection, hit.norm);
       const float f    = fresnel(refl,hit.norm,ior);
       const bool  path = (f>randf(rngState));
