@@ -2,6 +2,7 @@
 
 #include <Tempest/Matrix4x4>
 #include <Tempest/Vec>
+#include <vector>
 
 #include "world/collisionzone.h"
 #include "physics/dynamicworld.h"
@@ -34,6 +35,7 @@ class PfxEmitter {
     void     setMesh(const MeshObjects::Mesh* mesh, const Pose* pose);
 
     void     setTarget(const Npc* tg);
+    void     setBeam(const std::vector<Tempest::Vec3>& joints);
 
     void     setPhysicsEnable (World& physic, std::function<void(Npc& npc)> cb);
     void     setPhysicsDisable();

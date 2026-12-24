@@ -25,6 +25,8 @@ class Material final {
       AdditiveLight,
       };
 
+    Material(std::string_view texture, float fps, AlphaFunc func);
+
     const Tempest::Texture2d* tex=nullptr;
     std::vector<const Tempest::Texture2d*> frames;
     AlphaFunc                 alpha            = AlphaTest;

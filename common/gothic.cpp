@@ -407,6 +407,10 @@ const ParticleFx* Gothic::loadParticleFx(const ParticleFx* base, const VisualFx:
   return particleDef->get(base,key);
   }
 
+const ParticleFx* Gothic::loadBeamFx(const VisualFx& vfx) {
+  return particleDef->getBeam(vfx);
+  }
+
 void Gothic::emitGlobalSound(std::string_view sfx) {
   if(sndFx == nullptr || soundDef == nullptr)
     return;

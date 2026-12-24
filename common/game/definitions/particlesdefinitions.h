@@ -18,6 +18,7 @@ class ParticlesDefinitions final {
 
     const ParticleFx* get(std::string_view name, bool relaxed);
     const ParticleFx* get(const ParticleFx* base, const VisualFx::Key* key);
+    const ParticleFx* getBeam(const VisualFx& vfx);
 
   private:
     std::recursive_mutex                sync;
@@ -25,6 +26,7 @@ class ParticlesDefinitions final {
 
     std::unordered_map<std::string,          std::unique_ptr<ParticleFx>> pfx;
     std::unordered_map<const VisualFx::Key*, std::unique_ptr<ParticleFx>> pfxKey;
+    std::unordered_map<const VisualFx*,      std::unique_ptr<ParticleFx>> pfxBeam;
 
     const ParticleFx* implGet(std::string_view name, bool relaxed);
     const ParticleFx* implGet(const ParticleFx& base, const VisualFx::Key& key);

@@ -1,3 +1,4 @@
+#include "resources.h"
 #include "particlesdefinitions.h"
 
 #include <Tempest/Log>
@@ -31,6 +32,20 @@ const ParticleFx* ParticlesDefinitions::get(const ParticleFx* base, const Visual
     return base;
   std::lock_guard<std::recursive_mutex> guard(sync);
   return implGet(*base,*key);
+  }
+
+const ParticleFx* ParticlesDefinitions::getBeam(const VisualFx& vfx) {
+  std::lock_guard<std::recursive_mutex> guard(sync);
+  auto it = pfxBeam.find(&vfx);
+  if(it!=pfxBeam.end())
+    return it->second.get();
+
+  Material mat(vfx.visName_S,vfx.visTexAniFPS,vfx.visAlphaBlendFunc);
+
+  // width is estimated from the original game, visSize_S is far too small for it
+  std::unique_ptr<ParticleFx> p{new ParticleFx(mat,100.f)};
+  auto elt = pfxBeam.insert(std::make_pair(&vfx,std::move(p)));
+  return elt.first->second.get();
   }
 
 const ParticleFx* ParticlesDefinitions::implGet(std::string_view name, bool relaxed) {

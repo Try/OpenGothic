@@ -36,6 +36,15 @@ ParticleFx::ParticleFx(const Material& mat, const zenkit::VirtualObject& vob) {
   useEmittersFOR   = true;
   }
 
+ParticleFx::ParticleFx(const Material& mat, float width)
+  :dbgName("beam") {
+  visMaterial  = mat;
+  isBeam       = true;
+  trlTexture   = mat.tex;
+  trlWidth     = width;
+  trlFadeSpeed = 1;
+  }
+
 ParticleFx::ParticleFx(const zenkit::IParticleEffect& src, std::string_view name)
   :dbgName(name) {
   ppsValue            = std::max(0.f,src.pps_value);

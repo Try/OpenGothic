@@ -21,6 +21,17 @@
 
 using namespace Tempest;
 
+static bool usesG1InvestTarget(World& owner, const VisualFx* fx) {
+  return owner.version().game==1 && fx!=nullptr &&
+         !fx->emFXInvestTarget.empty();
+  }
+
+static bool isG1BeamSpell(World& owner, const VisualFx* fx) {
+  // Gothic I lightning is a beam texture to the target, not a particle system
+  return owner.version().game==1 && fx!=nullptr &&
+         FileExt::hasExt(fx->visName_S,"TGA");
+  }
+
 static std::string_view humansTorchOverlay = "_TORCH.MDS";
 
 std::string_view Npc::Routine::wayPointName() const {
@@ -578,6 +589,8 @@ void Npc::checkHealth(bool allowUnconscious, HitSound sndMask) {
   }
 
 void Npc::onNoHealth(bool death, HitSound sndMask) {
+  if(death)
+    visual.stopPersistentEffects();
   invent.switchActiveWeapon(*this,Item::NSLOT);
   visual.dropWeapon(*this);
   visual.dropShield(*this);
@@ -3146,6 +3159,117 @@ bool Npc::isTargetableBySpell(TargetType t) const {
   return false;
   }
 
+void Npc::startSpellTargetEffect(bool assessMagic) {
+  Npc* target = assessMagic ? currentTarget : spellEffectTarget;
+  if(target==nullptr)
+    return;
+
+  auto active = invent.getItem(currentSpellCast);
+  if(active==nullptr || !active->isSpellOrRune())
+    return;
+
+  const VisualFx* spellFx = owner.script().spellVfx(active->spellId());
+  if(!usesG1InvestTarget(owner,spellFx))
+    return;
+
+  if(assessMagic) {
+    spellEffectTarget = target;
+    spellEffectTargetFx = Gothic::inst().loadVisualFx(spellFx->emFXInvestTarget);
+    target->lastHitSpell = active->spellId();
+    target->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
+
+    if(spellEffectTargetFx!=nullptr) {
+      Effect targetEffect(*spellEffectTargetFx,owner,*target,SpellFxKey::Invest);
+      targetEffect.setActive(true);
+      targetEffect.setLooped(true);
+      target->visual.startEffect(owner,std::move(targetEffect),-1,true,true);
+      }
+    }
+  }
+
+void Npc::extendSpellChain() {
+  auto active = invent.getItem(currentSpellCast);
+  if(active==nullptr || !active->isSpellOrRune())
+    return;
+
+  const int32_t splId = active->spellId();
+  if(!isG1BeamSpell(owner,owner.script().spellVfx(splId)))
+    return;
+
+  auto& spl  = owner.script().spellDesc(splId);
+  Npc*  next = nullptr;
+  if(spellChain.empty()) {
+    if(currentTarget!=nullptr && !currentTarget->isDown())
+      next = currentTarget;
+    } else {
+    // jump from the last link to the closest visible npc, that is not part of the chain yet;
+    // the spell range is measured from the caster, not from link to link
+    const Vec3 from = spellChain.back()->centerPosition();
+    float      dist = std::numeric_limits<float>::max();
+    owner.detectNpc(position(),float(spl.target_collect_range),[&](Npc& n) {
+      if(&n==this || n.isDown() || !n.isTargetableBySpell(TargetType(spl.target_collect_type)))
+        return;
+      if(std::find(spellChain.begin(),spellChain.end(),&n)!=spellChain.end())
+        return;
+      const float d = (n.centerPosition()-from).quadLength();
+      if(d<dist && !owner.physic()->ray(from,n.centerPosition()).hasCol) {
+        next = &n;
+        dist = d;
+        }
+      });
+    }
+
+  if(next==nullptr)
+    return;
+
+  spellChain.push_back(next);
+  next->lastHitSpell = splId;
+  next->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
+  }
+
+void Npc::updateSpellBeam() {
+  if(spellChain.empty())
+    return;
+
+  auto active = invent.getItem(currentSpellCast);
+  if(active==nullptr || !active->isSpellOrRune())
+    return;
+
+  const VisualFx* vfx = owner.script().spellVfx(active->spellId());
+  if(vfx==nullptr)
+    return;
+
+  if(spellBeam.isEmpty())
+    spellBeam = owner.addPfxView(Gothic::inst().loadBeamFx(*vfx));
+
+  std::vector<Vec3> joints = {mapBone(vfx->emTrjOriginNode)};
+  for(auto i:spellChain)
+    if(!i->isDown())
+      joints.push_back(i->centerPosition());
+  spellBeam.setBeam(joints);
+  }
+
+void Npc::stopSpellChain() {
+  for(auto i:spellChain)
+    if(!i->isDown())
+      i->perceptionProcess(*this,nullptr,0,PERC_ASSESSSTOPMAGIC);
+  spellChain.clear();
+  spellBeam = PfxEmitter();
+  }
+
+void Npc::stopSpellTargetEffect() {
+  stopSpellChain();
+  if(spellEffectTarget==nullptr)
+    return;
+
+  if(spellEffectTargetFx!=nullptr)
+    spellEffectTarget->visual.stopEffect(*spellEffectTargetFx);
+
+  spellEffectTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSSTOPMAGIC);
+  spellEffectTarget = nullptr;
+  spellEffectTargetFx = nullptr;
+  }
+
 void Npc::commitSpell() {
   auto active = invent.getItem(currentSpellCast);
   if(active==nullptr || !active->isSpellOrRune())
@@ -3172,8 +3296,9 @@ void Npc::commitSpell() {
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
     } else {
     // NOTE: use pfx_ppsIsLoopingChg ?
-    const VisualFx* vfx = owner.script().spellVfx(splId);
-    if(vfx!=nullptr) {
+    const VisualFx* vfx             = owner.script().spellVfx(splId);
+    const bool      hasInvestTarget = usesG1InvestTarget(owner,vfx) || isG1BeamSpell(owner,vfx);
+    if(vfx!=nullptr && !hasInvestTarget) {
       auto e = Effect(*vfx,owner,Vec3(x,y,z),SpellFxKey::Cast);
       e.setOrigin(this);
       e.setTarget((currentTarget==nullptr) ? this : currentTarget);
@@ -3184,7 +3309,8 @@ void Npc::commitSpell() {
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
     if(currentTarget!=nullptr) {
       currentTarget->lastHitSpell = splId;
-      currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
+      if(!hasInvestTarget)
+        currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
       }
     }
 
@@ -3646,6 +3772,7 @@ bool Npc::closeWeapon(bool noAnim) {
     }
   hnpc->weapon      = 0;
   // clear spell-cast state
+  stopSpellTargetEffect();
   castLevel        = CS_NoCast;
   currentSpellCast = size_t(-1);
   castNextTime     = 0;
@@ -3889,6 +4016,8 @@ Npc::BeginCastResult Npc::beginCastSpell() {
     case SPL_RECEIVEINVEST:
     case SPL_NEXTLEVEL: {
       ++manaInvested;
+      startSpellTargetEffect(true);
+      extendSpellChain();
       auto ani = owner.script().spellCastAnim(*this,*active);
       if(!visual.startAnimSpell(*this,ani,true))
         Log::d("Couldn't start animation for spell '",currentSpellCast,"'");
@@ -3916,7 +4045,8 @@ bool Npc::tickCast(uint64_t dt) {
 
   if(currentSpellCast!=size_t(-1)) {
     if(active==nullptr || !active->isSpellOrRune() || isDown()) {
-      // canot cast spell
+      // cannot cast spell
+      stopSpellTargetEffect();
       castLevel        = CS_NoCast;
       currentSpellCast = size_t(-1);
       castNextTime     = 0;
@@ -3958,6 +4088,8 @@ bool Npc::tickCast(uint64_t dt) {
   if(active==nullptr)
     return false;
 
+  updateSpellBeam();
+
   if(bodyStateMasked()!=BS_CASTING)
     return true;
 
@@ -3990,6 +4122,10 @@ bool Npc::tickCast(uint64_t dt) {
       auto& spl = owner.script().spellDesc(active->spellId());
       castNextTime += uint64_t(spl.time_per_mana);
       ++manaInvested;
+      startSpellTargetEffect(false);
+      // chain lightning finds a new victim on every second mana point
+      if(spellChain.empty() || (manaInvested>2 && manaInvested%2==0))
+        extendSpellChain();
       return true;
       }
     case SpellCode::SPL_DONTINVEST:
@@ -4010,6 +4146,7 @@ bool Npc::tickCast(uint64_t dt) {
 void Npc::endCastSpell(bool playerCtrl) {
   if(castLevel<CS_Invest_0 || castLevel>CS_Invest_Last)
     return;
+  stopSpellTargetEffect();
   int32_t castLvl = int(castLevel)-int(CS_Invest_0);
   if(!playerCtrl) {
     castLevel = CastState(castLvl+CS_Cast_0);
