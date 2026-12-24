@@ -35,6 +35,8 @@ layout(binding = 13, std430) readonly buffer BVH {
   BVHNode node[];
   } bvhData;
 
+#include "lighting/lightstree/light_lookup.glsl"
+
 struct GBuf {
   vec3  diff;
   vec3  norm;
@@ -96,55 +98,6 @@ float sampleDirectLight(vec3 norm, vec3 rayOrigin, vec3 rayDirection) {
     }
   float shadow = calcShadow(shCoord.xyz/shCoord.w);
   return (lamb * shadow);
-  }
-
-vec3 traverseLightTree(const vec3 wpos, const vec3 norm) {
-  uint stack[32];
-  uint ptr = 0;
-
-  vec3 ret  = vec3(0);
-  uint node = 0 | BVH_BoxNode;
-  while(node!=0) {
-    const uint    type = bvhGetNodeType(node);
-    const BVHNode n    = bvhData.node[node & 0x0FFFFFFF];
-
-    if(ptr==stack.length()) {
-      // stack overflow
-      return vec3(1,0,0);
-      }
-
-    if(type==BVH_LightNode) {
-      // light
-      const vec3  src       = n.lmin;
-      const vec3  distance  = wpos - src;
-      const float tMax      = length(distance);
-      const vec3  ldir      = distance/tMax;
-      const float intensity = lightIntensity(norm, tMax, ldir, uintBitsToFloat(n.ptrL));
-      ret += intensity * n.lmax.rgb;
-      }
-    else {
-      const bool left  = bvhIntersectBox(wpos, n.lmin, n.lmax);
-      const bool right = bvhIntersectBox(wpos, n.rmin, n.rmax);
-      if(left && right) {
-        node         = n.ptrL;
-        stack[ptr++] = n.ptrR;
-        continue;
-        }
-      else if(left) {
-        node = n.ptrL;
-        continue;
-        }
-      else if(right) {
-        node = n.ptrR;
-        continue;
-        }
-      }
-    if(ptr == 0)
-      break;
-    node = stack[--ptr];
-    }
-
-  return ret;
   }
 
 vec3 evalLight(vec3 rayOrigin, vec3 rayDirection, GBuf hit) {

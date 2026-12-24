@@ -8,6 +8,9 @@
 #include "lighting/microrendering/microrendering.glsl"
 #include "lighting/microrendering/samples.glsl"
 #include "lighting/shadow_sampling.glsl"
+#if defined(HQ)
+#include "lighting/lightstree/lights_common.glsl"
+#endif
 
 layout(local_size_x = 64) in;
 
@@ -15,18 +18,23 @@ layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
 layout(binding = 1, std430) buffer Probes { uint numProbes; probe probes[]; };
 layout(binding = 2) uniform sampler2D skyLut;
 layout(binding = 3) uniform sampler2D gbufDiff;
-#ifdef HQ
+#if defined(HQ)
 layout(binding = 4, rgba8) uniform image2D gbufNorm;
 layout(binding = 5) uniform sampler2D gbufDepth;
 layout(binding = 6) uniform sampler2D shadowMap;
+layout(binding = 7, std430) readonly buffer LightsBvh { BVHNode node[]; } bvhData;
 #endif
 layout(binding = 9, std430) readonly buffer LightTasks { uint count, one1, one2, padd; uint tiles[]; } lightTasks;
+
+#if defined(HQ)
+#include "lighting/lightstree/light_lookup.glsl"
+#endif
 
 shared mat3x4 sh[gl_WorkGroupSize.x];
 
 #if defined(HQ)
-float sunVisibility(ivec2 texel, vec4 face, vec3 pos) {
-  const uint flags = uint(face.a * 255.0 + 0.5);
+float sunVisibility(ivec2 texel, vec4 norm_face, vec3 pos) {
+  const uint flags = uint(norm_face.a * 255.0 + 0.5);
   const uint cached = flags & 3u;
 
   const vec4 clip = scene.viewShadow[1] * vec4(pos, 1.0);
@@ -35,35 +43,44 @@ float sunVisibility(ivec2 texel, vec4 face, vec3 pos) {
     const float visibility = shadowResolve(shadowSample(shadowMap, uv.xy), uv.z);
     const uint shadow = visibility >= 0.5 ? 3u : 2u;
     if(shadow != cached)
-      imageStore(gbufNorm, texel, vec4(face.rgb, float((flags & ~3u) | shadow) / 255.0));
+      imageStore(gbufNorm, texel, vec4(norm_face.xyz, float((flags & ~3u) | shadow) / 255.0));
     return visibility;
     }
 
   // TODO: Trace a shadow ray for untested hits outside shadow-map coverage.
   return cached == 3u ? 1.0 : 0.0;
   }
+
+vec3 directLight(vec3 pos, vec3 norm, vec4 norm_face, ivec2 texel) {
+  const vec3  local  = traverseLightTree(pos, norm) / clamp(scene.exposure, 0.000001, 1.0);
+  const float cosine = dot(norm, scene.sunDir);
+  if(cosine <= 0.0)
+    return local;
+  const float visibility = sunVisibility(texel, norm_face, pos + norm * 0.5);
+  return local + scene.sunColor * (cosine * visibility);
+  }
 #endif
 
 vec3 sampleIrradiance(uint id, ivec2 texel, vec3 dir) {
 #if defined(HQ)
-  const vec4 face    = imageLoad(gbufNorm, texel);
-  if(face.a < 0.5)
-    return vec3(0);
-  const vec3 norm    = normalize(face.rgb * 2.0 - 1.0);
-  const float cosine = dot(norm, scene.sunDir);
-  if(cosine <= 0.0)
+  const vec4 norm_face = imageLoad(gbufNorm, texel);
+  if(norm_face.a < 0.5)
     return vec3(0);
 
-  const float t          = texelFetch(gbufDepth, texel, 0).r * probeRayDistance;
-  const vec3  pos        = vec3(probes[id].pos) * probeGridStep + dir * t;
-  const float visibility = sunVisibility(texel, face, pos + norm * 0.5);
+  const float t    = texelFetch(gbufDepth, texel, 0).r * probeRayDistance;
+  const vec3  pos  = vec3(probes[id].pos) * probeGridStep + dir * t;
+  const vec3  norm = normalize(norm_face.xyz * 2.0 - 1.0);
 
-  vec3 ambient = vec3(0.);
+  vec3 ambient = vec3(0);
   ambient += scene.ambient;
-  //ambient += skyIrradiance(norm) * 0.8;
+  // ambient += skyIrradiance(norm) * 0.8;
   ambient += (norm.y*0.25+0.75) * NightAmbient * Fd_Lambert;
 
-  return ambient + scene.sunColor * (cosine * visibility);
+  vec3 color = vec3(0);
+  color += 8.0 * (vec3(0.3, 0.26, 1)*0.15); //HACK for the night sky
+  color += ambient;
+  color += directLight(pos, norm, norm_face, texel);
+  return color;
 #else
   return scene.ambient * Fd_LambertInv;
 #endif

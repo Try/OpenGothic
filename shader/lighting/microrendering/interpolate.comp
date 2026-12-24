@@ -34,7 +34,16 @@ float visibility(uint id, vec3 delta) {
   const float hit   = texelFetch(gbufDepth, texel, 0).r * probeRayDistance;
   if(hit >= probeRayDistance)
     return 1.0;
-  return d <= hit ? 1.0 : 0.0;
+
+  if(d > hit)
+    return 0.0;
+
+  const vec3 normal = texelFetch(gbufNorm, texel, 0).rgb * 2.0 - 1.0;
+  const vec3 ray = sampleDirection(pixel);
+  if(abs(dot(ray, normal)) < 0.05)
+    return 1.0;
+  const vec3 n = faceforward(normal, ray, normal);
+  return dot(delta - ray * hit, n) >= 0.0 ? 1.0 : 0.0;
   }
 
 bool interpolateCage(vec3 pos, int lod, out mat3x4 sh, out float weight) {

@@ -87,8 +87,9 @@ void considerHit(inout HitResult closest, HitResult hit, vec3 dir, float tMin) {
   closest = hit;
   }
 
-uint stack[64];
 void rayQueryProceedAlphaTest(inout rayQuerySw rq) {
+  uint stack[64];
+
   const Ray ray = rq.ray;
   HitResult closest = rq.closest;
 
