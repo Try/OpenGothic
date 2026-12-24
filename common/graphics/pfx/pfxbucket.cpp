@@ -338,11 +338,12 @@ void PfxBucket::init(PfxBucket::Block& block, ImplEmitter& emitter, size_t parti
         }
       break;
       }
-    case ParticleFx::Dir::Target:
+    case ParticleFx::Dir::Target: {
       Vec3 targetPos = emitter.pos;
       switch(decl.dirModeTargetFOR) {
         case ParticleFx::Frame::World:
-          targetPos = decl.dirModeTargetPos;
+          targetPos = emitter.hasTargetPos ? (emitter.targetPos + decl.dirModeTargetPos)
+                                           : decl.dirModeTargetPos;
           break;
         case ParticleFx::Frame::Node:
         case ParticleFx::Frame::Object: {
@@ -350,7 +351,11 @@ void PfxBucket::init(PfxBucket::Block& block, ImplEmitter& emitter, size_t parti
             // MFX_WINDFIST_CAST
             auto mt = emitter.targetNpc->transform();
             mt.project(targetPos);
-            } else {
+            }
+          else if(emitter.hasTargetPos) {
+            targetPos = emitter.targetPos;
+            }
+          else {
             // IRRLICHT_DIE
             targetPos = emitter.pos;
             }
@@ -359,6 +364,7 @@ void PfxBucket::init(PfxBucket::Block& block, ImplEmitter& emitter, size_t parti
         }
       p.dir += targetPos - (emitter.pos+p.pos);
       break;
+      }
     }
 
   if(!decl.useEmittersFOR)

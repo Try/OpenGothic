@@ -272,6 +272,10 @@ void PlayerControl::drawVobRay(DbgPainter& p) const {
 void PlayerControl::tickFocus() {
   currentFocus = findFocus(&currentFocus);
   setTarget(currentFocus.npc);
+  if(auto w = Gothic::inst().world()) {
+    if(auto pl = w->player(); pl!=nullptr && !pl->isCasting())
+      pl->setTargetItem(currentFocus.item);
+    }
 
   if(!ctrl[Action::ActionGeneric])
     return;

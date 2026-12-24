@@ -197,6 +197,14 @@ void MdlVisual::setMagicWeaponKey(World& owner, SpellFxKey key, int32_t keyLvl) 
   pfx.view.setKey(owner,key,keyLvl);
   }
 
+void MdlVisual::setMagicWeaponTarget(const Npc* tg) {
+  pfx.view.setTarget(tg);
+  }
+
+void MdlVisual::setMagicWeaponTarget(const Vec3& pos) {
+  pfx.view.setTarget(pos);
+  }
+
 void MdlVisual::setSlotItem(MeshObjects::Mesh &&itm, std::string_view bone) {
   if(bone.empty() || skeleton==nullptr)
     return;

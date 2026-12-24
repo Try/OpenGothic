@@ -72,6 +72,10 @@ void Effect::setupPfx(World& owner) {
   pfx = owner.addPfxView(pfxDecl);
   if(root->isMeshEmmiter())
     pfx.setMesh(meshEmitter,pose);
+  if(target!=nullptr)
+    pfx.setTarget(target);
+  else if(hasTargetPos)
+    pfx.setTarget(targetPos);
   pfx.setActive(active);
   pfx.setLooped(looped);
   }
@@ -99,6 +103,8 @@ bool Effect::is(const VisualFx& vfx) const {
 void Effect::tick(uint64_t dt) {
   if(next!=nullptr)
     next->tick(dt);
+  if(investOrigin!=nullptr)
+    investOrigin->tick(dt);
 
   if(root==nullptr)
     return;
@@ -116,6 +122,8 @@ void Effect::setActive(bool e) {
   active = e;
   if(next!=nullptr)
     next->setActive(e);
+  if(investOrigin!=nullptr)
+    investOrigin->setActive(e);
   pfx.setActive(e);
   sfx.setActive(e);
   }
@@ -126,13 +134,30 @@ void Effect::setLooped(bool l) {
   looped = l;
   if(next!=nullptr)
     next->setLooped(l);
+  if(investOrigin!=nullptr)
+    investOrigin->setLooped(l);
   pfx.setLooped(l);
   }
 
 void Effect::setTarget(const Npc* tg) {
   if(next!=nullptr)
     next->setTarget(tg);
-  target = tg;
+  if(investOrigin!=nullptr)
+    investOrigin->setTarget(tg);
+  target       = tg;
+  hasTargetPos = false;
+  pfx.setTarget(tg);
+  syncAttachesSingle(pos);
+  }
+
+void Effect::setTarget(const Vec3& tg) {
+  if(next!=nullptr)
+    next->setTarget(tg);
+  if(investOrigin!=nullptr)
+    investOrigin->setTarget(tg);
+  target       = nullptr;
+  targetPos    = tg;
+  hasTargetPos = true;
   pfx.setTarget(tg);
   syncAttachesSingle(pos);
   }
@@ -140,6 +165,8 @@ void Effect::setTarget(const Npc* tg) {
 void Effect::setOrigin(Npc* npc) {
   if(next!=nullptr)
     next->setOrigin(npc);
+  if(investOrigin!=nullptr)
+    investOrigin->setOrigin(npc);
   origin = npc;
   syncAttachesSingle(pos);
   setupCollision(npc->world());
@@ -152,6 +179,8 @@ void Effect::setObjMatrix(const Tempest::Matrix4x4& mt) {
 void Effect::syncAttaches(const Matrix4x4& inPos) {
   if(next!=nullptr)
     next->syncAttaches(inPos);
+  if(investOrigin!=nullptr)
+    investOrigin->syncAttaches(inPos);
   syncAttachesSingle(inPos);
   }
 
@@ -174,20 +203,37 @@ void Effect::syncAttachesSingle(const Matrix4x4& inPos) {
       }
     }
 
-  auto p = inPos;
-  if((emTrjMode & VisualFx::Trajectory::Target)==VisualFx::Trajectory::Target && target!=nullptr) {
-    // NOTE: needed for shrink-spell, light-spell
+  const bool isLine = (emTrjMode & VisualFx::Trajectory::Line)==VisualFx::Trajectory::Line;
+  auto       p      = inPos;
+  if(!isLine && (emTrjMode & VisualFx::Trajectory::Target)==VisualFx::Trajectory::Target &&
+     (target!=nullptr || hasTargetPos)) {
+    // NOTE: needed for shrink-spell, light-spell, telekinesis
     p.identity();
-    p.translate(target->mapBone(nodeSlot));
+    if(target!=nullptr)
+      p.translate(target->mapBone(nodeSlot)); else
+      p.translate(targetPos);
     }
   else if(true || emTrjMode != VisualFx::Trajectory::TrajectoryNone) {
-    if(pose!=nullptr && boneId<pose->boneCount())
+    if(pose!=nullptr && boneId<pose->boneCount()) {
       p = pose->bone(boneId);
-    else if(target!=nullptr)
+      }
+    else if(target!=nullptr) {
       p = target->transform();
+      }
+    else if(hasTargetPos) {
+      p.identity();
+      p.translate(targetPos);
+      }
     }
   else {
     p = inPos;
+    }
+
+  if(isLine && target!=nullptr) {
+    const auto tgPos = (root!=nullptr && !root->emTrjTargetNode.empty())
+                         ? target->mapBone(root->emTrjTargetNode)
+                         : target->centerPosition();
+    pfx.setTarget(tgPos);
     }
 
   if(selfRotation!=Vec3() && false) {
@@ -220,16 +266,20 @@ void Effect::setKey(World& owner, SpellFxKey k, int32_t keyLvl) {
     vfx  = key->emCreateFXID;
 
   if(vfx!=nullptr && !(next!=nullptr && next->is(*vfx))) {
-    Vec3 pos3 = {pos.at(3,0),pos.at(3,1),pos.at(3,2)};
-    auto ex   = Effect(*vfx,owner,pos3,k);
-    ex.setActive(active);
-    ex.setLooped(looped);
-    if(pose!=nullptr && skeleton!=nullptr)
-      ex.bindAttaches(*pose,*skeleton);
-    next.reset(new Effect(std::move(ex)));
+    next = createChild(*vfx,owner,k);
     }
   else if(vfx==nullptr) {
     next.reset(nullptr);
+    }
+
+  const VisualFx* invOrig = (k==SpellFxKey::Invest && !root->emFXInvestOrigin.empty())
+                              ? Gothic::inst().loadVisualFx(root->emFXInvestOrigin)
+                              : nullptr;
+  if(invOrig!=nullptr && !(investOrigin!=nullptr && investOrigin->is(*invOrig))) {
+    investOrigin = createChild(*invOrig,owner,SpellFxKey::Count);
+    }
+  else if(invOrig==nullptr) {
+    investOrigin.reset(nullptr);
     }
 
   setupPfx      (owner);
@@ -239,9 +289,29 @@ void Effect::setKey(World& owner, SpellFxKey k, int32_t keyLvl) {
   syncAttachesSingle(pos);
   }
 
+auto Effect::createChild(const VisualFx& vfx, World& owner, SpellFxKey k) -> std::unique_ptr<Effect> {
+  const Vec3 pos3 = {pos.at(3,0),pos.at(3,1),pos.at(3,2)};
+  auto       ex   = std::make_unique<Effect>(vfx,owner,pos3,k);
+  ex->setActive(active);
+  ex->setLooped(looped);
+  if(noPhysics)
+    ex->setPhysicsDisable();
+  if(origin!=nullptr)
+    ex->setOrigin(origin);
+  if(target!=nullptr)
+    ex->setTarget(target);
+  else if(hasTargetPos)
+    ex->setTarget(targetPos);
+  if(pose!=nullptr && skeleton!=nullptr)
+    ex->bindAttaches(*pose,*skeleton);
+  return ex;
+  }
+
 void Effect::setMesh(const MeshObjects::Mesh* mesh) {
   if(next!=nullptr)
     next->setMesh(mesh);
+  if(investOrigin!=nullptr)
+    investOrigin->setMesh(mesh);
   meshEmitter = mesh;
   if(root!=nullptr && root->isMeshEmmiter())
     pfx.setMesh(meshEmitter,pose);
@@ -250,6 +320,8 @@ void Effect::setMesh(const MeshObjects::Mesh* mesh) {
 void Effect::setBullet(Bullet* b, World& owner) {
   if(next!=nullptr)
     next->setBullet(b,owner);
+  if(investOrigin!=nullptr)
+    investOrigin->setBullet(b,owner);
   bullet = b;
   setupCollision(owner);
   }
@@ -257,12 +329,16 @@ void Effect::setBullet(Bullet* b, World& owner) {
 void Effect::setSpellId(int32_t s, World& owner) {
   if(next!=nullptr)
     next->setSpellId(s,owner);
+  if(investOrigin!=nullptr)
+    investOrigin->setSpellId(s,owner);
   splId = s;
   setupCollision(owner);
   }
 
 uint64_t Effect::effectPrefferedTime() const {
   uint64_t ret = next==nullptr ? 0 : next->effectPrefferedTime();
+  if(investOrigin!=nullptr)
+    ret = std::max(ret, investOrigin->effectPrefferedTime());
 
   ret = std::max(ret, root==nullptr ? 0 : root->effectPrefferedTime());
   ret = std::max(ret, pfx  .effectPrefferedTime());
@@ -275,17 +351,25 @@ uint64_t Effect::effectPrefferedTime() const {
 bool Effect::isAlive() const {
   if(pfx.isAlive())
     return true;
+  if(investOrigin!=nullptr && investOrigin->isAlive())
+    return true;
   return (next!=nullptr && next->isAlive());
   }
 
 void Effect::setPhysicsDisable() {
   noPhysics = true;
+  if(next!=nullptr)
+    next->setPhysicsDisable();
+  if(investOrigin!=nullptr)
+    investOrigin->setPhysicsDisable();
   pfx.setPhysicsDisable();
   }
 
 void Effect::bindAttaches(const Pose& p, const Skeleton& to) {
   if(next!=nullptr)
     next->bindAttaches(p,to);
+  if(investOrigin!=nullptr)
+    investOrigin->bindAttaches(p,to);
 
   skeleton = &to;
   pose     = &p;
