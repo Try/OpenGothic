@@ -241,6 +241,7 @@ void Renderer::togglePathtrace() {
   }
 
 void Renderer::onWorldChanged() {
+  Resources::recycle(std::move(microrendering.pointRq));
   Resources::recycle(std::move(microrendering.points));
   Resources::recycle(std::move(microrendering.pointHash));
   Resources::recycle(std::move(microrendering.probes));
@@ -2417,6 +2418,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   auto& reuseBit    = usesSsboInit(microrendering.reuseBit, (maxProbes + 31) / 32 * sizeof(uint32_t));
   auto& freeList    = usesSsbo(microrendering.freeList, shaders.microrendering.freeList.sizeofBuffer(9, maxProbes));
   auto& renderQueue = usesSsboInit(microrendering.renderQueue, shaders.microrendering.newProbes.sizeofBuffer(10, maxAlloc));
+  auto& pointRq     = usesSsbo(microrendering.pointRq, shaders.microrendering.requestPoints.sizeofBuffer(1, size_t(zbuffer.w()) * size_t(zbuffer.h())));
   auto& pointHash   = usesSsbo(microrendering.pointHash, microrendering.hashTable.byteSize());
   auto& points      = usesSsbo(microrendering.points, shaders.microrendering.allocPoints.sizeofBuffer(6, microrendering.maxPoints));
   auto& lightTasks  = usesSsbo(microrendering.lightTasks, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes - 1));
@@ -2432,6 +2434,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(2, freeList);
     cmd.setBinding(3, lightTasks);
     cmd.setBinding(4, points);
+    cmd.setBinding(5, pointRq);
     cmd.setPipeline(shaders.microrendering.init);
     cmd.dispatchThreads(reuseBit.byteSize() / sizeof(uint32_t));
   }
@@ -2443,12 +2446,16 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.dispatchThreads(pointHash.byteSize() / sizeof(uint32_t));
 
     cmd.setBinding(0, scene);
+    cmd.setBinding(1, pointRq);
     cmd.setBinding(2, gbufNormal, Sampler::nearest());
     cmd.setBinding(3, zbuffer,    Sampler::nearest());
     cmd.setBinding(4, voteTable);
     cmd.setBinding(6, points);
     cmd.setPipeline(shaders.microrendering.requestPoints);
     cmd.dispatchThreads(zbuffer.size());
+
+    cmd.setPipeline(shaders.microrendering.votePoints);
+    cmd.dispatchIndirect(pointRq, 0);
 
     cmd.setPipeline(shaders.microrendering.allocPoints);
     cmd.dispatchThreads(voteTable.byteSize() / sizeof(uint32_t));

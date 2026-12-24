@@ -8,10 +8,13 @@ layout(binding = 2, std430) buffer b2 { uint count; uint  indices[]; } freeList;
 layout(binding = 3, std430) buffer LightTasks { uint count, one1, one2, padd; uint tiles[]; } lightTasks;
 
 layout(binding = 4, std430) buffer Points { uint numPoints; };
+layout(binding = 5, std430) buffer PointRq { uvec3 dispatchSize; uint count; } pointRq;
 
 void main() {
   const uint id = gl_GlobalInvocationID.x;
   if(id==0) {
+    pointRq.dispatchSize = uvec3(0, 1, 1);
+    pointRq.count = 0u;
     numPoints      = 0u;
     queue.count    = 0u;
     freeList.count = 0u;

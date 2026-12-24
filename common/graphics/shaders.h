@@ -106,7 +106,7 @@ class Shaders {
     Tempest::RenderPipeline  probeAmbient;
 
     struct {
-      Tempest::ComputePipeline init, requestPoints, allocPoints, interpolate;
+      Tempest::ComputePipeline init, requestPoints, votePoints, allocPoints, interpolate;
       Tempest::ComputePipeline request, alloc, freeList, newProbes, clearHash, hash;
       Tempest::ComputePipeline raycast;
       Tempest::ComputePipeline lightingTask, lighting, lightingHq;

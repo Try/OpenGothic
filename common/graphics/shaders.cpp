@@ -268,6 +268,7 @@ void Shaders::compileShaders() noexcept {
     microrendering.init          = computeShader("microrendering_init.comp.sprv");
     microrendering.request       = computeShader("microrendering_request.comp.sprv");
     microrendering.requestPoints = computeShader("microrendering_request_points.comp.sprv");
+    microrendering.votePoints    = computeShader("microrendering_vote_points.comp.sprv");
     microrendering.allocPoints   = computeShader("microrendering_alloc_points.comp.sprv");
     microrendering.interpolate   = computeShader("microrendering_interpolate.comp.sprv");
     microrendering.alloc         = computeShader("microrendering_alloc.comp.sprv");

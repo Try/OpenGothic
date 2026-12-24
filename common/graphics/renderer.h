@@ -254,7 +254,7 @@ class Renderer final {
       Tempest::StorageBuffer    voteTable, hashTable, freeList;
       Tempest::StorageBuffer    allocQueue, reuseBit;
       const uint32_t            maxPoints = 262144;
-      Tempest::StorageBuffer    points, pointHash;
+      Tempest::StorageBuffer    points, pointHash, pointRq;
       Tempest::StorageBuffer    probes;
       Tempest::StorageBuffer    renderQueue;
       Tempest::StorageBuffer    lightTasks;

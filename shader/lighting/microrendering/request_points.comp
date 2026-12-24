@@ -1,86 +1,55 @@
 #version 450
 
-#extension GL_EXT_control_flow_attributes : enable
-#extension GL_GOOGLE_include_directive    : enable
+#extension GL_GOOGLE_include_directive : enable
 
 #include "microrendering.glsl"
-
-#include "scene.glsl"
 #include "common.glsl"
 
 layout(local_size_x = 16, local_size_y = 8) in;
 
 const uint NumThreads = gl_WorkGroupSize.x*gl_WorkGroupSize.y*gl_WorkGroupSize.z;
-const uint VoteBits   = 14u; // 4 bits for lod+1, 7 for lane, 3 for corner
+const uint Pitch = gl_WorkGroupSize.x + 1u;
+const uint TileSize = Pitch * (gl_WorkGroupSize.y + 1u);
 
-layout(binding = 0, std140) uniform UboScene {
-  SceneDesc scene;
-  };
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 1, std430) buffer PointRq { uvec3 dispatchSize; uint count; uint requests[]; } pointRq;
 layout(binding = 2) uniform usampler2D gbufNormal;
 layout(binding = 3) uniform sampler2D  depth;
-layout(binding = 4, std430) buffer b4 { uint voteTable[]; };
 
-shared uint votes[NumThreads];
+shared ivec4 cages[TileSize];
 
-void spillVote(uint slot, uint vote) {
-  const uint  bucket = (vote >> VoteBits) * NumThreads + slot;
-  const uint  lane   = (vote >> 3) % NumThreads;
-  const uvec2 frag   = gl_WorkGroupID.xy * gl_WorkGroupSize.xy +
-                       uvec2(lane % gl_WorkGroupSize.x, lane / gl_WorkGroupSize.x);
+ivec4 cageAt(ivec2 pixel, ivec2 size) {
+  if(any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, size)))
+    return ivec4(-1);
+  const float z = texelFetch(depth, pixel, 0).r;
+  if(z >= SKY_DEPTH)
+    return ivec4(-1);
 
-  const uint pixel  = frag.x + frag.y * uint(textureSize(depth, 0).x);
-  const uint lod    = ((vote >> 10) & 15u) - 1u;
-  atomicMax(voteTable[bucket], packRequest(pixel, vote & 7u, lod));
-  }
-
-void processPoint(ivec3 gridPos, int lod, uint dirID) {
-  const uint voteHash = pcg3d(uvec3(gridPos)).x;
-  const uint bucket   = voteHash % uint(voteTable.length());
-  const uint slot     = bucket % NumThreads;
-  const uint tag      = bucket / NumThreads;
-  const uint vote     = (tag << VoteBits) | ((uint(lod)+1u) << 10) | (gl_LocalInvocationIndex << 3) | dirID;
-  const uint prev     = atomicMax(votes[slot], vote);
-  if(prev != 0u && (prev >> VoteBits) != tag)
-    spillVote(slot, min(prev, vote));
-  }
-
-void probeLoop(in probeQuery pq, const vec3 basePos, const vec3 norm, const int lod) {
-  while(probeQueryProceed(pq)) {
-    vec3 wpos = probeQueryWorldPos(pq);
-    vec3 dir  = (wpos-basePos);
-    if(dot(dir,norm) < -0.1)
-      continue;
-
-    const int   corner = pq.iterator - 1;
-    const ivec3 gPos   = probeQueryGridPos(pq);
-    processPoint(gPos, lod, corner);
-    }
-  }
-
-void requestMain() {
-  const ivec2 fragCoord  = ivec2(gl_GlobalInvocationID.xy);
-  const ivec2 screenSize = textureSize(depth, 0);
-  const float z = all(lessThan(fragCoord, screenSize)) ? texelFetch(depth, fragCoord, 0).x : 1.0;
-  if(z < SKY_DEPTH) {
-    const vec3 norm = normalFetch(gbufNormal, fragCoord);
-    vec3 basePos;
-    const vec3 pos = probeWorldPos(scene, fragCoord, z, norm, basePos);
-    const int  lod = pointGridLod(scene, pos);
-    probeQuery pq;
-    probeQueryInitialize(pq, pos, lod);
-    probeLoop(pq, basePos, norm, lod);
-    }
+  const vec3 n = normalFetch(gbufNormal, pixel);
+  const vec3 pos = probeWorldPos(scene, pixel, z, n);
+  const int lod = pointGridLod(scene, pos);
+  probeQuery q;
+  probeQueryInitialize(q, pos, lod);
+  // On grid planes floor and ceil coincide. Include the cage extent in the key.
+  const ivec3 extent = q.pHigh - q.pLow;
+  return ivec4(q.pLow, (lod << 3) | extent.x | (extent.y << 1) | (extent.z << 2));
   }
 
 void main() {
-  const uint laneID = gl_LocalInvocationIndex;
-
-  votes[laneID] = 0u;
+  const ivec2 size = textureSize(depth, 0);
+  const ivec2 origin = ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy) - ivec2(0, 1);
+  for(uint i = gl_LocalInvocationIndex; i < TileSize; i += NumThreads)
+    cages[i] = cageAt(origin + ivec2(i % Pitch, i / Pitch), size);
   barrier();
 
-  requestMain();
-  barrier();
+  const uint i = (gl_LocalInvocationID.y + 1u) * Pitch + gl_LocalInvocationID.x;
+  const ivec4 key = cages[i];
+  if(key.w < 0 || key == cages[i+1u] || key == cages[i-Pitch] || key == cages[i-Pitch+1u])
+    return;
 
-  if(votes[laneID] != 0u)
-    spillVote(laneID, votes[laneID]);
+  const uint pixel = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * uint(size.x);
+  const uint idx   = atomicAdd(pointRq.count, 1u);
+  pointRq.requests[idx] = packRequest(pixel, 0u, uint(key.w >> 3));
+  if(idx % PointVoteThreads == 0u && idx / PointVoteThreads < 65535u)
+    atomicAdd(pointRq.dispatchSize.x, 1u);
   }

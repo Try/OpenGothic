@@ -3,6 +3,7 @@
 
 #include "scene.glsl"
 
+const uint  PointVoteThreads = 256u;
 const uint  NULL             = 0;
 const float probeGridStep    = 25;
 const int   coreLod          = 0; // Trace down to 25 cm.
