@@ -601,7 +601,7 @@ void Npc::onNoHealth(bool death, HitSound sndMask) {
   //  this quirk has important interaction with merchant npc's.
   // Example:
   //   Sengrath's crossbow lacks MISSION flag and would be removed on ZS_Dead start
-  if(aiPolicy==NpcProcessPolicy::AiFar || aiPolicy==NpcProcessPolicy::AiFar2)
+  if(aiPolicy==NpcProcessPolicy::AiFar2)
     aiState.started = true;
   // Note: clear perceptions for William in Jarkentar
   for(size_t i=0;i<PERC_Count;++i)
