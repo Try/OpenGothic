@@ -366,8 +366,13 @@ void Interactive::implTick(Pos& p) {
     return;
     }
 
+  // Some mobsi declare more states than they have animations for: Vino's
+  // still wheel in G2 (VWHEEL_1_OC) has state_num=16, but only S0 and S1.
+  // The last state with an animation leading into it acts as the final one.
+  const bool top = (stateNum == state || (!isLadder() && state > 0 && !canStepForward(npc)));
+
   if(!loopState) {
-    if(stateNum==state && attach) {
+    if(top && attach) {
       invokeStateFunc(npc);
       loopState = true;
       }
@@ -390,7 +395,7 @@ void Interactive::implTick(Pos& p) {
     }
 
   Anim dir = (attach ? Anim::In : Anim::Out);
-  if(state==stateNum && attach)
+  if(top && attach)
     dir = Anim::Active;
 
   if(!loopState) {
@@ -403,7 +408,7 @@ void Interactive::implTick(Pos& p) {
     emitTriggerEvent(TriggerEvent::T_Trigger);
     }
 
-  if(state==stateNum && p.attachMode && reverseState) {
+  if(top && p.attachMode && reverseState) {
     npc.world().sendPassivePerc(npc,npc,PERC_ASSESSUSEMOB);
     emitTriggerEvent(TriggerEvent::T_Untrigger);
     }
@@ -413,7 +418,9 @@ void Interactive::implTick(Pos& p) {
     }
 
   const int prev = state;
-  if(attach)
+  if(top && attach)
+    ; // stay in the final state
+  else if(attach)
     setState(std::min(stateNum,state+1)); else
     setState(std::max(0,state-1));
   loopState = (prev==state);
@@ -768,6 +775,18 @@ bool Interactive::canQuitAtState(const Npc& npc, int32_t state) const {
   if(npc.hasAnim(anim))
     return true;
   return state==stateNum && reverseState;
+  }
+
+bool Interactive::canStepForward(const Npc& npc) const {
+  auto scheme = schemeName();
+  auto pos    = posSchemeName();
+
+  string_frm anim;
+  if(pos.empty())
+    anim = string_frm("T_", scheme, "_S", state, "_2_S", state + 1);
+  else
+    anim = string_frm("T_", scheme, "_", pos, "_S", state, "_2_S", state + 1);
+  return npc.hasAnim(anim);
   }
 
 bool Interactive::attach(Npc& npc, Interactive::Pos& to) {
