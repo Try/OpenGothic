@@ -29,6 +29,20 @@
 
 using namespace Tempest;
 
+static Rect drawBackground(Painter& p, Size screen, const Texture2d& texture, Size reference) {
+  const auto source = reference.isEmpty() ? texture.size() : reference;
+  auto       area   = SafeArea::ui(screen);
+  // Stock screens use square storage and Gothic II Classic uses 2:1. Wider replacements carry their own aspect.
+  if(area.x > 0 && source.w > 2LL * source.h)
+    area = SafeArea::fit(screen.toRect(), source);
+
+  p.setBrush(Color(0, 0, 0));
+  p.drawRect(screen.toRect());
+  p.setBrush(Brush(texture, Painter::NoBlend));
+  p.drawRect(area.x, area.y, area.w, area.h, 0, 0, texture.w(), texture.h());
+  return area;
+  }
+
 MainWindow::MainWindow(Device& device)
   : Window(Maximized),device(device),swapchain(device,hwnd()),
     atlas(device),rootMenu(keycodec),inventory(keycodec),
@@ -164,22 +178,13 @@ void MainWindow::paintEvent(PaintEvent& event) {
   Painter p(event);
   auto world = Gothic::inst().world();
   auto st    = Gothic::inst().checkLoading();
-  const auto area = clientRect();
 
   if(!Gothic::inst().isInGame() && st==Gothic::LoadState::Idle && background.isEmpty()) {
-    background = Resources::loadTextureUncached("STARTSCREEN.TGA");
+    background = Resources::loadTextureUncached("STARTSCREEN.TGA", false, &backgroundReference);
     }
 
-  if(world==nullptr && !background.isEmpty()) {
-    p.setBrush(Color(0.0));
-    p.drawRect(0,0,w(),h());
-
-    if(st==Gothic::LoadState::Idle) {
-      p.setBrush(Brush(background,Painter::NoBlend));
-      p.drawRect(0,0,w(),h(),
-                 0,0,background.w(),background.h());
-      }
-    }
+  if(world == nullptr && st == Gothic::LoadState::Idle && !background.isEmpty())
+    drawBackground(p, size(), background, backgroundReference);
 
   if(world!=nullptr) {
     world->globalFx()->scrBlend(p,Rect(0,0,w(),h()));
@@ -189,18 +194,24 @@ void MainWindow::paintEvent(PaintEvent& event) {
     if(st==Gothic::LoadState::Saving) {
       drawSaving(p);
       } else {
-      if(auto back = Gothic::inst().loadingBanner()) {
-        p.setBrush(Brush(*back,Painter::NoBlend));
-        p.drawRect(0,0,this->w(),this->h(),
-                   0,0,back->w(),back->h());
-        }
+      Size       reference;
+      auto       area = SafeArea::ui(size());
+      const bool wide = area.x > 0;
+      if(auto back = Gothic::inst().loadingBanner(&reference); back != nullptr && !back->isEmpty())
+        area = drawBackground(p, size(), *back, reference);
+      area = area.intersected(clientRect());
       if(loadBox!=nullptr && !loadBox->isEmpty()) {
         if(Gothic::inst().version().game==1) {
           int lw = int(area.w*0.5);
           int lh = int(area.h*0.05);
           drawLoading(p,SafeArea::center(w(),lw,margins().left,margins().right), area.y+int(area.h*0.75), lw, lh);
           } else {
-          drawLoading(p,area.x+int(area.w*0.92)-loadBox->w(), area.y+int(area.h*0.12), loadBox->w(),loadBox->h());
+          const int right = int(area.w * 0.92);
+          const int top   = int(area.h * 0.12);
+          auto      box   = loadBox->size();
+          if(wide && (box.w > right || box.h > area.h - top))
+            box = SafeArea::fit({0, 0, right, area.h - top}, box).size();
+          drawLoading(p, area.x + right - box.w, area.y + top, box.w, box.h);
           }
         }
       }
@@ -700,8 +711,12 @@ void MainWindow::drawBar(Painter &p, const Tempest::Texture2d* bar, int x, int y
   //const float destHin = 20;//float(destH)*24.f/32.f;
 
   v = std::max(0.f,std::min(v,1.f));
+  // Reserve room for the swimming bar so the side bars stay put when diving.
+  const int padding = SafeArea::ui(size(), 3 * int(destW) + 40).x + 10;
   if(flg & AlignRight)
-    x-=int(destW);
+    x = std::min(x, w() - padding) - int(destW);
+  else if(flg & AlignLeft)
+    x = std::max(x, padding);
   else if(flg & AlignHCenter)
     x = SafeArea::position(x-int(destW)/2,int(destW),margins().left,w()-margins().right);
 

@@ -390,7 +390,9 @@ void Gothic::setLoadingProgress(int v) {
   loadProgress.store(v);
   }
 
-const Tempest::Texture2d* Gothic::loadingBanner() const {
+const Tempest::Texture2d* Gothic::loadingBanner(Size* reference) const {
+  if(reference)
+    *reference = loadTex.isEmpty() ? Size() : loadReference;
   return loadTex.isEmpty() ? &saveTex : &loadTex;
   }
 
@@ -531,7 +533,7 @@ void Gothic::startLoad(std::string_view banner,
 void Gothic::implStartLoadSave(std::string_view banner,
                                bool load,
                                const std::function<std::unique_ptr<GameSession>(std::unique_ptr<GameSession>&&)> f) {
-  loadTex = banner.empty() ? Texture2d() : Resources::loadTextureUncached(banner);
+  loadTex = banner.empty() ? Texture2d() : Resources::loadTextureUncached(banner, false, &loadReference);
   loadProgress.store(0);
 
   auto zero=LoadState::Idle;

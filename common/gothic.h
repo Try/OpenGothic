@@ -103,7 +103,7 @@ class Gothic final {
 
     void         setupGlobalScripts();
 
-    auto         loadingBanner() const -> const Tempest::Texture2d*;
+    auto         loadingBanner(Tempest::Size* reference = nullptr) const -> const Tempest::Texture2d*;
     int          loadingProgress() const;
     void         setLoadingProgress(int v);
 
@@ -240,6 +240,7 @@ class Gothic final {
     std::unique_ptr<IniFile>                systemPackIniFile;
 
     Tempest::Texture2d                      loadTex;
+    Tempest::Size                           loadReference;
     Tempest::Texture2d                      saveTex;
     std::atomic_int                         loadProgress{0};
     std::thread                             loaderTh;
