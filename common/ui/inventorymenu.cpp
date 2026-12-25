@@ -561,7 +561,15 @@ void InventoryMenu::adjustScroll() {
   }
 
 void InventoryMenu::drawAll(Painter &p, Npc &player, DrawPass pass) {
-  const int padd = 43;
+  const int inset = SafeArea::ui(size()).x;
+  int       padd  = 43;
+  if(inset > 0) {
+    // Leave room for both highlighted items without changing the configured grid.
+    const int space = w() - int(pagesCount() * columsCount) * slotSize().w - 10;
+    const int limit = std::min(space / 2, space - std::max(margins().left, margins().right));
+    if(limit >= 0)
+      padd = std::min(inset + padd, limit);
+    }
 
   const int top   = std::max(headerTop,margins().top);
   const int left  = std::max(padd,margins().left);
