@@ -354,6 +354,10 @@ void Npc::loadAiState(Serialize& fin) {
   fin.read(waitTime,faiWaitTime);
   fin.read(outWaitTime);
   fin.read(reinterpret_cast<uint8_t&>(aiPolicy));
+  // AiFar2 was removed in version 56
+  if(fin.version() < 56 && aiPolicy > NpcProcessPolicy::AiFar)
+    aiPolicy = NpcProcessPolicy::AiFar;
+
   fin.read(aiState.funcIni,aiState.funcLoop,aiState.funcEnd,aiState.sTime,aiState.eTime,aiState.started,aiState.loopNextTime);
   fin.read(aiPrevState);
 
@@ -601,7 +605,7 @@ void Npc::onNoHealth(bool death, HitSound sndMask) {
   //  this quirk has important interaction with merchant npc's.
   // Example:
   //   Sengrath's crossbow lacks MISSION flag and would be removed on ZS_Dead start
-  if(aiPolicy==NpcProcessPolicy::AiFar || aiPolicy==NpcProcessPolicy::AiFar2)
+  if(aiPolicy == NpcProcessPolicy::AiFar)
     aiState.started = true;
   // Note: clear perceptions for William in Jarkentar
   for(size_t i=0;i<PERC_Count;++i)
@@ -2906,7 +2910,7 @@ bool Npc::startState(ScriptFn id, std::string_view wp, gtime endTime, bool noFin
       setPerceptionDisable(PercType(i));
   }
 
-  if(wp=="TOT" && aiPolicy!=NpcProcessPolicy::Player && aiPolicy!=NpcProcessPolicy::AiNormal) {
+  if(wp=="TOT" && aiPolicy==NpcProcessPolicy::AiFar) {
     // workaround for Pedro removal script
     auto& point = owner.deadPoint();
     attachToPoint(nullptr);
@@ -2999,7 +3003,7 @@ void Npc::tickRoutine() {
     return;
     }
 
-  const bool fastPath = (aiPolicy==NpcProcessPolicy::AiFar2 && routines.empty()); //HACK: don't process far away Npc
+  const bool fastPath = (aiPolicy == NpcProcessPolicy::AiFar && routines.empty()); // HACK: don't process far away Npc
   if(aiState.loopNextTime<=owner.tickCount()) {
     aiState.loopNextTime = owner.tickCount() + perceptionTimeClampt();
     int loop = LOOP_CONTINUE;

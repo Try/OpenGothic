@@ -33,9 +33,10 @@ class SaveGameHeader;
 class Serialize {
   public:
     enum Version : uint16_t {
-      Current    = 55,
+      Current    = 56,
       MinVersion = 36,
 
+      Last_2026  = 56,
       Last_2025  = 53,
       Last_2024  = 49,
       Last_2023  = 46,

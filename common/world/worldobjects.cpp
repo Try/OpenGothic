@@ -222,26 +222,22 @@ void WorldObjects::tick(uint64_t dt, uint64_t dtPlayer) {
 
   npcNear.clear();
   //const int   PERC_DIST_INTERMEDIAT = 1000;
-  const float nearDist              = 3000*3000;
-  const float farDist               = 6000*6000;
+  const float nearDist = AI_FAR_DISTANCE * AI_FAR_DISTANCE;
 
   auto cpos  = camera!=nullptr ? camera->originLwc() : Vec3();
   auto plPos = pl!=nullptr ? pl->position() : cpos;
   for(auto& i:npcArr) {
     float dist = (i->position()-plPos).quadLength();
-    if(dist<nearDist){
+    if(dist<nearDist) {
       npcNear.push_back(i.get());
       if(i.get()!=pl)
         i->setProcessPolicy(NpcProcessPolicy::AiNormal);
-      } else
-    if(dist<farDist) {
-      i->setProcessPolicy(NpcProcessPolicy::AiFar);
       } else {
-      i->setProcessPolicy(NpcProcessPolicy::AiFar2);
+      i->setProcessPolicy(NpcProcessPolicy::AiFar);
       }
     // debug
     // if(i.get()!=pl)
-    //   i->setProcessPolicy(NpcProcessPolicy::AiFar2);
+    //   i->setProcessPolicy(NpcProcessPolicy::AiFar);
     }
   tickNear(dt);
 
