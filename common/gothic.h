@@ -2,6 +2,7 @@
 
 #include <string>
 #include <memory>
+#include <deque>
 #include <thread>
 
 #include <Tempest/Signal>
@@ -256,8 +257,13 @@ class Gothic final {
     std::unique_ptr<AsyncSoundFx>           sndFx; // joins the worker before soundDef is destroyed
 
     std::vector<std::unique_ptr<DocumentMenu::Show>> documents;
-    ChapterScreen::Show                     chapter;
-    bool                                    pendingChapter=false;
+    // rare script requests, executed in order from tick()
+    struct PendingCmd {
+      enum Type : uint8_t { IntroChapter, ExitGame };
+      Type                type = IntroChapter;
+      ChapterScreen::Show chapter;
+      };
+    std::deque<PendingCmd>                  pendingCmd;
 
     std::vector<ItmFlags>                   inventoryOrder;
 
@@ -267,6 +273,7 @@ class Gothic final {
                                                               bool load,
                                                               const std::function<std::unique_ptr<GameSession>(std::unique_ptr<GameSession>&&)> f);
 
+    void                                    tickPendingCmd();
     void                                    detectGothicVersion();
     void                                    setupSettings();
 

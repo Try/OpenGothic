@@ -596,17 +596,32 @@ void Gothic::cancelLoading() {
   }
 
 void Gothic::tick(uint64_t dt) {
-  if(pendingChapter){
-    if(!isInDialog()) {
-      onIntroChapter(chapter);
-      pendingChapter=false;
-      }
-    }
+  if(!pendingCmd.empty())
+    tickPendingCmd();
 
   if(game)
     game->tick(dt);
   if(game && game->world())
     sndFx->tick(game->world());
+  }
+
+void Gothic::tickPendingCmd() {
+  // not called while a video plays: ExitGame after PlayVideo waits for the video
+  while(!pendingCmd.empty()) {
+    auto& cmd = pendingCmd.front();
+    switch(cmd.type) {
+      case PendingCmd::IntroChapter:
+        if(isInDialog())
+          return;
+        onIntroChapter(cmd.chapter);
+        break;
+      case PendingCmd::ExitGame:
+        pendingCmd.clear();
+        Tempest::SystemApi::exit();
+        return;
+      }
+    pendingCmd.pop_front();
+    }
   }
 
 void Gothic::tickGlobalSounds() {
@@ -1020,13 +1035,15 @@ bool Gothic::hlp_strcmp(std::string_view a, std::string_view b) {
   }
 
 void Gothic::introducechapter(std::string_view title, std::string_view subtitle, std::string_view img, std::string_view sound, int time) {
-  pendingChapter = true;
-  ChapterScreen::Show& s = chapter;
+  PendingCmd cmd;
+  cmd.type               = PendingCmd::IntroChapter;
+  ChapterScreen::Show& s = cmd.chapter;
   s.time     = time;
   s.sound    = sound;
   s.img      = img;
   s.subtitle = subtitle;
   s.title    = title;
+  pendingCmd.push_back(std::move(cmd));
   }
 
 bool Gothic::playvideo(std::string_view name) {
@@ -1184,7 +1201,9 @@ void Gothic::doc_setlevelcoords(int handle, int left, int top, int right, int bo
 
 void Gothic::exitgame() {
   Log::i("Exiting, by script call (`exitgame`)");
-  Tempest::SystemApi::exit();
+  PendingCmd cmd;
+  cmd.type = PendingCmd::ExitGame;
+  pendingCmd.push_back(std::move(cmd));
   }
 
 void Gothic::printdebug(std::string_view msg) {
