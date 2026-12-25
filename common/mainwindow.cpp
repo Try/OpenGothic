@@ -376,7 +376,7 @@ void MainWindow::tickMouse(uint64_t dt) {
   const bool  camLookaroundInverse = Gothic::inst().settingsGetI("GAME","camLookaroundInverse");
   const float mouseSensitivity     = Gothic::inst().settingsGetF("GAME","mouseSensitivity")/MouseUtil::mouseSysSpeed();
   PointF dpScaled = PointF(float(dMouse.x)*mouseSensitivity,float(dMouse.y)*mouseSensitivity);
-  dpScaled.x/=float(w());
+  dpScaled.x /= std::min(float(w()), float(h()) * 16.f / 9.f);
   dpScaled.y/=float(h());
   if(camLookaroundInverse)
     dpScaled.y *= -1.f;
