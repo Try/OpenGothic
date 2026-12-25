@@ -312,9 +312,9 @@ bool Renderer::requiresRtScene() const {
 bool Renderer::requiresLightsTree() const {
   if(!Shaders::isLightsTreeSupported())
     return false;
-  if(settings.giMethod==GiMethod::IrrC || settings.pathTraceEnabled)
+  if(settings.giMethod==GiMethod::IrrC || settings.giMethod==GiMethod::Microrendering)
     return true;
-  return false;
+  return settings.pathTraceEnabled;
   }
 
 StorageImage& Renderer::usesImage3d(Tempest::StorageImage& ret, Tempest::TextureFormat frm, uint32_t w, uint32_t h, uint32_t d, bool mips) {
@@ -2117,6 +2117,8 @@ void Renderer::prepareLightsBvh(Tempest::Encoder<Tempest::CommandBuffer>& cmd, W
     uint32_t numLights;
     } push = {};
   const uint32_t numLights = uint32_t(wview.lights().size());
+  if(numLights==0 && settings.giMethod==GiMethod::Microrendering && !settings.pathTraceEnabled)
+    return;
   push.numLightsPot = nextPot(numLights);
   push.numLights    = numLights;
 
@@ -2126,7 +2128,7 @@ void Renderer::prepareLightsBvh(Tempest::Encoder<Tempest::CommandBuffer>& cmd, W
   auto& ctrl       = usesSsboInit(lightsTree.bvhCtrl, shaders.lightsBvh.sizeofBuffer(3, (numLights + 31 )/32));
 
   const bool ltree = settings.pathTraceEnabled;
-  const bool lbvh  = (settings.giMethod==GiMethod::IrrC);
+  const bool lbvh  = (settings.giMethod==GiMethod::IrrC || settings.giMethod==GiMethod::Microrendering);
 
   cmd.setDebugMarker("LightsTree");
   cmd.setFramebuffer({});
@@ -2426,8 +2428,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     return;
 
   static bool dbgRendering = false;
-
-  static bool hqLighting = true;
+  static bool hqLighting   = true;
 
   const uint32_t maxAlloc    = 1024;
   const uint32_t maxProbes   = microrendering.maxProbes;
@@ -2542,6 +2543,10 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
       cmd.setBinding(4, gbufNorm);
       cmd.setBinding(5, gbufDepth, Sampler::nearest());
       cmd.setBinding(6, shadowMap[1], Resources::shadowSampler());
+      // A single zeroed root represents an empty light BVH.
+      if(!Shaders::isLightsTreeSupported() || wview.lights().size()==0)
+        usesSsboInit(lightsTree.bvh, shaders.microrendering.lightingHq.sizeofBuffer(7, 1));
+      cmd.setBinding(7, lightsTree.bvh);
       cmd.setPipeline(shaders.microrendering.lightingHq);
       } else {
       cmd.setPipeline(shaders.microrendering.lighting);
