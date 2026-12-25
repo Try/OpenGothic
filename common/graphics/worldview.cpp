@@ -144,6 +144,10 @@ void WorldView::drawGBuffer(Tempest::Encoder<CommandBuffer>& cmd, uint8_t fId) {
   pfxGroup.drawGBuffer(cmd, fId);
   }
 
+void WorldView::drawPtGBuffer(Tempest::Encoder<CommandBuffer>& cmd) {
+  visuals.drawPtGBuffer(cmd);
+  }
+
 void WorldView::drawWater(Tempest::Encoder<Tempest::CommandBuffer>& cmd) {
   visuals.drawWater(cmd);
   }
@@ -252,10 +256,11 @@ void WorldView::updateRtScene(uint8_t fId, bool inGamePt, bool resetHistory) {
     // Device::blas submits its own commands, so submit the pose updates and skinning first.
     auto& device = Resources::device();
     skinFence[fId].wait();
+    visuals.prepareRtDynamics(3000.f, resetHistory);
     {
       auto cmd = skinCmd[fId].startEncoding(device);
       prepareGlobals(cmd, fId);
-      visuals.prepareRtDynamics(cmd, 3000.f, resetHistory);
+      visuals.dispatchRtSkinning(cmd);
     }
     visuals.postFrameupdate();
     skinFence[fId] = device.submit(skinCmd[fId]);

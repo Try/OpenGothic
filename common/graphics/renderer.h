@@ -13,7 +13,7 @@
 #include "worldview.h"
 #include "shaders.h"
 
-#ifdef OPENGOTHIC_ENABLE_NRD
+#if defined(OPENGOTHIC_ENABLE_PT)
 #include <optional>
 #include "nrddenoiser.h"
 #endif
@@ -128,6 +128,7 @@ class Renderer final {
 
     void drawSwRT         (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawPathtrace    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview, uint8_t fId);
+    void drawPtPrimary    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview, Tempest::Size lightSize);
 
     void stashSceneAux    (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
@@ -179,9 +180,9 @@ class Renderer final {
       float vidResIndex = 0;
 
       float vsmMipBias = 0.25; // TODO: set to lower, eventually
-      bool nrdEnabled = false;
 
-      int ptBounces = 0;
+      int ptBounces    = 0;
+      int ptLightScale = 0;
       } settings;
 
     Frustrum                  frustrum[SceneGlobals::V_Count];
@@ -294,9 +295,9 @@ class Renderer final {
 
     struct {
       Tempest::Attachment        frame;
-      Tempest::Attachment        normalRoughness;
-      Tempest::Attachment        motionVectors;
-#ifdef OPENGOTHIC_ENABLE_NRD
+      Tempest::Attachment        normal, motion, waterFactor;
+      Tempest::StorageImage      guideNormal, guideDepth, guideMotion;
+#if defined(OPENGOTHIC_ENABLE_PT)
       std::optional<NrdDenoiser> denoiser;
 #endif
       bool                       reference = false;

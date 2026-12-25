@@ -12,9 +12,10 @@ NrdDenoiser::NrdDenoiser() {
   desc.denoisersNum = 1;
   nrd::RelaxSettings relaxSettings = {};
   relaxSettings.enableAntiFirefly             = true;
-  relaxSettings.diffuseMaxAccumulatedFrameNum = 120;//larger numbers reduce noise for static objects
-  relaxSettings.diffusePrepassBlurRadius      = 3;//smaller radius to reduce blurring
+  relaxSettings.diffuseMaxAccumulatedFrameNum = 60;//larger numbers reduce noise for static objects
+  relaxSettings.diffusePrepassBlurRadius      = 1;//smaller radius to reduce blurring
   relaxSettings.atrousIterationNum            = 4;
+  relaxSettings.checkerboardMode              = nrd::CheckerboardMode::BLACK;
   const auto status = nrd::CreateInstance(desc, instance);
   if(status!=nrd::Result::SUCCESS) {
     Tempest::Log::e("NRD creation failed ", int(status));
@@ -35,9 +36,8 @@ NrdDenoiser::NrdDenoiser() {
       pipelines.push_back(device.pipeline(shader));
       }
 
-
-    
-    nrd::SetDenoiserSettings(*instance, diffuseId, &relaxSettings);
+    if(nrd::SetDenoiserSettings(*instance, diffuseId, &relaxSettings) != nrd::Result::SUCCESS)
+      throw std::runtime_error("NRD RELAX settings rejected");
     }
   catch(const std::exception& e) {
     nrd::DestroyInstance(*instance);
@@ -91,8 +91,8 @@ void NrdDenoiser::resize(uint32_t width, uint32_t height) {
   }
 
 bool NrdDenoiser::denoise(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const Tempest::Attachment& frame,
-                          const Tempest::Attachment& normalRoughness, const Tempest::Attachment& viewZ,
-                          const Tempest::Attachment& motionVectors, const Tempest::Matrix4x4& sceneView,
+                          const Tempest::StorageImage& normalRoughness, const Tempest::StorageImage& viewZ,
+                          const Tempest::StorageImage& motionVectors, const Tempest::Matrix4x4& sceneView,
                           const Tempest::Matrix4x4& sceneProj, uint8_t fId) {
   if(!instance || fId>=Resources::MaxFramesInFlight || frame.isEmpty() || frame.size()!=viewZ.size() ||
      frame.size()!=normalRoughness.size() || frame.size()!=motionVectors.size() || frame.w()>65535 || frame.h()>65535) {

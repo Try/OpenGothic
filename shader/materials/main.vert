@@ -3,6 +3,9 @@
 #extension GL_ARB_separate_shader_objects : enable
 #extension GL_GOOGLE_include_directive : enable
 #extension GL_EXT_control_flow_attributes : enable
+#if defined(PT_MOTION)
+#extension GL_EXT_nonuniform_qualifier : require
+#endif
 
 #if defined(VIRTUAL_SHADOW)
 #include "virtual_shadow/vsm_common.glsl"
@@ -26,6 +29,10 @@ layout(push_constant, std430) uniform Push {
   uint      firstMeshlet;
   int       meshletCount;
   } push;
+#endif
+
+#if defined(PT_MOTION)
+layout(binding = 15, std430) readonly buffer RtVbo { float data[]; } rtVbo[];
 #endif
 
 #if defined(GL_VERTEX_SHADER)
@@ -183,8 +190,29 @@ uvec3 processPrimitive(const uint meshletId, const uint bucketId, const uint out
   return prim;
   }
 
+#if defined(PT_MOTION)
+vec3 poseVector(uint id, uint offset) {
+  return vec3(rtVbo[nonuniformEXT(id)].data[offset],
+              rtVbo[nonuniformEXT(id)].data[offset+1],
+              rtVbo[nonuniformEXT(id)].data[offset+2]);
+  }
+#endif
+
 vec4  processVertex(out Varyings var, uint instanceOffset, const uint meshletId, const uint bucketId, const uint laneID) {
   const uint vboOffset = meshletId * MaxVert + laneID;
+#if defined(PT_MOTION)
+  // Use the same deformed vertices as the BLAS. Distant meshes may have no RT pose.
+  const Instance obj = pullInstance(instanceOffset);
+  if(obj.vboId!=0xFFFFFFFFu) {
+    const uint offset = vboOffset*9;
+    const vec3 pos    = poseVector(obj.vboId, offset);
+    var.normal = poseVector(obj.vboId, offset+3);
+    var.uv     = vec2(rtVbo[nonuniformEXT(obj.vboId)].data[offset+6],
+                      rtVbo[nonuniformEXT(obj.vboId)].data[offset+7]);
+    var.motion = obj.prevVboId==0xFFFFFFFFu ? vec3(0) : poseVector(obj.prevVboId, offset)-pos;
+    return scene.viewProject*vec4(pos,1);
+    }
+#endif
 #if (MESH_TYPE==T_PFX)
   const Vertex vert = pullVertex(instanceOffset);
 #else
@@ -192,6 +220,10 @@ vec4  processVertex(out Varyings var, uint instanceOffset, const uint meshletId,
 #endif
 #if defined(VIRTUAL_SHADOW)
   return processVertexVsm(var, vert, bucketId, instanceOffset, vboOffset, laneID);
+#elif defined(PT_MOTION)
+  vec4 pos = processVertex(var, vert, bucketId, instanceOffset, vboOffset);
+  var.motion = vec3(0);
+  return pos;
 #else
   return processVertex(var, vert, bucketId, instanceOffset, vboOffset);
 #endif
@@ -273,6 +305,9 @@ void meshShader(const uvec4 task) {
 #endif
 #if defined(MAT_NORMAL)
     shOut[laneID].normal.xyz = var.normal; // normal is vec3, applying the workaround
+#endif
+#if defined(PT_MOTION)
+    shOut[laneID].motion.xyz = var.motion;
 #endif
     }
   }

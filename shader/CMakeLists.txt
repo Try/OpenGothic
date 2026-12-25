@@ -365,11 +365,19 @@ add_shader(surf_lighting.comp        lighting/surfels/surf_lighting.comp)
 add_shader(rt_skinning.comp          lighting/rt/skinning.comp        -DMESH_TYPE=2)
 add_shader(rt_morph.comp             lighting/rt/skinning.comp        -DMESH_TYPE=3)
 add_shader(pathtrace.frag            lighting/pt/pathtrace.frag        -DRAY_QUERY -DRAY_QUERY_AT -DPT_REFERENCE)
-add_shader(pathtrace_ingame.frag     lighting/pt/pathtrace_ingame.frag -DRAY_QUERY -DRAY_QUERY_AT)
-if(OPENGOTHIC_ENABLE_NRD)
-  add_shader(copy_nrd.frag           copy.frag -DPT_NRD)
-  add_shader(pathtrace_ingame_nrd.frag lighting/pt/pathtrace_ingame.frag -DRAY_QUERY -DRAY_QUERY_AT -DPT_NRD
+if(OPENGOTHIC_ENABLE_PT)
+  add_geom_shader(main_ani_pt "-DMESH_TYPE=2" -DPT_MOTION)
+  add_geom_shader(main_mph_pt "-DMESH_TYPE=3" -DPT_MOTION)
+  add_frag_shader(main_pt_g     -DPT_GBUFFER)
+  add_frag_shader(main_pt_g_at  -DPT_GBUFFER -DATEST)
+  add_frag_shader(main_pt_m     -DPT_GBUFFER -DPT_MOTION)
+  add_frag_shader(main_pt_m_at  -DPT_GBUFFER -DPT_MOTION -DATEST)
+  add_frag_shader(main_pt_w     -DPT_GBUFFER -DPT_WATER -DFLAT_NORMAL)
+
+  add_shader(pt_guides.comp          lighting/pt/pt_guides.comp "-I${CMAKE_SOURCE_DIR}/lib/NRD/Shaders")
+  add_shader(pathtrace_ingame.frag   lighting/pt/pathtrace_ingame.frag -DRAY_QUERY -DRAY_QUERY_AT
              "-I${CMAKE_SOURCE_DIR}/lib/NRD/Shaders")
+  add_shader(pt_compose.frag         lighting/pt/pt_compose.frag)
 endif()
 
 add_shader(lights_morton.comp    lighting/lightstree/lights_morton.comp)
@@ -459,7 +467,7 @@ add_shader(vbuffer_blit.frag      software_rendering/vbuffer_blit.frag)
 
 add_custom_command(
   OUTPUT     ${HEADER} ${CPP}
-  DEPENDS    ${OPENGOTHIC_SHADERS_SPRV}
+  DEPENDS    ${OPENGOTHIC_SHADERS_SPRV} "${CMAKE_SOURCE_DIR}/shader/link_shaders.cmake"
   COMMAND    ${CMAKE_COMMAND} -E make_directory "${PROJECT_BINARY_DIR}/sprv/"
   COMMAND    ${CMAKE_COMMAND} -P "${CMAKE_SOURCE_DIR}/shader/link_shaders.cmake"
   WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"

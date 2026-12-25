@@ -3,6 +3,18 @@
 
 #include "lighting/tonemapping.glsl"
 
+const float PtSkyDepth = 1e6;
+
+// Lighting, denoiser guides and upsampling must use the same full-resolution pixel.
+ivec2 ptFullPixel(ivec2 cell, ivec2 fullSize, ivec2 lightSize) {
+  return ((2*cell+1)*fullSize)/(2*lightSize);
+  }
+
+//Get the horizontal checkerboard offset for the current row and frame
+int ptCheckerOffset(int y, uint frameId) {
+  return int((uint(y) + frameId) % 2u);
+  }
+
 float ptRadianceScale(float exposure) {
   return exposure;
 }

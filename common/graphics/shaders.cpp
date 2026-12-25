@@ -85,6 +85,20 @@ void Shaders::setupOptions() {
   opts.doGi             = (opts.doRayQuery || gi==GiMethod::Microrendering) ? gi : GiMethod::None;
   opts.aaPreset         = CommandLine::inst().aaPreset();
 
+  if(CommandLine::inst().isPathTrace()) {
+#if defined(OPENGOTHIC_ENABLE_PT)
+    if(opts.doRayQuery && isLightsTreeSupported() && gpu.render.maxColorAttachments >= 4 &&
+       gpu.hasAttachFormat(RGBA16F) && gpu.hasStorageFormat(RGBA16F) && gpu.hasStorageFormat(R32F)) {
+      opts.doPathTrace = true;
+      }
+    else {
+      Log::i("In-game path tracing is not supported with the current GPU or settings");
+      }
+#else
+    Log::i("In-game path tracing requires a build with NRD");
+#endif
+    }
+
   const auto available = supportedShadowMethods() & ~CommandLine::inst().isShadowsDisabled();
   const auto enabled   = CommandLine::inst().isShadowsEnabled() & available;
   const auto useShadow = bool(enabled) ? enabled : preferredShadowMethods() & available;
@@ -108,9 +122,6 @@ void Shaders::compileShaders() noexcept {
   copyBuf   = computeShader("copy.comp.sprv");
   copyImg   = computeShader("copy_img.comp.sprv");
   copy      = postEffect("copy");
-#ifdef OPENGOTHIC_ENABLE_NRD
-  copyNrd   = postEffect("copy_nrd");
-#endif
 
   patch     = computeShader("patch.comp.sprv");
 
@@ -251,18 +262,16 @@ void Shaders::compileShaders() noexcept {
 
     auto sh = GothicShader::get("triangle_uv.vert.sprv");
     auto vs = device.shader(sh.data,sh.len);
-#ifdef OPENGOTHIC_ENABLE_NRD
-    // RELAX owns the temporal history of the noisy single-frame input.
-    sh                   = GothicShader::get("pathtrace_ingame_nrd.frag.sprv");
-    rtPathtraceIngameNrd = device.pipeline(Triangles, state, vs, device.shader(sh.data, sh.len));
-#endif
+    if(opts.doPathTrace) {
+      ptGuides          = computeShader("pt_guides.comp.sprv");
+      rtPathtraceIngame = postEffect("pathtrace_ingame");
+      ptCompose         = postEffect("pt_compose");
+      }
 
     state.setBlendSource(RenderState::BlendMode::SrcAlpha);
     state.setBlendDest(RenderState::BlendMode::OneMinusSrcAlpha);
-    sh                = GothicShader::get("pathtrace.frag.sprv");
-    rtPathtrace       = device.pipeline(Triangles, state, vs, device.shader(sh.data, sh.len));
-    sh                = GothicShader::get("pathtrace_ingame.frag.sprv");
-    rtPathtraceIngame = device.pipeline(Triangles, state, vs, device.shader(sh.data, sh.len));
+    sh          = GothicShader::get("pathtrace.frag.sprv");
+    rtPathtrace = device.pipeline(Triangles, state, vs, device.shader(sh.data, sh.len));
     }
 
   if(isGi3Supported()) {
@@ -538,15 +547,10 @@ const RenderPipeline* Shaders::materialPipeline(const Material& mat, DrawCommand
     t = DrawCommands::Movable;
     }
 
-  if(pt!=PipelineType::T_Main && !mat.isSolid()) {
-    return nullptr;
-    }
-  if(pt!=PipelineType::T_Main && mat.alpha==Material::Water) {
-    return nullptr;
-    }
-
   const auto alpha   = (mat.isGhost ? Material::Ghost : mat.alpha);
   const bool trivial = (!mat.hasUvAnimation() && alpha==Material::Solid && t==DrawCommands::Landscape);
+  if(pt != T_Main && !mat.isSolid() && !(pt == T_Pt && alpha == Material::Water))
+    return nullptr;
 
   for(auto& i:materials) {
     if(i.alpha==alpha && i.type==t && i.pipelineType==pt && i.bindless==bl && i.trivial==trivial)
@@ -691,6 +695,15 @@ const RenderPipeline* Shaders::materialPipeline(const Material& mat, DrawCommand
       typeVs = typeVsM;
       typeFs = typeFsM;
       break;
+    case T_Pt: {
+      const bool motion = alpha != Material::Water && (t == DrawCommands::Animated || t == DrawCommands::Morph);
+      fsTok             = "pt";
+      typeVs            = motion ? "_pt" : "_f";
+      typeFs            = motion ? "_m" : "_g";
+      if(alpha == Material::AlphaTest)
+        typeFs = motion ? "_m_at" : "_g_at";
+      break;
+      }
     }
 
   if(typeVs==nullptr || typeFs==nullptr)
@@ -707,7 +720,8 @@ const RenderPipeline* Shaders::materialPipeline(const Material& mat, DrawCommand
   b.trivial      = trivial;
 
   auto& device = Resources::device();
-  if(mat.isTesselated() && device.properties().tesselationShader && t==DrawCommands::Landscape && true) {
+  const bool tessellate = mat.isTesselated() && device.properties().tesselationShader && t == DrawCommands::Landscape;
+  if(tessellate && pt != T_Pt) {
     auto shVs = GothicShader::get(string_frm("main_", vsTok, typeVs, bindless, ".vert.sprv"));
     auto shTc = GothicShader::get(string_frm("main_", vsTok, typeVs, bindless, ".tesc.sprv"));
     auto shTe = GothicShader::get(string_frm("main_", vsTok, typeVs, bindless, ".tese.sprv"));
@@ -719,7 +733,7 @@ const RenderPipeline* Shaders::materialPipeline(const Material& mat, DrawCommand
     auto fs = device.shader(shFs.data,shFs.len);
     b.pipeline = device.pipeline(Triangles, state, vs, tc, te, fs);
     }
-  else if(options().doMeshShading && t!=DrawCommands::Pfx) {
+  else if(options().doMeshShading && t!=DrawCommands::Pfx && !tessellate) {
     auto shMs = GothicShader::get(string_frm("main_", vsTok, typeVs, bindless, ".mesh.sprv"));
     auto shFs = GothicShader::get(string_frm("main_", fsTok, typeFs, bindless, ".frag.sprv"));
 

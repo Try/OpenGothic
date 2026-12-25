@@ -10,10 +10,6 @@ struct HitResolve {
   vec3  norm;
   float rayT;
   bool  water;
-  uint bucketId;
-#ifdef PT_NRD
-  vec3  motion;
-#endif
   };
 
 #ifdef PT_NRD
@@ -62,7 +58,7 @@ float rayQueryProceedShadow(const vec3 rayOrigin, const vec3 rayDirection, inout
 HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection, float mipOverride, uint mask, inout Random rngState, int bounce) {
     // CullBack due to vegetation
     uint  flags = gl_RayFlagsSkipAABBEXT | gl_RayFlagsCullBackFacingTrianglesEXT;
-    float tMin  = 0;
+    float tMin  = bounce == 0?0:0.1;
 
     rayQueryEXT rayQuery;
     rayQueryInitializeEXT(rayQuery, topLevelAS, flags, mask,
@@ -77,9 +73,6 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
     rayQueryProceedAlphaTest(rayQuery);
   #endif
     HitResolve ret;
-  #ifdef PT_NRD
-    ret.motion = vec3(0.0);
-  #endif
     if(rayQueryGetIntersectionTypeEXT(rayQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
       ret.rayT  = TMax;
       ret.diff  = vec4(0);
@@ -136,14 +129,6 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
     vec3 p1 = ptPosition(hit.vboId, index.y);
     vec3 p2 = ptPosition(hit.vboId, index.z);
 
-    if(hit.prevVboId!=uint(-1)) {
-      // Skinned positions are in world space. NRD reprojects from current to previous.
-      vec3 d0 = ptPosition(hit.prevVboId, index.x) - p0;
-      vec3 d1 = ptPosition(hit.prevVboId, index.y) - p1;
-      vec3 d2 = ptPosition(hit.prevVboId, index.z) - p2;
-      ret.motion = b.x*d0 + b.y*d1 + b.z*d2;
-      }
-
     // Intersect the camera ray differentials with the same triangle, even at UV seams.
     vec3 e1 = matrix * (p1 - p0);
     vec3 e2 = matrix * (p2 - p0);
@@ -162,7 +147,6 @@ HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection,
   ret.norm  = norm;
   ret.rayT  = face ? -rayT : rayT;
   ret.water = hit.water;
-  ret.bucketId = hit.bucketId;
   return ret;
 }
 

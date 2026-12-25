@@ -200,9 +200,9 @@ Rendering distance is not customizable.
 
 ### Path tracing
 
-Start the game with `-pt 1` to enable path tracing. It requires ray queries and bindless textures.
+Start the game with `-pt 1` to enable in-game path tracing. It rasterizes primary visibility at full resolution and uses ray queries, checkerboard sampling and NRD RELAX for lighting. It requires a build with NRD, ray queries and bindless textures.
 
 The in-game path tracer reads the following settings from `[RENDERER_D3D]` in `Gothic.ini`.
 
-- `zPathTraceBounces=3` sets the maximum path length, including the primary ray (default 3).
-- `zPathTraceNRD=1` enables NVIDIA NRD RELAX on supported builds. Otherwise the in-game tracer accumulates frames without denoising.
+- `zPathTraceBounces=3` sets the maximum path length, including the first visible surface.
+- `ptLightScale=0` sets the lighting resolution to 100% (default). Use `1` for 75% or `2` for 50% along each axis. Primary visibility and surface textures stay at the full internal resolution.

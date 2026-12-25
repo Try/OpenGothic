@@ -22,12 +22,14 @@ class Shaders {
       T_Shadow,
       T_Vsm,
       T_Main,
+      T_Pt,
       };
 
     struct Options {
       bool         doBindless    = false;
       bool         doRtScene     = false;
       bool         doRayQuery    = false;
+      bool         doPathTrace   = false;
       bool         doMeshShading = false;
       ShadowMethod doShadows     = ShadowMethod::ShadowMap;
       GiMethod     doGi          = GiMethod::None;
@@ -55,7 +57,7 @@ class Shaders {
     Tempest::ComputePipeline copyBuf;
     Tempest::ComputePipeline copyImg;
     Tempest::ComputePipeline patch;
-    Tempest::RenderPipeline  copy, copyNrd, downscale;
+    Tempest::RenderPipeline  copy, downscale;
     Tempest::RenderPipeline  stash;
     Tempest::RenderPipeline  bink;
 
@@ -99,7 +101,8 @@ class Shaders {
     Tempest::ComputePipeline rtMorph;
     Tempest::RenderPipeline  rtPathtrace;
     Tempest::RenderPipeline  rtPathtraceIngame;
-    Tempest::RenderPipeline  rtPathtraceIngameNrd;
+    Tempest::RenderPipeline  ptCompose;
+    Tempest::ComputePipeline ptGuides;
     Tempest::RenderPipeline  hashDbg;
 
     // GI

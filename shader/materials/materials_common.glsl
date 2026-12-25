@@ -73,7 +73,7 @@ const uint L_VsmLights  = L_Shadow1;
 #define MAT_NORMAL 1
 #endif
 
-#if (defined(FLAT_NORMAL) && !defined(DEPTH_ONLY)) || defined(FORWARD) || defined(WATER)
+#if (defined(FLAT_NORMAL) && !defined(DEPTH_ONLY)) || defined(FORWARD) || defined(WATER) || (defined(PT_GBUFFER) && !defined(PT_MOTION))
 #define MAT_POSITION 1
 #endif
 
@@ -96,6 +96,10 @@ struct Varyings {
 
 #if defined(MAT_NORMAL)
   vec3 normal;
+#endif
+
+#if defined(PT_MOTION)
+  vec3 motion;
 #endif
 
 #if defined(MAT_POSITION)
@@ -190,6 +194,11 @@ Instance pullInstance(uint i) {
   ret.mat[3][2] = uintBitsToFloat(instanceMem[i+11]);
   ret.fatness   = uintBitsToFloat(instanceMem[i+12]);
   ret.animPtr   = instanceMem[i+13];
+#if defined(PT_MOTION)
+//for motion vectors calculation
+  ret.vboId     = instanceMem[i+14];
+  ret.prevVboId = instanceMem[i+15];
+#endif
   return ret;
   }
 

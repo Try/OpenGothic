@@ -82,12 +82,14 @@ class VisualObjects final {
     void drawTranslucent(Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawWater      (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawGBuffer    (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
+    void drawPtGBuffer  (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawShadow     (Tempest::Encoder<Tempest::CommandBuffer>& cmd, int layer);
     void drawVsm        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawHiZ        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
     void updateRtScene(RtScene& out, bool inGamePt);
-    void prepareRtDynamics(Tempest::Encoder<Tempest::CommandBuffer>& cmd, float range, bool resetHistory);
+    void prepareRtDynamics(float range, bool resetHistory);
+    void dispatchRtSkinning(Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
     void dbgClusters(Tempest::Painter& p, Tempest::Vec2 wsz);
 
@@ -99,8 +101,9 @@ class VisualObjects final {
     struct RtSkin {
       std::vector<size_t>                      objects;
       Tempest::VertexBuffer<Resources::Vertex> vertices[2];
-      uint32_t                                 skinId  = uint32_t(-1);
-      uint8_t                                  current = 0;
+      uint32_t                                 skinId     = uint32_t(-1);
+      uint32_t                                 instanceId = uint32_t(-1);
+      uint8_t                                  current    = 0;
       };
 
     void     allocateRtSkin(RtSkin& skin, size_t vertexCount);

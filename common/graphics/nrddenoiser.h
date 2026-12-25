@@ -16,10 +16,11 @@ class NrdDenoiser {
     NrdDenoiser& operator=(const NrdDenoiser&) = delete;
 
     bool isValid() const { return instance!=nullptr; }
+    uint32_t frameId() const { return frameIndex; }
 
     bool denoise(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const Tempest::Attachment& frame,
-                 const Tempest::Attachment& normalRoughness, const Tempest::Attachment& viewZ,
-                 const Tempest::Attachment& motionVectors, const Tempest::Matrix4x4& sceneView,
+                 const Tempest::StorageImage& normalRoughness, const Tempest::StorageImage& viewZ,
+                 const Tempest::StorageImage& motionVectors, const Tempest::Matrix4x4& sceneView,
                  const Tempest::Matrix4x4& sceneProj, uint8_t fId);
     const Tempest::StorageImage& output() const { return result; }
     void resetHistory();

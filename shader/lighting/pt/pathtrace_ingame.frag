@@ -1,47 +1,31 @@
 #version 460
 
-#define RAY_QUERY
-#define RAY_QUERY_AT
-
 #define SOFT_SHADOW
 #define LOCAL_LIGHTS
 #define PT_INGAME
+#define PT_NRD
+#define NRD_GLSL
+// NRD 4.18 uses HLSL [flatten], GLSL requires [[flatten]].
+#define flatten [flatten]
+
+#extension GL_EXT_control_flow_attributes : require
 
 #include "lighting/rt/rt_common.glsl"
 #include "lighting/lightstree/lights_common.glsl"
-#include "lighting/tonemapping.glsl"
+#include "lighting/pt/pt_signal.glsl"
 #include "scene.glsl"
-#include "common.glsl"
-
-#ifdef PT_NRD
-  #extension GL_EXT_control_flow_attributes : require
-  // NRD 4.18 uses HLSL [flatten], GLSL requires [[flatten]].
-  #define flatten [flatten]
-  #define NRD_GLSL
-  #include "NRD.hlsli"
-  #undef flatten
-  #include "lighting/pt/pt_signal.glsl"
-  float hitDist = NRD_FP16_MAX;
-#endif
-
-const vec3  groundAlbedo = vec3(0.3f); // testing
-
-layout(location = 0) in  vec2 inUV;
-layout(location = 0) out vec4 outColor;
-#ifdef PT_NRD
-  layout(location = 1) out vec4  outNormalRoughness;
-  layout(location = 2) out float outViewZ;
-  layout(location = 3) out vec4  outMotionVectors;
-  layout(location = 4) out vec4  outSurface;
-#endif
+#include "NRD.hlsli"
+#undef flatten
 
 layout(std140, push_constant) uniform Push {
-  uint frameId;
-  int  numBounces;
+  uint  frameId;
+  int   numBounces;
+  ivec2 lightSize;
   };
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
   };
+layout(binding = 1) uniform sampler2D primaryNormal;
 layout(binding = 2) uniform texture2D irradiance;
 layout(binding = 3) uniform sampler2D skyLUT;
 layout(binding = 4) uniform sampler2D textureSm1;
@@ -51,9 +35,16 @@ layout(binding = 5, std430) readonly buffer BVH {
 layout(binding = 12, std140) readonly buffer Bbo {
   Bucket bucket[];
   };
+layout(binding = 13) uniform sampler2D primaryDepth;
+layout(binding = 14) uniform sampler2D primaryMotion;
+layout(binding = 15) uniform sampler2D primaryMaterial;
 
 #include "water/gerstner_wave.glsl"
 #include "lighting/pt/pathtrace_common.glsl"
+
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outSurface;
+
 vec3 skyIrradiance(vec3 n) {
   ivec3 d;
   d.x = n.x>=0 ? 1 : 0;
@@ -305,22 +296,18 @@ void scatterWater(inout vec3 origin, inout vec3 dir, inout bool below, vec3 norm
   below       = path ? below : !below;
   }
 
-
-#ifdef PT_NRD
 // Keep the material stable across frames even though only one path is shaded.
 HitResolve traceWater(HitResolve surface, inout vec3 origin, inout vec3 dir, inout bool below,
-                      vec3 tint, inout Random rng) {
+                      vec3 tint, float waveMaxAmplitude, inout Random rng) {
   vec3  pos   = origin + dir*surface.rayT;
   vec3  wi    = dir;
   vec3  plane = faceforward(surface.norm,wi,surface.norm);
   float eta   = below ? IorAir : IorWater;
-  outNormalRoughness = NRD_FrontEnd_PackNormalAndRoughness(plane,1.0,1.0);
 
   mat2x3 dd = directionGrad;
   mat2x3 dp = originGrad + surface.rayT*dd;
   for(int j=0; j<2; ++j)
     originGrad[j] = dp[j] - wi*(dot(plane,dp[j])/min(dot(plane,wi),-1e-5));
-  const float waveMaxAmplitude = bucket[surface.bucketId].waveMaxAmplitude;
   vec3 lx = originGrad[0], ly = originGrad[1];
   float minLength = max(length(lx), length(ly));
   Wave wx = wave(pos, minLength, waveIterationsHigh, waveAmplitude(waveMaxAmplitude));
@@ -366,21 +353,21 @@ HitResolve traceWater(HitResolve surface, inout vec3 origin, inout vec3 dir, ino
     factor += weight*albedo;
     }
 
-  // Quantize before demodulation so copy.frag restores the exact same factor.
+  // Quantize before demodulation so pt_compose.frag restores the exact same factor.
   vec3 material = round(sqrt(clamp(tint*factor,0.0,1.0))*255.0)/255.0;
   outSurface = vec4(material,0.0);
   if(selected==1)
     below = !below;
   return result;
   }
-#endif
 
-vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
-  Random rngState   = srand(uvec2(gl_FragCoord.xy), scene.tickCount32);
+vec3 pathtrace(vec3 rayOrigin, vec3 rayDirection, HitResolve hit, ivec2 pixel, out float hitDist) {
+  Random rngState   = srand(uvec2(pixel), scene.tickCount32);
   vec3   thruput    = vec3(1);
   vec3   color      = vec3(0);
   bool   underWater = (scene.underWater!=0);
-  float  depth      = 0;
+  hitDist    = NRD_FP16_MAX;
+  outSurface = hit.water ? vec4(1,1,1,0) : vec4(hit.diff.rgb,1);
 
   for(int bounce=0; bounce<numBounces; ++bounce) {
     if(bounce>0) {
@@ -388,22 +375,14 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
       if(randf(rngState)>=prob)
         break;
       thruput /= prob;
-      }
-
-    HitResolve hit = rayQueryProceedPrimary(rayOrigin, rayDirection, (bounce==0 ? 0 : -1), rngState, bounce);
-    if(bounce==0) {
-      depth = abs(hit.rayT);
-#ifdef PT_NRD
-      outMotionVectors = vec4(hit.motion, 0.0);
-      if(hit.water && numBounces>=2) {
-        hit.rayT = depth;
-        if(underWater)
-          thruput *= waterTransmittance(depth);
-        thruput *= WaterAlbedo;
-        hit = traceWater(hit,rayOrigin,rayDirection,underWater,thruput,rngState);
-        ++bounce;
-        }
-#endif
+      hit = rayQueryProceedPrimary(rayOrigin, rayDirection, -1.0, rngState, bounce);
+      } else if(hit.water && numBounces>=2) {
+      if(underWater)
+        thruput *= waterTransmittance(hit.rayT);
+      thruput *= WaterAlbedo;
+      float waveMaxAmplitude = texelFetch(primaryMotion,pixel,0).w;
+      hit = traceWater(hit,rayOrigin,rayDirection,underWater,thruput,waveMaxAmplitude,rngState);
+      ++bounce;
       }
 
     if(hit.rayT<0) {
@@ -412,20 +391,12 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
       }
 
     if(hit.rayT==TMax) {
-      if(bounce==0)
-        return vec4(0);
       color += thruput*pathSky(rayOrigin,rayDirection);
       break;
       }
 
-#ifdef PT_NRD
-    if(bounce==0) {
-      outNormalRoughness = NRD_FrontEnd_PackNormalAndRoughness(hit.norm, 1.0, 0.0);
-      outSurface         = hit.water ? vec4(1,1,1,0) : vec4(hit.diff.rgb,1);
-      }
     if(bounce==1)
       hitDist = hit.rayT;
-#endif
 
     if(underWater) {
       thruput *= waterTransmittance(hit.rayT);
@@ -450,33 +421,40 @@ vec4 pathtrace(vec3 rayOrigin, vec3 rayDirection) {
     color += thruput*pathDirect(hit.norm,rayOrigin,rngState);
     }
 
-  return vec4(color, depth);
+  return color;
   }
 
 void main() {
-  // Compute camera ray differentials before adding the world-space translation.
-  const vec4 s          = scene.viewProjectLwcInv * vec4(inUV * 2.0 - 1.0, 0.0, 1.0);
-  const vec3 nearOffset = s.xyz/s.w;
-  const vec3 origin     = scene.camPos + nearOffset;
-  const vec3 dir        = normalize(nearOffset);
-
-#ifdef PT_NRD
-  originGrad    = mat2x3(dFdx(nearOffset), dFdy(nearOffset));
-  directionGrad = mat2x3(dFdx(dir), dFdy(dir));
-#endif
-  const vec4 pt = pathtrace(origin, dir);
-  if(pt.a==0)
+  // RELAX expects alternating samples packed into the left half of the texture.
+  ivec2 cell = ivec2(gl_FragCoord.xy);
+  cell.x = min(2*cell.x + ptCheckerOffset(cell.y,frameId), lightSize.x-1);
+  ivec2 fullSize = textureSize(primaryDepth,0);
+  ivec2 pixel    = ptFullPixel(cell,fullSize,lightSize);
+  float z        = texelFetch(primaryDepth,pixel,0).x;
+  if(z>=PtSkyDepth)
     discard;
 
-  const vec3 viewPos = mat3(scene.view) * (nearOffset + dir * pt.a);
-  const vec4 clip    = scene.project * vec4(viewPos, 1.0);
-  gl_FragDepth = clip.z / clip.w;
-#ifdef PT_NRD
-  // Remove primary albedo before denoising.
-  vec3 lighting    = pt.rgb * ptRadianceScale(scene.exposure) / ptDiffuseFactor(outSurface);
-  outColor         = RELAX_FrontEnd_PackRadianceAndHitDist(lighting, hitDist, true);
-  outViewZ         = clip.w;
-#else
-  outColor = vec4(pt.rgb * scene.exposure, 1.0/(frameId+1.0));
-#endif
+  vec2 uv         = (vec2(pixel)+0.5)/vec2(fullSize);
+  vec4 s          = scene.viewProjectLwcInv * vec4(uv*2.0-1.0,0.0,1.0);
+  vec3 nearOffset = s.xyz/s.w;
+  vec3 dir        = normalize(nearOffset);
+  float nearZ     = (scene.project * vec4(mat3(scene.view)*nearOffset,1.0)).w;
+  vec4 normal     = texelFetch(primaryNormal,pixel,0);
+
+  HitResolve hit;
+  hit.diff     = texelFetch(primaryMaterial,pixel,0);
+  hit.norm     = normalize(normal.xyz);
+  hit.rayT     = max(0.0,(z/nearZ-1.0)*length(nearOffset));
+  hit.water    = normal.w>0.5;
+
+  // Adjacent fragments in the packed image are two lighting pixels apart.
+  vec3 dx = scene.viewProjectLwcInv[0].xyz * (2.0/float(lightSize.x)/s.w);
+  vec3 dy = scene.viewProjectLwcInv[1].xyz * (2.0/float(lightSize.y)/s.w);
+  originGrad    = mat2x3(dx,dy);
+  directionGrad = mat2x3(normalize(nearOffset+dx)-dir, normalize(nearOffset+dy)-dir);
+
+  float hitDist;
+  vec3 lighting = pathtrace(scene.camPos + nearOffset, dir, hit, pixel, hitDist);
+  lighting *= ptRadianceScale(scene.exposure) / ptDiffuseFactor(outSurface);
+  outColor = RELAX_FrontEnd_PackRadianceAndHitDist(lighting, hitDist, true);
   }

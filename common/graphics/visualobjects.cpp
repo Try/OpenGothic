@@ -2,6 +2,7 @@
 
 #include <Tempest/Log>
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <cassert>
 
@@ -21,8 +22,8 @@ struct VisualObjects::InstanceDesc {
   float    pos[4][3] = {};
   float    fatness   = 0;
   uint32_t animPtr   = 0;
-  uint32_t padd0     = {};
-  uint32_t padd1     = {};
+  uint32_t vboId     = uint32_t(-1);
+  uint32_t prevVboId = uint32_t(-1);
   };
 
 struct VisualObjects::MorphDesc final {
@@ -625,6 +626,16 @@ void VisualObjects::drawGBuffer(Tempest::Encoder<CommandBuffer>& cmd) {
   drawCmd.drawCommon(cmd, SceneGlobals::V_Main, Material::AlphaTest);
   }
 
+/// <summary>
+/// Rasterized primary visibility pass
+/// </summary>
+/// <param name="cmd"></param>
+void VisualObjects::drawPtGBuffer(Tempest::Encoder<CommandBuffer>& cmd) {
+  drawCmd.drawCommon(cmd, SceneGlobals::V_Main, Material::Solid, true);
+  drawCmd.drawCommon(cmd, SceneGlobals::V_Main, Material::AlphaTest, true);
+  drawCmd.drawCommon(cmd, SceneGlobals::V_Main, Material::Water, true);
+  }
+
 void VisualObjects::drawShadow(Tempest::Encoder<Tempest::CommandBuffer>& cmd, int layer) {
   // return;
   auto view = SceneGlobals::VisCamera(SceneGlobals::V_Shadow0 + layer);
@@ -715,13 +726,14 @@ void VisualObjects::unregisterRtDynamic(size_t id) {
   rtSkins.erase(it);
   }
 
-void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, bool resetHistory) {
+void VisualObjects::prepareRtDynamics(float range, bool resetHistory) {
   deformableParts.clear();
   rtFarMorphs.clear();
   if(!Shaders::options().doRayQuery)
     return;
 
-  if(!trackRtDynamics) {
+  const bool firstFrame = !trackRtDynamics;
+  if(firstFrame) {
     for(size_t id = 0; id < objects.size(); ++id) {
       if(!objects[id].isEmpty())
         registerRtDynamic(id);
@@ -729,47 +741,89 @@ void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, 
     trackRtDynamics = true;
     }
 
+  static_assert(sizeof(InstanceDesc) == 16 * sizeof(uint32_t));
+  static_assert(offsetof(InstanceDesc, vboId) == 14 * sizeof(uint32_t));
+  static_assert(offsetof(InstanceDesc, prevVboId) == 15 * sizeof(uint32_t));
+  auto setVbos = [&](size_t id, uint32_t vboId, uint32_t prevVboId) {
+    const uint32_t vbos[] = {vboId, prevVboId};
+    objects[id].objInstance.set(vbos, offsetof(InstanceDesc, vboId), sizeof(vbos));
+  };
+  auto skip = [&](RtSkin& skin, std::span<const size_t> ids) {
+    if(!firstFrame && skin.instanceId == uint32_t(-1))
+      return;
+    for(auto id : ids)
+      setVbos(id, uint32_t(-1), uint32_t(-1));
+    skin.instanceId = uint32_t(-1);
+  };
+
+  const auto bucketCount = uint32_t(bucketsMem.buckets().size());
+  auto prepare = [&](RtSkin& skin, const auto& mesh, std::span<const size_t> ids) {
+    if(skin.skinId == uint32_t(-1))
+      allocateRtSkin(skin, mesh.vbo.size());
+
+    const auto base       = bucketCount + skin.skinId * 2;
+    const bool hasHistory = !resetHistory && skin.instanceId != uint32_t(-1);
+    const auto prevVboId  = hasHistory ? base + skin.current : uint32_t(-1);
+    skin.current ^= 1;
+    skin.instanceId = objects[ids.front()].objInstance.offsetId<InstanceDesc>();
+    for(auto id : ids) {
+      const auto& obj  = objects[id];
+      auto&       part = deformableParts.emplace_back();
+      part.poseId      = obj.animPtr;
+      part.bucketId    = obj.bucketId.toInt();
+      part.geometry    = RtGeometry(skin.vertices[skin.current], mesh.ibo, obj.iboOff, obj.iboLen);
+      part.vboId       = base + skin.current;
+      part.prevVboId   = prevVboId;
+      setVbos(id, part.vboId, part.prevVboId);
+      }
+  };
+
+  for(auto& [key, skin] : rtSkins) {
+    // Keep off-screen casters within range for shadow and secondary rays.
+    const auto& cluster   = clustersMem[objects[skin.objects.front()].clusterId];
+    const float limit     = range + cluster.r;
+    const float hardLimit = 20000 + cluster.r;
+
+    if((cluster.pos - scene.originLwc).quadLength() > hardLimit * hardLimit ||
+       ((cluster.pos - scene.originLwc).quadLength() > limit * limit &&
+        !scene.frustrum[SceneGlobals::V_Main].testPoint(cluster.pos, cluster.r))) {
+      skip(skin, skin.objects);
+      releaseRtSkin(skin);
+      continue;
+      }
+
+    prepare(skin, *key.second, skin.objects);
+    }
+
+  for(auto& [id, skin] : rtMorphs) {
+    auto&       obj  = objects[id];
+    const auto  npos = Vec3(obj.pos[3][0], obj.pos[3][1], obj.pos[3][2]);
+    const float d    = (npos - scene.originLwc).quadLength();
+    if(d < range * range && scene.frustrum[SceneGlobals::V_Main].testPoint(npos, 100.f)) {
+      prepare(skin, *obj.bucketId->staticMesh, {&id, 1});
+      } else {
+      skip(skin, {&id, 1});
+      rtFarMorphs.push_back(id);
+      }
+    }
+  }
+
+void VisualObjects::dispatchRtSkinning(Encoder<CommandBuffer>& cmd) {
+  if(deformableParts.empty())
+    return;
+
   static_assert(sizeof(Resources::VertexA) == 23 * sizeof(float));
   static_assert(sizeof(Resources::Vertex) == 9 * sizeof(float));
   struct Push {
     uint32_t instanceId  = 0;
     uint32_t vertexCount = 0;
-    } push;
-
-  const auto bucketCount = uint32_t(bucketsMem.buckets().size());
-  auto deform = [&](RtSkin& skin, const auto& mesh, std::span<const size_t> ids) {
-    const bool newSkin = skin.skinId == uint32_t(-1);
-    const auto next    = uint8_t(skin.current ^ 1);
-    auto&      current = skin.vertices[next];
-    const auto first   = deformableParts.size();
-    for(auto id : ids) {
-      auto&       obj = objects[id];
-
-      if(deformableParts.size() == first) {
-        push.instanceId = obj.objInstance.offsetId<InstanceDesc>();
-        if(newSkin)
-          allocateRtSkin(skin, mesh.vbo.size());
-        }
-      const auto base = bucketCount + skin.skinId * 2;
-      auto&      part = deformableParts.emplace_back();
-      part.poseId     = obj.animPtr;
-      part.bucketId   = obj.bucketId.toInt();
-      part.geometry   = RtGeometry(current, mesh.ibo, obj.iboOff, obj.iboLen);
-      part.vboId      = base + next;
-      if(!newSkin && !resetHistory)
-        part.prevVboId = base + skin.current;//store for motion vectors calculation
-      }
-    if(deformableParts.size() == first) {
-      releaseRtSkin(skin);
-      return;
-      }
-
-    push.vertexCount = uint32_t(mesh.vbo.size());
+    };
+  auto dispatch = [&](const RtSkin& skin, const auto& mesh) {
+    const Push push = {skin.instanceId, uint32_t(mesh.vbo.size())};
     cmd.setBinding(5, mesh.vbo);
-    cmd.setBinding(6, current);
+    cmd.setBinding(6, skin.vertices[skin.current]);
     cmd.setPushData(push);
     cmd.dispatchThreads(push.vertexCount);
-    skin.current = next;
   };
 
   cmd.setFramebuffer({});
@@ -777,41 +831,24 @@ void VisualObjects::prepareRtDynamics(Encoder<CommandBuffer>& cmd, float range, 
   cmd.setPipeline(Shaders::inst().rtSkinning);
   cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
   cmd.setBinding(2, instanceMem.ssbo());
-  for(auto& [key, skin] : rtSkins) {
-    // Keep off-screen casters within range for shadow and secondary rays.
-    const auto& cluster   = clustersMem[objects[skin.objects.front()].clusterId];
-    const float limit     = range + cluster.r;
-    const float hardLimit = 20000 + cluster.r;
-    // todo: Distance-based optimisation needed, frustum zFar is 1000m
-    if((cluster.pos - scene.originLwc).quadLength() > hardLimit * hardLimit ||
-       ((cluster.pos - scene.originLwc).quadLength() > limit * limit &&
-        !scene.frustrum[SceneGlobals::V_Main].testPoint(cluster.pos, cluster.r))) {
-      releaseRtSkin(skin);
-      continue;
-      }
-
-    deform(skin, *key.second, skin.objects);
+  for(const auto& [key, skin] : rtSkins) {
+    if(skin.instanceId != uint32_t(-1))
+      dispatch(skin, *key.second);
     }
 
   if(rtMorphs.empty())
     return;
-
   cmd.setDebugMarker("RT morphing");
   cmd.setPipeline(Shaders::inst().rtMorph);
   cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
   cmd.setBinding(2, instanceMem.ssbo());
-  for(auto& [id, skin] : rtMorphs) {
-    const auto& mesh     = *objects[id].bucketId->staticMesh;
-    auto        npos     = Vec3(objects[id].pos[3][0], objects[id].pos[3][1], objects[id].pos[3][2]);
-    float       d        = (npos - scene.originLwc).quadLength();
-    if(d < range * range && scene.frustrum[SceneGlobals::V_Main].testPoint(npos, 100.0)){
-      cmd.setBinding(10, *mesh.morph.index);
-      cmd.setBinding(11, *mesh.morph.samples);
-      deform(skin, mesh, {&id, 1});
-      }
-    else {
-      rtFarMorphs.push_back(id);
-    }
+  for(const auto& [id, skin] : rtMorphs) {
+    if(skin.instanceId == uint32_t(-1))
+      continue;
+    const auto& mesh = *objects[id].bucketId->staticMesh;
+    cmd.setBinding(10, *mesh.morph.index);
+    cmd.setBinding(11, *mesh.morph.samples);
+    dispatch(skin, mesh);
     }
   }
 
