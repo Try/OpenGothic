@@ -372,7 +372,6 @@ if(OPENGOTHIC_ENABLE_PT)
   add_frag_shader(main_pt_g_at  -DPT_GBUFFER -DATEST)
   add_frag_shader(main_pt_m     -DPT_GBUFFER -DPT_MOTION)
   add_frag_shader(main_pt_m_at  -DPT_GBUFFER -DPT_MOTION -DATEST)
-  add_frag_shader(main_pt_w     -DPT_GBUFFER -DPT_WATER -DFLAT_NORMAL)
 
   add_shader(pt_guides.comp          lighting/pt/pt_guides.comp "-I${CMAKE_SOURCE_DIR}/lib/NRD/Shaders")
   add_shader(pathtrace_ingame.frag   lighting/pt/pathtrace_ingame.frag -DRAY_QUERY -DRAY_QUERY_AT

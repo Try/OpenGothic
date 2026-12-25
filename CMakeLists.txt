@@ -77,23 +77,23 @@ endif()
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.30 AND NOT FETCHCONTENT_FULLY_DISCONNECTED
    AND NOT CMAKE_CROSSCOMPILING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lib/NRD/CMakeLists.txt"
    AND (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64)$")))
-  option(OPENGOTHIC_ENABLE_NRD "Build the NRD path tracing denoiser" ON)
+  option(OPENGOTHIC_ENABLE_PT "Build in-game path tracing" ON)
 else()
-  option(OPENGOTHIC_ENABLE_NRD "Build the NRD path tracing denoiser" OFF)
+  option(OPENGOTHIC_ENABLE_PT "Build in-game path tracing" OFF)
 endif()
-message(STATUS "OpenGothic NRD: ${OPENGOTHIC_ENABLE_NRD}")
+message(STATUS "OpenGothic in-game path tracing: ${OPENGOTHIC_ENABLE_PT}")
 
 # sources
 file(GLOB_RECURSE OPENGOTHIC_SOURCES "common/*.h" "common/*.cpp")
 file(GLOB_RECURSE SPACER_SOURCES "spacer/*.h" "spacer/*.cpp")
-if(NOT OPENGOTHIC_ENABLE_NRD)
+if(NOT OPENGOTHIC_ENABLE_PT)
   list(FILTER OPENGOTHIC_SOURCES EXCLUDE REGEX "/graphics/nrd(denoiser|tempest)\\.(h|cpp)$")
 endif()
 
 target_sources(${PROJECT_NAME} PRIVATE game/build.h ${OPENGOTHIC_SOURCES} ${ObjCSOURCES})
 target_include_directories(${PROJECT_NAME} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/game")
 
-if(OPENGOTHIC_ENABLE_NRD)
+if(OPENGOTHIC_ENABLE_PT)
   set(NRD_STATIC_LIBRARY ON CACHE BOOL "")
   set(NRD_EMBEDS_SPIRV_SHADERS ON CACHE BOOL "")
   set(NRD_EMBEDS_DXIL_SHADERS OFF CACHE BOOL "")
@@ -107,7 +107,7 @@ if(OPENGOTHIC_ENABLE_NRD)
     # Expose the floating-point overloads of ::abs used by MathLib's ml.hlsli.
     target_compile_options(NRD PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-include;stdlib.h>")
   endif()
-  target_compile_definitions(${PROJECT_NAME} PUBLIC OPENGOTHIC_ENABLE_NRD)
+  target_compile_definitions(${PROJECT_NAME} PUBLIC OPENGOTHIC_ENABLE_PT)
   target_link_libraries(${PROJECT_NAME} NRD)
 endif()
 
