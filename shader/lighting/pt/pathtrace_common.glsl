@@ -63,15 +63,18 @@ float rayQueryProceedShadow(const vec3 rayOrigin, const vec3 rayDirection, inout
 HitResolve rayQueryProceedPrimary(const vec3 rayOrigin, const vec3 rayDirection, float mipOverride, uint mask, inout Random rngState, int bounce) {
     // CullBack due to vegetation
     uint  flags = gl_RayFlagsSkipAABBEXT | gl_RayFlagsCullBackFacingTrianglesEXT;
+#if defined(PT_INGAME)
     float tMin  = bounce == 0?0:0.1;
-
+#else
+    float tMin  = 0;
+#endif
     rayQueryEXT rayQuery;
     rayQueryInitializeEXT(rayQuery, topLevelAS, flags, mask,
                           rayOrigin, tMin, rayDirection, TMax);
 
 #if defined(PT_INGAME)
-    const int firstIndirectLimit = -1;
-    const int laterIndirectLimit = -1;
+    const int firstIndirectLimit = 3;
+    const int laterIndirectLimit = 0;
     const int maxIter = bounce==0 ? -1 : (bounce==1 ? firstIndirectLimit : laterIndirectLimit);
     rayQueryProceedAlphaTest(rayQuery, maxIter);
 #else
