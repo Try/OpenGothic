@@ -157,6 +157,7 @@ void AbstractTrigger::onIntersect(Npc& n) {
   if(boxNpc.intersections().size()>0) {
     // enableTicks();
     TriggerEvent e(target,vobName,TriggerEvent::T_Touch);
+    e.npc = &n;
     processEvent(e);
     }
   }
