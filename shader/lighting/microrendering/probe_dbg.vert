@@ -9,7 +9,7 @@
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
   };
-layout(binding = 5, std430) readonly buffer Points { uint numPoints; point points[]; };
+layout(binding = 5, std430) readonly buffer Points { PointArrayHeader pointHeader; point points[]; };
 layout(push_constant, std140) uniform Push { int viewMode; };
 layout(binding = 6, std430) readonly buffer Probes {
   uint numProbes;
@@ -31,7 +31,7 @@ const uint index[36] = {
 
 void main() {
   const uint id = uint(gl_InstanceIndex) + 1u;
-  const uint count = viewMode == 1 ? min(numPoints, uint(points.length()) - 1u)
+  const uint count = viewMode == 1 ? min(pointHeader.count, uint(points.length()) - 1u)
                                    : min(numProbes, uint(probes.length()) - 1u);
   if(id > count) {
     gl_Position = vec4(0.0, 0.0, -1.0, 1.0);

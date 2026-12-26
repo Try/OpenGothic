@@ -23,6 +23,13 @@ struct probe {
   vec4 sh2B;
   };
 
+struct PointArrayHeader {
+  uint count;
+  uint selected;
+  uint dbgLod;
+  uint dbgLinks; // Two bits per corner, coarse cage first, then fine.
+  };
+
 struct point {
   uint  pNext;
   float weight;

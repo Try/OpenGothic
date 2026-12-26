@@ -10,7 +10,7 @@
 
 layout(local_size_x = 64) in;
 
-layout(binding = 1, std430) readonly buffer Points { uint numPoints; point points[]; };
+layout(binding = 1, std430) readonly buffer Points { PointArrayHeader pointHeader; point points[]; };
 layout(binding = 4, std430) buffer Votes { uint voteTable[]; };
 layout(binding = 7, std430) buffer Requests { uint count; ivec4 request[]; } queue;
 

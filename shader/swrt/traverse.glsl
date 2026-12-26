@@ -21,7 +21,8 @@ struct rayQuerySw {
 void rayQueryInitializeSw(out rayQuerySw rq, vec3 origin, float tMin, vec3 dir, float tMax) {
   rq.ray.origin = origin;
   rq.ray.dir    = dir;
-  rq.ray.invDir = 1.0 / dir;
+  // Grid-aligned rays need finite reciprocals for the box test's fused multiply-add.
+  rq.ray.invDir = 1.0 / mix(dir, vec3(1e-20), equal(dir, vec3(0.0)));
   rq.ray.oriDir = -(origin * rq.ray.invDir);
   rq.tMin       = tMin;
   rq.closest    = HitResult(tMax, vec2(0), BVH_NullNode, 0u);

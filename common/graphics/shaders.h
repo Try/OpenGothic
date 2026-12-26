@@ -111,7 +111,8 @@ class Shaders {
       Tempest::ComputePipeline raycast;
       Tempest::ComputePipeline lightingTask, lighting, lightingHq;
 
-      Tempest::RenderPipeline  probeDbg, finalGather;
+      Tempest::ComputePipeline pickPoint, interpolateDbg;
+      Tempest::RenderPipeline  probeDbg, pointDbgLinks, finalGather;
       } microrendering;
 
     // GI-Surf
