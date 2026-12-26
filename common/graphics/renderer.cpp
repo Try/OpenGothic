@@ -2787,6 +2787,8 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
       cmd.setFramebuffer({{pt.frame, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, 1, Tempest::Preserve});
       }
     cmd.setPushData(pt.numFrames);
+    cmd.setBinding(2, sky.irradianceLut);
+    cmd.setBinding(4, Resources::fallbackBlack(), Sampler::bilinear());
     }
 #if defined(OPENGOTHIC_ENABLE_PT)
   else {
@@ -2813,9 +2815,7 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
 
   cmd.setDebugMarker(pt.reference ? "Pathtrace reference" : "Pathtrace lighting");
   cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
-  cmd.setBinding(2, sky.irradianceLut);
   cmd.setBinding(3, sky.viewCldLut, sky.sampler);
-  cmd.setBinding(4, Resources::fallbackBlack(), Sampler::bilinear());
   cmd.setBinding(5, lightsTree.tree);
   cmd.setBinding(6, scene.rtScene.tlas);
   cmd.setBinding(7, Sampler::anisotrophy());
