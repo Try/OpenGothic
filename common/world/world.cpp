@@ -656,10 +656,22 @@ size_t World::hasItems(std::string_view tag, size_t itemCls) {
   }
 
 Bullet& World::shootSpell(const Item &itm, const Npc &npc, const Npc *target) {
-  Tempest::Vec3   dir     = {1.f,0.f,0.f};
-  auto            pos     = npc.collosionCenter();
-  const VisualFx* vfx     = script().spellVfx(itm.spellId());
-  float           tgRange = vfx==nullptr ? 0 : vfx->emTrjTargetRange;
+  return implShootEffect(itm, npc, target);
+  }
+
+Bullet& World::shootEffect(const VisualFx& vfx, const Npc &npc, const Npc *target) {
+  return implShootEffect(vfx, npc, target);
+  }
+
+template<class T>
+Bullet& World::implShootEffect(const T& src, const Npc &npc, const Npc *target) {
+  Tempest::Vec3   dir = {1.f,0.f,0.f};
+  auto            pos = npc.collosionCenter();
+  const VisualFx* vfx = nullptr;
+  if constexpr(std::is_same_v<T,Item>)
+    vfx = script().spellVfx(src.spellId()); else
+    vfx = &src;
+  float tgRange = vfx==nullptr ? 0 : vfx->emTrjTargetRange;
 
   if(target!=nullptr) {
     auto tgPos = target->collosionCenter();
@@ -677,7 +689,7 @@ Bullet& World::shootSpell(const Item &itm, const Npc &npc, const Npc *target) {
     pos  = npc.mapWeaponBone();
     }
 
-  auto& b = wobj.shootBullet(itm, pos, dir, tgRange, DynamicWorld::spellSpeed);
+  auto& b = wobj.shootBullet(src, pos, dir, tgRange, DynamicWorld::spellSpeed);
   b.setTarget(target);
   return b;
   }

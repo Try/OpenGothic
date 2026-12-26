@@ -59,11 +59,11 @@ DamageCalculator::Val DamageCalculator::damageFall(Npc& npc, float speed) {
 
 DamageCalculator::Val DamageCalculator::rangeDamage(Npc& nsrc, Npc& nother, const Bullet& b, const CollideMask bMsk) {
   float dist       = b.pathLength();
-  bool  noHit      = dist>float(MaxMagRange);
+  bool  noHit      = dist>float(MaxMagRange) && !b.isEffect(); // Wld_PlayEffect has no focus range
   bool  invincible = !checkDamageMask(nsrc,nother,&b);
   auto  dmg        = b.damage();
 
-  if(!b.isSpell()) {
+  if(!b.isSpell() && !b.isEffect()) {
     auto& script    = nsrc.world().script();
     float hitChance = float(script.rand(100))/100.f;
     float hitCh     = 0;
