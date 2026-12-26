@@ -4,7 +4,7 @@
 uint findPoint(ivec3 gridPos) {
   const uint h = probeGridPosHash(gridPos) % uint(hashTable.length());
   uint id = hashTable[h];
-  for(int i = 0; i < 8 && id != NULL && id <= numPoints && id < points.length(); ++i) {
+  for(int i = 0; i < 8 && id != NULL && id <= pointHeader.count && id < points.length(); ++i) {
     if(points[id].pos == gridPos)
       return id;
     id = points[id].pNext;
@@ -16,7 +16,7 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
   const float z    = texelFetch(depth, pixel, 0).r;
   if(z >= SKY_DEPTH)
     return skyIrradiance(normal);
-  if(numPoints == 0u)
+  if(pointHeader.count == 0u)
     return scene.ambient;
 
   vec3 basePos;

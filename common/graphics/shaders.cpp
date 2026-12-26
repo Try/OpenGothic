@@ -264,10 +264,15 @@ void Shaders::compileShaders() noexcept {
     const auto frag = GothicShader::get("microrendering_probe_dbg.frag.sprv");
     microrendering.probeDbg =
         device.pipeline(Triangles, state, device.shader(vert.data, vert.len), device.shader(frag.data, frag.len));
+    microrendering.pickPoint = computeShader("microrendering_pick_point.comp.sprv");
+    microrendering.interpolateDbg = computeShader("microrendering_interpolate_dbg.comp.sprv");
+    microrendering.pointDbgLinks =
+        postEffect("microrendering_point_dbg_links", "microrendering_point_dbg_links", RenderState::ZTestMode::Always);
 
     microrendering.init          = computeShader("microrendering_init.comp.sprv");
     microrendering.request       = computeShader("microrendering_request.comp.sprv");
     microrendering.requestPoints = computeShader("microrendering_request_points.comp.sprv");
+    microrendering.votePoints    = computeShader("microrendering_vote_points.comp.sprv");
     microrendering.allocPoints   = computeShader("microrendering_alloc_points.comp.sprv");
     microrendering.interpolate   = computeShader("microrendering_interpolate.comp.sprv");
     microrendering.alloc         = computeShader("microrendering_alloc.comp.sprv");

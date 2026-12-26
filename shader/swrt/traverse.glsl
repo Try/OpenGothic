@@ -12,10 +12,6 @@ uint hitBucketId(HitResult hit) {
   return topLevelAS.data[hit.packet].y & 0xFFFFu;
   }
 
-bool hitIsOpaque(HitResult hit) {
-  return (topLevelAS.data[hit.packet].y & (1u << 16)) != 0u;
-  }
-
 struct rayQuerySw {
   Ray       ray;
   float     tMin;
@@ -25,7 +21,8 @@ struct rayQuerySw {
 void rayQueryInitializeSw(out rayQuerySw rq, vec3 origin, float tMin, vec3 dir, float tMax) {
   rq.ray.origin = origin;
   rq.ray.dir    = dir;
-  rq.ray.invDir = 1.0 / dir;
+  // Grid-aligned rays need finite reciprocals for the box test's fused multiply-add.
+  rq.ray.invDir = 1.0 / mix(dir, vec3(1e-20), equal(dir, vec3(0.0)));
   rq.ray.oriDir = -(origin * rq.ray.invDir);
   rq.tMin       = tMin;
   rq.closest    = HitResult(tMax, vec2(0), BVH_NullNode, 0u);
@@ -52,36 +49,48 @@ uvec3 triangleSlots(uint packet, uint triangle) {
   return packet + ((uvec3(triangle) >> uvec3(0, 8, 16)) & 255u);
   }
 
+vec2 triangleUv(uint uv0, uint uv1, uint uv2, vec2 bc) {
+  const vec2 a = unpackHalf2x16(uv0);
+  const vec2 b = unpackHalf2x16(uv1);
+  const vec2 c = unpackHalf2x16(uv2);
+  return a + bc.x * (b - a) + bc.y * (c - a);
+  }
+
 void hitAttributes(HitResult hit, out vec3 normal, out vec2 uv) {
   const uvec3 slots = triangleSlots(hit.packet, hit.primitive);
   const uvec4 e1    = topLevelAS.data[slots.y];
   const uvec4 e2    = topLevelAS.data[slots.z];
 
   normal = normalize(cross(uintBitsToFloat(e2.xyz), uintBitsToFloat(e1.xyz)));
-
-  const vec2 a = unpackHalf2x16(topLevelAS.data[slots.x].w);
-  const vec2 b = unpackHalf2x16(e1.w);
-  const vec2 c = unpackHalf2x16(e2.w);
-  uv = a + hit.bc.x * (b - a) + hit.bc.y * (c - a);
+  uv     = triangleUv(topLevelAS.data[slots.x].w, e1.w, e2.w, hit.bc);
   }
 
-void considerHit(inout HitResult closest, HitResult hit, float tMin) {
-  if(hit.t < tMin || hit.t >= closest.t)
-    return;
-  const uint bucket = topLevelAS.data[hit.packet].y;
+void intersectTriangle(const Ray ray, float tMin, uint packet, uint word, inout HitResult closest) {
+  const uint bucket = topLevelAS.data[packet].y;
   const uint flags  = bucket >> 16;
-
-  if(flags==BK_WATER)
+  if((flags & BK_WATER) != 0u)
     return;
 
-  if((flags&BK_SOLID) == 0) {
-    vec3 normal;
-    vec2 uv;
-    hitAttributes(hit, normal, uv);
+  const uint  triangle = topLevelAS.data[packet + (word >> 2u)][word & 3u];
+  const uvec3 slots    = triangleSlots(packet, triangle);
+  const uvec4 o        = topLevelAS.data[slots.x];
+  const uvec4 e1       = topLevelAS.data[slots.y];
+  const uvec4 e2       = topLevelAS.data[slots.z];
+
+  // Alpha-tested foliage can be open geometry. Keep solid backfaces for probe classification.
+  const bool alphaTest = (flags & BK_SOLID) == 0u;
+  const bool cull      = alphaTest || (triangle & BVH_CullBackface) != 0u;
+  const vec3 hit       = rayTriangleTest(ray, uintBitsToFloat(o.xyz), uintBitsToFloat(e1.xyz),
+                                         uintBitsToFloat(e2.xyz), cull);
+  if(hit.x < tMin || hit.x >= closest.t)
+    return;
+
+  if(alphaTest) {
+    const vec2 uv = triangleUv(o.w, e1.w, e2.w, hit.yz);
     if(sampleHitTexture(bucket & 0xFFFFu, uv, 0.0).a <= 0.5)
       return;
     }
-  closest = hit;
+  closest = HitResult(hit.x, hit.yz, triangle, packet);
   }
 
 void rayQueryProceedAlphaTest(inout rayQuerySw rq) {
@@ -112,18 +121,11 @@ void rayQueryProceedAlphaTest(inout rayQuerySw rq) {
       }
     else if(type==BVH_Tri1Node) {
       // Leaf payload packs the remaining count above an 8-bit packet-relative word offset.
-      const uint  word     = index & 255u;
-      const uint  triangle = topLevelAS.data[packet + (word >> 2u)][word & 3u];
-      const uvec3 slots    = triangleSlots(packet, triangle);
-
-      const vec3 o  = uintBitsToFloat(topLevelAS.data[slots.x].xyz);
-      const vec3 e1 = uintBitsToFloat(topLevelAS.data[slots.y].xyz);
-      const vec3 e2 = uintBitsToFloat(topLevelAS.data[slots.z].xyz);
-
-      const vec3 hit = rayTriangleTest(ray, o, e1, e2, (triangle & BVH_CullBackface) != 0u);
-      considerHit(closest, HitResult(hit.x, hit.yz, triangle, packet), rq.tMin);
-      if((index >> 8u) > 1u) {
-        node = node - 256u + 1u;
+      const uint word  = index & 255u;
+      const uint count = index >> 8u;
+      intersectTriangle(ray, rq.tMin, packet, word, closest);
+      if(count > 1u) {
+        node = BVH_Tri1Node | ((count - 1u) << 8u) | (word + 1u);
         continue;
         }
       }

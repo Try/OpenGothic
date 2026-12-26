@@ -1,0 +1,58 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "microrendering.glsl"
+
+layout(local_size_x = 256) in;
+
+const uint NumThreads = gl_WorkGroupSize.x*gl_WorkGroupSize.y*gl_WorkGroupSize.z;
+
+layout(push_constant) uniform Push { vec2 cursor; };
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 1, std430) buffer Points { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 2) uniform sampler2D depth;
+
+shared float scores[NumThreads];
+shared uint  ids[NumThreads];
+
+void main() {
+  const uint lane = gl_LocalInvocationIndex;
+  const uint count = min(pointHeader.count, uint(points.length()) - 1u);
+  float best = 1e30;
+  uint id = NULL;
+  for(uint i = lane + 1u; i <= count; i += NumThreads) {
+    const vec3 pos = vec3(points[i].pos) * probeGridStep;
+    const vec4 clip = scene.viewProject * vec4(pos, 1.0);
+    if(clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w || any(greaterThan(abs(clip.xy), vec2(clip.w))))
+      continue;
+
+    const vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    const vec2 delta = (uv - cursor) * vec2(scene.screenRes);
+    const float score = dot(delta, delta);
+    if(score >= best)
+      continue;
+
+    // Allow the visible cap of a point sphere whose center is just inside a wall.
+    const float radius = 0.15 * probeGridStep * (1 << pointGridLod(scene, pos));
+    const vec3 front = pos - normalize(pos - scene.camPos) * radius;
+    const vec4 nearClip = scene.viewProject * vec4(front, 1.0);
+    if(nearClip.z > textureLod(depth, uv, 0.0).r * nearClip.w)
+      continue;
+    best = score;
+    id = i;
+    }
+
+  scores[lane] = best;
+  ids[lane] = id;
+  barrier();
+  for(uint step = NumThreads / 2u; step > 0u; step >>= 1u) {
+    if(lane < step && scores[lane + step] < scores[lane]) {
+      scores[lane] = scores[lane + step];
+      ids[lane] = ids[lane + step];
+      }
+    barrier();
+    }
+  if(lane == 0u)
+    pointHeader.selected = ids[0];
+  }

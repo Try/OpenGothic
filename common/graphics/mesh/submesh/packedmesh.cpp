@@ -690,7 +690,8 @@ void PackedMesh::emitCLAS(const BVHNode* nodes, uint32_t ptr, const Vec3& lo, co
   emitCLAS(nodes, n.payload1, n.rmin, n.rmax);
   }
 
-void PackedMesh::quadAddPrim(Fragment& f, const zenkit::Mesh& mesh, uint32_t prim0, uint32_t prim1, uint32_t iMin, uint32_t iMax) {
+void PackedMesh::quadAddPrim(Fragment& f, const zenkit::Mesh& mesh, uint32_t prim0, uint32_t prim1,
+                             uint32_t iMin, uint32_t iMax) {
   auto& ibo = mesh.polygons.vertex_indices;
 
   f.prim0 = prim0;
@@ -732,9 +733,9 @@ auto PackedMesh::packQuads(const zenkit::Mesh& mesh, const Prim* prim, size_t co
     return Tempest::Vec3(v.x, v.y, v.z);
     };
 
-  auto& ibo  = mesh.polygons.vertex_indices;
+  auto&       ibo  = mesh.polygons.vertex_indices;
   const auto& feat = mesh.polygons.feature_indices;
-  auto& mid  = mesh.polygons.material_indices;
+  auto&       mid  = mesh.polygons.material_indices;
   auto primitive = [prim](size_t i) { return prim ? prim[i].primId / 3u : uint32_t(i); };
   auto feature = [&](uint32_t p, uint32_t v) {
     const auto i = primitive(p)*3;

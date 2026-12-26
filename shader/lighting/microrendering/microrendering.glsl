@@ -3,6 +3,7 @@
 
 #include "scene.glsl"
 
+const uint  PointVoteThreads = 256u;
 const uint  NULL             = 0;
 const float probeGridStep    = 25;
 const int   coreLod          = 0; // Trace down to 25 cm.
@@ -20,6 +21,13 @@ struct probe {
   vec4 sh2R;
   vec4 sh2G;
   vec4 sh2B;
+  };
+
+struct PointArrayHeader {
+  uint count;
+  uint selected;
+  uint dbgLod;
+  uint dbgLinks; // Two bits per corner, coarse cage first, then fine.
   };
 
 struct point {

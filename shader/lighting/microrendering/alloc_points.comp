@@ -17,7 +17,7 @@ layout(binding = 2) uniform usampler2D gbufNormal;
 layout(binding = 3) uniform sampler2D  depth;
 layout(binding = 4, std430) buffer b4 { uint voteTable[]; };
 layout(binding = 5, std430) buffer PointHash { uint pointHash[]; };
-layout(binding = 6, std430) buffer Points { uint numPoints; point points[]; };
+layout(binding = 6, std430) buffer Points { PointArrayHeader pointHeader; point points[]; };
 
 ivec3 constructPoint(ivec2 fragCoord, int dirId, int lod) {
   const float z       = texelFetch(depth, fragCoord, 0).x;
@@ -43,7 +43,7 @@ void main() {
   voteTable[id] = 0u;
   const int lod = requestLod(vote);
 
-  const uint idx = atomicAdd(numPoints, 1u) + 1u;
+  const uint idx = atomicAdd(pointHeader.count, 1u) + 1u;
   if(idx >= points.length())
     return;
 
