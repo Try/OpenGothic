@@ -1,6 +1,8 @@
 #pragma once
 
+#include <Tempest/CommandBuffer>
 #include <Tempest/Device>
+#include <Tempest/Fence>
 #include <Tempest/Shader>
 
 #include <zenkit/world/VobTree.hh>
@@ -53,7 +55,7 @@ class WorldView {
     void dbgLights      (DbgPainter& p) const;
 
     bool updateLights(const gtime gameTime);
-    bool updateRtScene();
+    void updateRtScene(uint8_t fId, bool inGamePt, bool resetHistory);
 
     void updateFrustrum (const Frustrum fr[]);
     void visibilityPass (Tempest::Encoder<Tempest::CommandBuffer>& cmd, int pass);
@@ -63,6 +65,7 @@ class WorldView {
     void drawShadow     (Tempest::Encoder<Tempest::CommandBuffer>& cmd, uint8_t frameId, uint8_t layer);
     void drawVsm        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawGBuffer    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, uint8_t frameId);
+    void drawPtGBuffer  (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawWater      (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawTranslucent(Tempest::Encoder<Tempest::CommandBuffer>& cmd, uint8_t frameId);
 
@@ -100,6 +103,9 @@ class WorldView {
     MeshObjects   objGroup;
     PfxObjects    pfxGroup;
     Landscape     land;
+
+    Tempest::CommandBuffer                 skinCmd[Resources::MaxFramesInFlight];
+    Tempest::Fence                         skinFence[Resources::MaxFramesInFlight];
 
     bool needToUpdateCmd(uint8_t frameId) const;
     void invalidateCmd();

@@ -207,6 +207,8 @@ Gothic::Gothic(GameModDescriptor desc) {
   defaults->set("SKY_OUTDOOR", "zMoonAlpha", 255);
 
   defaults->set("RENDERER_D3D", "zFogRadial", 1); // sunshafts
+  defaults->set("RENDERER_D3D", "zPathTraceBounces", 3);
+  defaults->set("RENDERER_D3D", "ptLightScale", 0);//Pathtraced light resolution settings
   defaults->set("ENGINE",       "zEnvMappingEnabled", 1); // reflections
   defaults->set("ENGINE",       "zCloudShadowScale", gpu.type==Tempest::DeviceType::Discrete); // ssao
   defaults->set("INTERNAL",     "vidResIndex",        0); // full-res

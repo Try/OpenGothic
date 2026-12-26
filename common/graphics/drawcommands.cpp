@@ -75,7 +75,7 @@ bool DrawCommands::isViewEnabled(SceneGlobals::VisCamera viewport) const {
   return true;
   }
 
-void DrawCommands::setBindings(Tempest::Encoder<CommandBuffer>& cmd, const DrawCmd& cx, SceneGlobals::VisCamera v) {
+void DrawCommands::setBindings(Tempest::Encoder<CommandBuffer>& cmd, const DrawCmd& cx, SceneGlobals::VisCamera v, bool ptGBuffer) {
   static const DrawBuckets::Bucket nullBk;
 
   const auto  bId = cx.bucketId;
@@ -130,7 +130,10 @@ void DrawCommands::setBindings(Tempest::Encoder<CommandBuffer>& cmd, const DrawC
     cmd.setBinding(L_Morph,    *bx.staticMesh->morph.samples);
     }
 
-  if(v==SceneGlobals::V_Main && cx.isSceneInfoRequired()) {
+  if(ptGBuffer && (cx.type == Animated || cx.type == Morph) && cx.alpha != Material::Water)
+    cmd.setBinding(L_RtVbo, scene.rtScene.vbo);
+
+  if(v == SceneGlobals::V_Main && !ptGBuffer && cx.isSceneInfoRequired()) {
     cmd.setBinding(L_SceneClr, *scene.sceneColor, Sampler::bilinear(ClampMode::MirroredRepeat));
     cmd.setBinding(L_GDepth,   *scene.sceneDepth, Sampler::nearest (ClampMode::MirroredRepeat));
     }
@@ -164,6 +167,8 @@ uint16_t DrawCommands::commandId(const Material& m, Type type, uint32_t bucketId
   auto ret = uint16_t(cmd.size());
 
   DrawCmd cx;
+  if(Shaders::options().doPathTrace)
+    cx.pPt = Shaders::inst().materialPipeline(m, type, Shaders::T_Pt, bindless);
   cx.pMain       = pMain;
   cx.pShadow     = pShadow;
   cx.pVsm        = pVsm;
@@ -430,7 +435,7 @@ void DrawCommands::drawHiZ(Tempest::Encoder<Tempest::CommandBuffer>& cmd) {
     }
   }
 
-void DrawCommands::drawCommon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, SceneGlobals::VisCamera viewId, Material::AlphaFunc func) {
+void DrawCommands::drawCommon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, SceneGlobals::VisCamera viewId, Material::AlphaFunc func, bool ptGBuffer) {
   struct Push { uint32_t firstMeshlet; uint32_t meshletCount; } push = {};
 
   auto b = std::lower_bound(ord.begin(), ord.end(), func, [](const DrawCmd* l, Material::AlphaFunc f){
@@ -457,7 +462,7 @@ void DrawCommands::drawCommon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Sce
         pso = cx.pShadow;
         break;
       case SceneGlobals::V_Main:
-        pso = cx.pMain;
+        pso = ptGBuffer ? cx.pPt : cx.pMain;
         break;
       case SceneGlobals::V_HiZ:
       case SceneGlobals::V_Count:
@@ -470,7 +475,7 @@ void DrawCommands::drawCommon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Sce
     push.firstMeshlet = cx.firstPayload;
     push.meshletCount = cx.maxPayload;
 
-    setBindings(cmd, cx, viewId);
+    setBindings(cmd, cx, viewId, ptGBuffer);
     cmd.setPushData(push);
     cmd.setPipeline(*pso);
     if(cx.isMeshShader())

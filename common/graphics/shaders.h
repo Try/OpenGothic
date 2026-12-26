@@ -22,12 +22,14 @@ class Shaders {
       T_Shadow,
       T_Vsm,
       T_Main,
+      T_Pt,
       };
 
     struct Options {
       bool         doBindless    = false;
       bool         doRtScene     = false;
       bool         doRayQuery    = false;
+      bool         doPathTrace   = false;
       bool         doMeshShading = false;
       ShadowMethod doShadows     = ShadowMethod::ShadowMap;
       GiMethod     doGi          = GiMethod::None;
@@ -95,7 +97,12 @@ class Shaders {
     // RT/RQ
     Tempest::RenderPipeline  rtDbg;
     Tempest::RenderPipeline  swrtDbg;
+    Tempest::ComputePipeline rtSkinning;
+    Tempest::ComputePipeline rtMorph;
     Tempest::RenderPipeline  rtPathtrace;
+    Tempest::RenderPipeline  rtPathtraceIngame;
+    Tempest::RenderPipeline  ptCompose;
+    Tempest::ComputePipeline ptGuides;
     Tempest::RenderPipeline  hashDbg;
 
     // GI

@@ -8,10 +8,18 @@ const uint BVH_BoxNode   = 0x10000000;
 const uint BVH_LightNode = 0x50000000;
 
 struct PTreeNode {
+#ifdef PT_REFERENCE
   vec3  centerL; float weightL;
   uvec3 padd0;   uint  ptrL;
   vec3  centerR; float weightR;
   uvec3 padd1;   uint  ptrR;
+#else
+  // Store the bounds of the light positions in the reference node's padding.
+  vec3  centerL; float weightL;
+  uvec3 boundsL; uint  ptrL;
+  vec3  centerR; float weightR;
+  uvec3 boundsR; uint  ptrR;
+#endif
   };
 
 struct BVHNode {
@@ -38,6 +46,42 @@ float bvhLightsNodeWeight(const vec3 wpos, const vec3 norm, const vec3 cen, floa
   float distSq              = max(dot(dlen, dlen), 0.0001f);
   float distanceAttenuation = 1.0 / distSq;
   return distanceAttenuation * wFlux;
+  }
+
+struct LightBounds{
+  vec3 lo;
+  vec3 hi;
+};
+
+// Store min/max offsets in units of 8 cm to keep large groups within FP16 range.
+uvec3 packLightBounds(vec3 center, vec3 lo, vec3 hi) {
+  lo = (lo - center) / 8.0;
+  hi = (hi - center) / 8.0;
+  return uvec3(packHalf2x16(vec2(lo.x, hi.x)),
+               packHalf2x16(vec2(lo.y, hi.y)),
+               packHalf2x16(vec2(lo.z, hi.z)));
+  }
+
+LightBounds unpackLightBounds(vec3 center, uvec3 bounds) {
+  vec2 x = unpackHalf2x16(bounds.x);
+  vec2 y = unpackHalf2x16(bounds.y);
+  vec2 z = unpackHalf2x16(bounds.z);
+  // Expand slightly to compensate for FP16 rounding.
+  LightBounds lb;
+  lb.lo = center + vec3(x.x, y.x, z.x) * 8.01;
+  lb.hi = center + vec3(x.y, y.y, z.y) * 8.01;
+  return lb;
+  }
+
+float bvhLightsNodeWeight(const vec3 wpos, const vec3 norm, const vec3 cen, float wFlux, uvec3 bounds) {
+  LightBounds lb;
+  lb = unpackLightBounds(cen - wpos, bounds);
+  vec3 corner = mix(lb.lo, lb.hi, greaterThan(norm, vec3(0)));
+  if(dot(norm, corner) <= 0.0)
+    return 0.0;
+
+  vec3 gap = max(max(lb.lo, -lb.hi), vec3(0));
+  return wFlux / (dot(gap, gap) + 150.0 * 150.0);
   }
 
 float squareFalloffAttenuation(const float distance, const float lightInvRadius) {

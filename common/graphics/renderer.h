@@ -13,6 +13,11 @@
 #include "worldview.h"
 #include "shaders.h"
 
+#if defined(OPENGOTHIC_ENABLE_PT)
+#include <optional>
+#include "nrddenoiser.h"
+#endif
+
 class Camera;
 class InventoryMenu;
 class VideoWidget;
@@ -52,6 +57,7 @@ class Renderer final {
 
     const Tempest::ZBuffer& depthBuffer() const { return zbuffer; }
 
+
   private:
     enum Quality : uint8_t {
       None,
@@ -76,6 +82,7 @@ class Renderer final {
     Tempest::StorageBuffer& usesSsbo(Tempest::StorageBuffer& ret, size_t size);
     Tempest::StorageBuffer& usesSsboInit(Tempest::StorageBuffer& ret, size_t size);
     Tempest::StorageBuffer& usesScratch(Tempest::StorageBuffer& ret, size_t size);
+
 
     void prepareUniforms(WorldView& wview);
     void resetViewport(Tempest::Size size, Tempest::Size fullRes);
@@ -121,6 +128,7 @@ class Renderer final {
 
     void drawSwRT         (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawPathtrace    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview, uint8_t fId);
+    void drawPtPrimary    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview, Tempest::Size lightSize);
 
     void stashSceneAux    (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
@@ -136,39 +144,45 @@ class Renderer final {
     void drawHashDbg      (Tempest::Attachment& result, Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawLightTreeDbg (Tempest::Attachment& result, Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
 
+
+
     void setupSettings();
     void toggleGi();
     void toggleVsm();
     void toggleRtsm();
     void togglePathtrace();
+    void resetPathtrace();
 
     struct Settings {
-      const uint32_t shadowResolution   = 2048;
-      bool           swrEnabled         = false;
-      bool           swrtEnabled        = false;
-      bool           pathTraceEnabled   = false;
-      ShadowMethod   shadowMethod       = ShadowMethod::ShadowMap;
+      const uint32_t shadowResolution = 2048;
+      bool           swrEnabled       = false;
+      bool           swrtEnabled      = false;
+      bool           pathTraceEnabled = false;
+      ShadowMethod   shadowMethod     = ShadowMethod::ShadowMap;
 
-      bool           zEnvMappingEnabled = false;
-      bool           zCloudShadowScale  = false;
-      bool           zFogRadial         = false;
+      bool zEnvMappingEnabled = false;
+      bool zCloudShadowScale  = false;
+      bool zFogRadial         = false;
 
-      bool           zWindEnabled       = false;
-      uint64_t       windPeriod         = 6000;
+      bool     zWindEnabled = false;
+      uint64_t windPeriod   = 6000;
 
-      GiMethod       giMethod           = GiMethod::None;
-      bool           aaEnabled          = false;
+      GiMethod giMethod  = GiMethod::None;
+      bool     aaEnabled = false;
 
-      float          zVidBrightness     = 0.5;
-      float          zVidContrast       = 0.5;
-      float          zVidGamma          = 0.5;
+      float zVidBrightness = 0.5;
+      float zVidContrast   = 0.5;
+      float zVidGamma      = 0.5;
 
-      float          sunSize            = 0;
-      float          moonSize           = 0;
+      float sunSize  = 0;
+      float moonSize = 0;
 
-      float          vidResIndex        = 0;
+      float vidResIndex = 0;
 
-      float          vsmMipBias         = 0.25; //TODO: set to lower, eventually
+      float vsmMipBias = 0.25; // TODO: set to lower, eventually
+
+      int ptBounces    = 0;
+      int ptLightScale = 0;
       } settings;
 
     Frustrum                  frustrum[SceneGlobals::V_Count];
@@ -186,6 +200,8 @@ class Renderer final {
 
     Tempest::Attachment       gbufDiffuse;
     Tempest::Attachment       gbufNormal;
+
+
 
     struct Shadow {
       Tempest::RenderPipeline* directLightPso = nullptr;
@@ -278,9 +294,15 @@ class Renderer final {
       } surf;
 
     struct {
-      Tempest::Attachment       frame;
-      uint32_t                  numFrames = 0;
-      Tempest::Matrix4x4        mvpLast;
+      Tempest::Attachment        frame;
+      Tempest::Attachment        normal, motion, waterFactor;
+      Tempest::StorageImage      guideNormal, guideDepth, guideMotion;
+#if defined(OPENGOTHIC_ENABLE_PT)
+      std::optional<NrdDenoiser> denoiser;
+#endif
+      bool                       reference = false;
+      uint32_t                   numFrames = 0;
+      Tempest::Matrix4x4         mvpLast;
       } pt;
 
     struct {

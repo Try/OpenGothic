@@ -1,15 +1,15 @@
 #pragma once
 
-#include "drawbuckets.h"
 #include "drawclusters.h"
-#include "drawcommands.h"
-#include "instancestorage.h"
+#include "rtscene.h"
+#include "visualobject.h"
 
+#include <Tempest/VertexBuffer>
+#include <map>
 #include <unordered_set>
 
 class SceneGlobals;
 class Camera;
-class RtScene;
 class Landscape;
 class Sky;
 class AnimMesh;
@@ -54,7 +54,7 @@ class VisualObjects final {
       size_t         id    = 0;
       };
 
-    VisualObjects(const SceneGlobals& globals, const std::pair<Tempest::Vec3, Tempest::Vec3>& bbox);
+    VisualObjects(SceneGlobals& globals, const std::pair<Tempest::Vec3, Tempest::Vec3>& bbox);
     ~VisualObjects();
 
     Item   get(const StaticMesh& mesh, const Material& mat, size_t iboOffset, size_t iboLength, bool staticDraw);
@@ -82,11 +82,14 @@ class VisualObjects final {
     void drawTranslucent(Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawWater      (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawGBuffer    (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
+    void drawPtGBuffer  (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawShadow     (Tempest::Encoder<Tempest::CommandBuffer>& cmd, int layer);
     void drawVsm        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawHiZ        (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
-    bool updateRtScene(RtScene& out);
+    void updateRtScene(RtScene& out, bool inGamePt);
+    void prepareRtDynamics(float range, bool resetHistory);
+    void dispatchRtSkinning(Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
     void dbgClusters(Tempest::Painter& p, Tempest::Vec2 wsz);
 
@@ -95,38 +98,18 @@ class VisualObjects final {
     struct MorphDesc;
     struct MorphData;
 
-    struct MorphAnim {
-      size_t   id        = 0;
-      uint64_t timeStart = 0;
-      uint64_t timeUntil = 0;
-      float    intensity = 0;
+    struct RtSkin {
+      std::vector<size_t>                      objects;
+      Tempest::VertexBuffer<Resources::Vertex> vertices[2];
+      uint32_t                                 skinId     = uint32_t(-1);
+      uint32_t                                 instanceId = uint32_t(-1);
+      uint8_t                                  current    = 0;
       };
 
-    struct Object {
-      bool     isEmpty() const { return cmdId==uint16_t(-1); }
-
-      Tempest::Matrix4x4  pos;
-      InstanceStorage::Id objInstance;
-      InstanceStorage::Id objMorphAnim;
-
-      DrawCommands::Type  type      = DrawCommands::Type::Landscape;
-      uint32_t            iboOff    = 0;
-      uint32_t            iboLen    = 0;
-      uint32_t            animPtr   = 0;
-      DrawBuckets::Id     bucketId;
-      uint16_t            cmdId     = uint16_t(-1);
-      uint32_t            clusterId = 0;
-      // uint32_t            bvhId     = 0;
-      uint64_t            timeShift = 0;
-
-      Material::AlphaFunc alpha = Material::Solid;
-      MorphAnim           morphAnim[Resources::MAX_MORPH_LAYERS];
-      zenkit::AnimationType wind        = zenkit::AnimationType::NONE;
-      float               windIntensity = 0;
-      float               fatness       = 0;
-      bool                isGhost       = false;
-      };
-
+    void     allocateRtSkin(RtSkin& skin, size_t vertexCount);
+    void     releaseRtSkin(RtSkin& skin);
+    void     registerRtDynamic(size_t id);
+    void     unregisterRtDynamic(size_t id);
     void     preFrameUpdateWind();
     void     preFrameUpdateMorph();
 
@@ -139,14 +122,13 @@ class VisualObjects final {
     void     startMMAnim(size_t i, std::string_view animName, float intensity, uint64_t timeUntil);
     void     setAsGhost(size_t i, bool g);
 
-    void     notifyTlas(const Material& m, RtScene::Category cat);
     void     updateInstance(size_t id, Tempest::Matrix4x4* pos = nullptr);
-    void     updateRtAs(size_t id);
+    void     invalidateRt(const VisualObject& obj);
 
     void     dbgDraw(Tempest::Painter& p, Tempest::Vec2 wsz, const Camera& cam, const DrawClusters::Cluster& cx);
     void     dbgDrawBBox(Tempest::Painter& p, Tempest::Vec2 wsz, const Camera& cam, const DrawClusters::Cluster& c);
 
-    const SceneGlobals&        scene;
+    SceneGlobals&        scene;
 
     InstanceStorage            instanceMem;
     DrawBuckets                bucketsMem;
@@ -158,16 +140,28 @@ class VisualObjects final {
       uint32_t      root;
       };
 
-    uint32_t                   buildTlas(TlasLeaf* leaves, size_t count);
-    std::vector<uint32_t> clasData;
-    std::vector<TlasLeaf>      tlasLeaves;
-    Tempest::StorageBuffer     swTlasGpu;
-    bool                       tlasDirty = false;
+    uint32_t               buildTlas(TlasLeaf* leaves, size_t count);
+    std::vector<uint32_t>  clasData;
+    std::vector<TlasLeaf>  tlasLeaves;
+    Tempest::StorageBuffer swTlasGpu;
+    bool                   tlasDirty = false;
 
-    std::vector<Object>        objects;
+    std::vector<VisualObject>  objects;
     std::unordered_set<size_t> objectsWind;
     std::unordered_set<size_t> objectsMorph;
     std::unordered_set<size_t> objectsFree;
+
+    std::vector<size_t>            rtMovables;
+    std::vector<RtScene::SkinPart> deformableParts;
+
+    // Group parts by pose for BLAS construction. Only submeshes of the same mesh can share vertices.
+    std::map<std::pair<uint32_t, const AnimMesh*>, RtSkin> rtSkins;
+    std::map<size_t, RtSkin>                               rtMorphs;
+    std::vector<size_t>                                    rtFarMorphs;
+    std::vector<const Tempest::StorageBuffer*>             skinVbos;
+    std::vector<uint32_t>                                  freeSkinIds;
+    bool                                                   trackRtDynamics      = false;
+    bool                                                   skinDescriptorsDirty = false;
 
     friend class Item;
   };

@@ -1,9 +1,12 @@
+# Overlapping builds must not append to the same shader files.
+file(LOCK "${CMAKE_CURRENT_BINARY_DIR}/sprv/link_shaders.lock")
+
 file(GLOB SOURCES
     "sprv/*.sprv"
   )
 
-set(HEADER "${CMAKE_CURRENT_BINARY_DIR}/sprv/shader.h")
-set(CPP    "${CMAKE_CURRENT_BINARY_DIR}/sprv/shader.cpp")
+set(HEADER "${CMAKE_CURRENT_BINARY_DIR}/sprv/shader.h.tmp")
+set(CPP    "${CMAKE_CURRENT_BINARY_DIR}/sprv/shader.cpp.tmp")
 
 file(WRITE ${HEADER}
   "#include <cstdint>\n"
@@ -57,3 +60,5 @@ foreach(i ${SOURCES})
 endforeach()
 file(APPEND ${CPP} "\n")
 
+file(RENAME "${HEADER}" "${CMAKE_CURRENT_BINARY_DIR}/sprv/shader.h")
+file(RENAME "${CPP}"    "${CMAKE_CURRENT_BINARY_DIR}/sprv/shader.cpp")

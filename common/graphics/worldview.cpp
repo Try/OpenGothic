@@ -144,6 +144,10 @@ void WorldView::drawGBuffer(Tempest::Encoder<CommandBuffer>& cmd, uint8_t fId) {
   pfxGroup.drawGBuffer(cmd, fId);
   }
 
+void WorldView::drawPtGBuffer(Tempest::Encoder<CommandBuffer>& cmd) {
+  visuals.drawPtGBuffer(cmd);
+  }
+
 void WorldView::drawWater(Tempest::Encoder<Tempest::CommandBuffer>& cmd) {
   visuals.drawWater(cmd);
   }
@@ -152,6 +156,7 @@ void WorldView::drawTranslucent(Tempest::Encoder<CommandBuffer>& cmd, uint8_t fI
   visuals.drawTranslucent(cmd);
   pfxGroup.drawTranslucent(cmd, fId);
   }
+
 
 PfxEmitter WorldView::addPfxView(const ParticleFx* effect) {
   return PfxEmitter(pfxGroup, effect);
@@ -243,12 +248,21 @@ bool WorldView::updateLights(const gtime gameTime) {
   return true;
   }
 
-bool WorldView::updateRtScene() {
-  if(!Shaders::options().doRtScene)
-    return false;
-  if(!visuals.updateRtScene(sGlobal.rtScene))
-    return false;
-  return true;
+void WorldView::updateRtScene(uint8_t fId, bool inGamePt, bool resetHistory) {
+  if(inGamePt) {
+    // Device::blas submits its own commands, so submit the pose updates and skinning first.
+    auto& device = Resources::device();
+    skinFence[fId].wait();
+    visuals.prepareRtDynamics(3000.f, resetHistory);
+    {
+      auto cmd = skinCmd[fId].startEncoding(device);
+      prepareGlobals(cmd, fId);
+      visuals.dispatchRtSkinning(cmd);
+    }
+    visuals.postFrameupdate();
+    skinFence[fId] = device.submit(skinCmd[fId]);
+    }
+  visuals.updateRtScene(sGlobal.rtScene, inGamePt);
   }
 
 void WorldView::postFrameupdate() {
