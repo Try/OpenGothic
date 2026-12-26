@@ -78,7 +78,8 @@ void DocumentMenu::paintEvent(PaintEvent &e) {
     if(!back)
       continue;
 
-    auto mgr = (i.flg&F_Margin) ? i.margins : document.margins;
+    // NOTE: some vanilla letters change document margins again, after the last line is printed
+    auto mgr = i.margins;
     mgr.left   = int(float(mgr.left)  *scale);
     mgr.right  = int(float(mgr.right) *scale);
     mgr.top    = int(float(mgr.top)   *scale);

@@ -1101,16 +1101,22 @@ void Gothic::doc_setpages(int handle, int count) {
 void Gothic::doc_printline(int handle, int page, std::string_view text) {
   auto& doc = getDocument(handle);
   if(doc!=nullptr && page>=0 && size_t(page)<doc->pages.size()){
-    doc->pages[size_t(page)].text += text;
-    doc->pages[size_t(page)].text += "\n";
+    auto& pg = doc->pages[size_t(page)];
+    pg.text += text;
+    pg.text += "\n";
+    if(!(pg.flg & DocumentMenu::F_Margin))
+      pg.margins = doc->margins;
     }
   }
 
 void Gothic::doc_printlines(int handle, int page, std::string_view text) {
   auto& doc = getDocument(handle);
   if(doc!=nullptr && page>=0 && size_t(page)<doc->pages.size()){
-    doc->pages[size_t(page)].text += text;
-    doc->pages[size_t(page)].text += "\n";
+    auto& pg = doc->pages[size_t(page)];
+    pg.text += text;
+    pg.text += "\n";
+    if(!(pg.flg & DocumentMenu::F_Margin))
+      pg.margins = doc->margins;
     }
   }
 
