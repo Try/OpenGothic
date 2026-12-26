@@ -54,7 +54,7 @@ class VisualObjects final {
       size_t         id    = 0;
       };
 
-    VisualObjects(const SceneGlobals& globals, const std::pair<Tempest::Vec3, Tempest::Vec3>& bbox);
+    VisualObjects(SceneGlobals& globals, const std::pair<Tempest::Vec3, Tempest::Vec3>& bbox);
     ~VisualObjects();
 
     Item   get(const StaticMesh& mesh, const Material& mat, size_t iboOffset, size_t iboLength, bool staticDraw);
@@ -128,7 +128,7 @@ class VisualObjects final {
     void     dbgDraw(Tempest::Painter& p, Tempest::Vec2 wsz, const Camera& cam, const DrawClusters::Cluster& cx);
     void     dbgDrawBBox(Tempest::Painter& p, Tempest::Vec2 wsz, const Camera& cam, const DrawClusters::Cluster& c);
 
-    const SceneGlobals&        scene;
+    SceneGlobals&        scene;
 
     InstanceStorage            instanceMem;
     DrawBuckets                bucketsMem;

@@ -136,7 +136,7 @@ std::pair<uint32_t, uint32_t> VisualObjects::Item::meshSlice() const {
   }
 
 
-VisualObjects::VisualObjects(const SceneGlobals& scene, const std::pair<Vec3, Vec3>& bbox)
+VisualObjects::VisualObjects(SceneGlobals& scene, const std::pair<Vec3, Vec3>& bbox)
     : scene(scene), drawCmd(*this, bucketsMem, clustersMem, scene) {
   objectsMorph.reserve(1024);
   }
@@ -557,6 +557,7 @@ void VisualObjects::preFrameUpdateWind() {
     pos[1][2] += scene.windDir.y*a;
 
     updateInstance(id, &pos);
+    scene.rtScene.setInstancePosition(objects[id].rtInstanceId, pos);
     }
   }
 

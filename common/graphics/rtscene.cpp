@@ -119,6 +119,7 @@ auto RtScene::makeDesc(uint32_t bucketId, uint32_t vboId, size_t firstIndex, Mat
   }
 
 void RtScene::addMesh(const VisualObject& obj, const DrawBuckets::Bucket& bucket) {
+  obj.rtInstanceId = uint32_t( - 1);
   const auto* blas = bucket.staticMesh->blas(obj.iboOff, obj.iboLen);
   if(blas == nullptr)
     return;
@@ -126,7 +127,7 @@ void RtScene::addMesh(const VisualObject& obj, const DrawBuckets::Bucket& bucket
   const auto id    = obj.bucketId.toInt();
   const auto alpha = bucket.mat.alpha;
   const auto desc  = makeDesc(id, id, obj.iboOff, alpha);
-
+  
   const bool opaque = alpha == Material::Solid || alpha == Material::Water;
   RtInstance ix;
   ix.mat   = obj.pos;
@@ -138,14 +139,16 @@ void RtScene::addMesh(const VisualObject& obj, const DrawBuckets::Bucket& bucket
     case Material::Water:     ix.mask = CM_Water;       break;
     default:                  ix.mask = CM_Unknown;     break;
     }
-  instances.addInstance(ix, {&desc, 1});
+  obj.rtInstanceId = instances.addInstance(ix, {&desc, 1});
+  
   }
 
-void RtScene::InstancesList::addInstance(const RtInstance& instance, std::span<const RtObjectDesc> desc) {
+uint32_t RtScene::InstancesList::addInstance(const RtInstance& instance, std::span<const RtObjectDesc> desc) {
   assert(!desc.empty());
   auto& ix = instances.emplace_back(instance);
   ix.id    = uint32_t(rtDesc.size());
   rtDesc.insert(rtDesc.end(), desc.begin(), desc.end());
+  return uint32_t(instances.size() - 1);
   }
 
 auto RtScene::InstancesList::counts() const -> Counts {
@@ -157,6 +160,14 @@ void RtScene::InstancesList::truncate(Counts end) {
   instances.resize(end.instances);
   rtDesc.resize(end.descriptors);
   }
+
+void RtScene::InstancesList::setInstancePosition(uint32_t instanceId, const Tempest::Matrix4x4& pos){
+  // note: wind animations are updated before the Rt, so instanceId=-1 always on the 1st frame
+  if(instanceId < instances.size())
+    instances[instanceId].mat = pos;
+  }
+
+
 
 void RtScene::Part::addGeometry(const RtGeometry& geometry, const RtObjectDesc& desc, Material::AlphaFunc alpha) {
   assert(alpha == Material::Solid || alpha == Material::AlphaTest);
@@ -203,6 +214,10 @@ void RtScene::buildTlas() {
   tlas         = device.tlas(instances.objects());
   }
 
+void RtScene::setInstancePosition(uint32_t rtInstanceId, Tempest::Matrix4x4 pos){
+  instances.setInstancePosition(rtInstanceId, pos);
+  }
+
 void RtScene::updateDescriptors(const Input& input) {
   const auto buckets  = input.buckets;
   const auto skinVbos = input.skinVbos;
@@ -238,3 +253,4 @@ void RtScene::updateDescriptors(const Input& input) {
   vertices.resize(capacity, nullptr);//to avoid stutters
   vbo = device.descriptors(vertices);
   }
+

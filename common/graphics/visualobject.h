@@ -33,4 +33,6 @@ struct VisualObject {
   float                 windIntensity = 0;
   float                 fatness       = 0;
   bool                  isGhost       = false;
+  mutable uint32_t               rtInstanceId  = -1;
+
   };

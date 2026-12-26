@@ -66,9 +66,10 @@ class RtScene {
 
     class InstancesList {
       public:
-        void   addInstance(const Tempest::RtInstance& instance, std::span<const RtObjectDesc> desc);
+        uint32_t   addInstance(const Tempest::RtInstance& instance, std::span<const RtObjectDesc> desc);
         Counts counts() const;
         void   truncate(Counts end);
+        void   setInstancePosition(uint32_t instanceId, const Tempest::Matrix4x4& pos);
 
         const auto& descriptors() const { return rtDesc; }
         const auto& objects()     const { return instances; }
@@ -116,4 +117,8 @@ class RtScene {
     mutable std::atomic_bool staticDirty    = true;
     bool                     inGamePt       = false;
     size_t                   bucketCount    = 0;
+
+    public:
+    void setInstancePosition(uint32_t rtInstanceId, Tempest::Matrix4x4 pos);
+
   };
