@@ -39,7 +39,7 @@ static bool isBatchedLandscape(const VisualObject& obj, Material::AlphaFunc alph
   }
 
 void RtScene::updateLandscape(const Input& input) {
-  instances.truncate({});
+  truncate({});
   for(const auto& obj : input.objects) {
     if(obj.isEmpty() || obj.type != DrawCommands::Landscape)
       continue;
@@ -52,14 +52,14 @@ void RtScene::updateLandscape(const Input& input) {
 
     const auto& mesh = *bucket.staticMesh;
     const auto  geom = RtGeometry(mesh.vbo, mesh.ibo, obj.iboOff, obj.iboLen);
-    landscape.addGeometry(geom, makeDesc(id, id, obj.iboOff, alpha), alpha);
+    selectBatch(landscape, alpha).addGeometry(geom, makeDesc(id, id, obj.iboOff, alpha));
     }
-  landscape.buildBlas(instances, 0xFF, 0xFF);
-  landscapeEnd = instances.counts();
+  buildBlasGroup(landscape, 0xFF, 0xFF);
+  landscapeEnd = counts();
   }
 
 void RtScene::updateStatic(const Input& input) {
-  instances.truncate(landscapeEnd);
+  truncate(landscapeEnd);
   for(const auto& obj : input.objects) {
     if(obj.isEmpty() || (obj.type != DrawCommands::Static && obj.type != DrawCommands::Landscape))
       continue;
@@ -72,11 +72,11 @@ void RtScene::updateStatic(const Input& input) {
       continue;
     addMesh(obj, bucket);
     }
-  staticEnd = instances.counts();
+  staticEnd = counts();
   }
 
 void RtScene::updateDynamic(const Input& input) {
-  instances.truncate(staticEnd);
+  truncate(staticEnd);
   if(inGamePt) {
     for(auto id : input.movables) {
       const auto& obj = input.objects[id];
@@ -91,7 +91,7 @@ void RtScene::updateDynamic(const Input& input) {
       const auto alpha = input.buckets[part.bucketId].mat.alpha;
       const auto desc  = makeDesc(part.bucketId, part.vboId, part.geometry.iboOffset, alpha, part.prevVboId);
       if(alpha == Material::Solid || alpha == Material::AlphaTest)
-        skins.addGeometry(part.geometry, desc, alpha);
+        selectBatch(skins, alpha).addGeometry(part.geometry, desc);
       else if(alpha == Material::Water)
         morphWater.addGeometry(part.geometry, desc);
       else
@@ -99,9 +99,9 @@ void RtScene::updateDynamic(const Input& input) {
       }
     }
 
-  skins.buildBlas(instances, CM_Opaque, CM_Transparent);
-  morphWater.build(instances, RtInstanceFlags::Opaque, CM_Water);
-  morphOther.build(instances, RtInstanceFlags::NonOpaque, CM_Unknown);
+  buildBlasGroup(skins, CM_Opaque, CM_Transparent);
+  buildBlas(morphWater, RtInstanceFlags::Opaque, CM_Water);
+  buildBlas(morphOther, RtInstanceFlags::NonOpaque, CM_Unknown);
   }
 
 auto RtScene::makeDesc(uint32_t bucketId, uint32_t vboId, size_t firstIndex, Material::AlphaFunc alpha,
@@ -139,83 +139,76 @@ void RtScene::addMesh(const VisualObject& obj, const DrawBuckets::Bucket& bucket
     case Material::Water:     ix.mask = CM_Water;       break;
     default:                  ix.mask = CM_Unknown;     break;
     }
-  obj.rtInstanceId = instances.addInstance(ix, {&desc, 1});
-  
+  obj.rtInstanceId = addInstance(ix, {&desc, 1});
   }
 
-uint32_t RtScene::InstancesList::addInstance(const RtInstance& instance, std::span<const RtObjectDesc> desc) {
+uint32_t RtScene::addInstance(const RtInstance& instance, std::span<const RtObjectDesc> desc) {
   assert(!desc.empty());
   auto& ix = instances.emplace_back(instance);
-  ix.id    = uint32_t(rtDesc.size());
-  rtDesc.insert(rtDesc.end(), desc.begin(), desc.end());
+  ix.id    = uint32_t(descriptors.size());
+  descriptors.insert(descriptors.end(), desc.begin(), desc.end());
   return uint32_t(instances.size() - 1);
   }
 
-auto RtScene::InstancesList::counts() const -> Counts {
-  return {instances.size(), rtDesc.size()};
+auto RtScene::counts() const -> Counts {
+  return {instances.size(), descriptors.size()};
   }
 
-void RtScene::InstancesList::truncate(Counts end) {
-  assert(end.instances <= instances.size() && end.descriptors <= rtDesc.size());
+void RtScene::truncate(Counts end) {
+  assert(end.instances <= instances.size() && end.descriptors <= descriptors.size());
   instances.resize(end.instances);
-  rtDesc.resize(end.descriptors);
+  descriptors.resize(end.descriptors);
   }
 
-void RtScene::InstancesList::setInstancePosition(uint32_t instanceId, const Tempest::Matrix4x4& pos){
+void RtScene::setInstancePosition(uint32_t instanceId, const Matrix4x4& pos) {
   // note: wind animations are updated before the Rt, so instanceId=-1 always on the 1st frame
   if(instanceId < instances.size())
     instances[instanceId].mat = pos;
   }
 
-
-
-void RtScene::Part::addGeometry(const RtGeometry& geometry, const RtObjectDesc& desc, Material::AlphaFunc alpha) {
+auto RtScene::selectBatch(BlasGroup& group, Material::AlphaFunc alpha) -> BlasBatch& {
   assert(alpha == Material::Solid || alpha == Material::AlphaTest);
-  auto& batch = (alpha == Material::Solid ? opaque : at);
-  batch.addGeometry(geometry, desc);
+  return alpha == Material::Solid ? group.opaque : group.alphaTest;
   }
 
-void RtScene::Part::buildBlas(InstancesList& list, uint8_t opaqueMask, uint8_t atMask) {
-  opaque.build(list, RtInstanceFlags::Opaque, opaqueMask);
-  at.build(list, RtInstanceFlags::NonOpaque, atMask);
-  }
-
-void RtScene::BuildBlas::addGeometry(const RtGeometry& geometry, const RtObjectDesc& desc) {
+void RtScene::BlasBatch::addGeometry(const RtGeometry& geometry, const RtObjectDesc& desc) {
   geom.push_back(geometry);
   rtDesc.push_back(desc);
   }
 
-void RtScene::BuildBlas::build(InstancesList& list, RtInstanceFlags flags, uint8_t mask) {
-  assert(geom.size() == rtDesc.size());
-  Resources::recycle(std::move(blas));
-  if(geom.empty())
+void RtScene::buildBlasGroup(BlasGroup& group, uint8_t opaqueMask, uint8_t atMask) {
+  buildBlas(group.opaque, RtInstanceFlags::Opaque, opaqueMask);
+  buildBlas(group.alphaTest, RtInstanceFlags::NonOpaque, atMask);
+  }
+
+void RtScene::buildBlas(BlasBatch& batch, RtInstanceFlags flags, uint8_t mask) {
+  assert(batch.geom.size() == batch.rtDesc.size());
+  Resources::recycle(std::move(batch.blas));
+  if(batch.geom.empty())
     return;
 
-  blas = Resources::device().blas(geom);
-  RtInstance ix;
-  ix.blas  = &blas;
-  ix.flags = flags | RtInstanceFlags::CullFlip;
-  ix.mask  = mask;
-  if(!blas.isEmpty())
-    list.addInstance(ix, rtDesc);
+  batch.blas = Resources::device().blas(batch.geom);
+  if(!batch.blas.isEmpty()) {
+    RtInstance ix;
+    ix.blas  = &batch.blas;
+    ix.flags = flags | RtInstanceFlags::CullFlip;
+    ix.mask  = mask;
+    addInstance(ix, batch.rtDesc);
+    }
 
-  geom.clear();
-  rtDesc.clear();
+  batch.geom.clear();
+  batch.rtDesc.clear();
   }
 
 void RtScene::buildTlas() {
   Resources::recycle(std::move(rtDesc));
   Resources::recycle(std::move(tlas));
-  if(instances.objects().empty())
+  if(instances.empty())
     return;
 
   auto& device = Resources::device();
-  rtDesc       = device.ssbo(instances.descriptors());
-  tlas         = device.tlas(instances.objects());
-  }
-
-void RtScene::setInstancePosition(uint32_t rtInstanceId, Tempest::Matrix4x4 pos){
-  instances.setInstancePosition(rtInstanceId, pos);
+  rtDesc       = device.ssbo(descriptors);
+  tlas         = device.tlas(instances);
   }
 
 void RtScene::updateDescriptors(const Input& input) {

@@ -34,6 +34,7 @@ class RtScene {
     void invalidateLandscape() const;
     void invalidateStatic() const;
     void update(const Input& input, bool inGamePt);
+    void setInstancePosition(uint32_t instanceId, const Tempest::Matrix4x4& pos);
 
     Tempest::AccelerationStructure tlas;
     Tempest::DescriptorArray       tex;
@@ -64,61 +65,49 @@ class RtScene {
       size_t descriptors = 0;
       };
 
-    class InstancesList {
-      public:
-        uint32_t   addInstance(const Tempest::RtInstance& instance, std::span<const RtObjectDesc> desc);
-        Counts counts() const;
-        void   truncate(Counts end);
-        void   setInstancePosition(uint32_t instanceId, const Tempest::Matrix4x4& pos);
-
-        const auto& descriptors() const { return rtDesc; }
-        const auto& objects()     const { return instances; }
-
-      private:
-        std::vector<RtObjectDesc>        rtDesc;
-        std::vector<Tempest::RtInstance> instances;
-      };
-
-    struct BuildBlas {
+    struct BlasBatch {
       Tempest::AccelerationStructure   blas;
       std::vector<Tempest::RtGeometry> geom;
       std::vector<RtObjectDesc>        rtDesc;
 
       void addGeometry(const Tempest::RtGeometry& geometry, const RtObjectDesc& desc);
-      void build(InstancesList& list, Tempest::RtInstanceFlags flags, uint8_t mask);
       };
 
-    struct Part {
-      BuildBlas opaque;
-      BuildBlas at;
-
-      void addGeometry(const Tempest::RtGeometry& geometry, const RtObjectDesc& desc, Material::AlphaFunc alpha);
-      void buildBlas(InstancesList& list, uint8_t opaqueMask, uint8_t atMask);
+    struct BlasGroup {
+      BlasBatch opaque;
+      BlasBatch alphaTest;
       };
+
+    static BlasBatch& selectBatch(BlasGroup& group, Material::AlphaFunc alpha);
 
     static RtObjectDesc makeDesc(uint32_t bucketId, uint32_t vboId, size_t firstIndex, Material::AlphaFunc alpha,
                                  uint32_t prevVboId = uint32_t(-1));
+
+    uint32_t addInstance(const Tempest::RtInstance& instance, std::span<const RtObjectDesc> desc);
+    Counts   counts() const;
+    void     truncate(Counts end);
+
     void addMesh(const VisualObject& obj, const DrawBuckets::Bucket& bucket);
     void updateLandscape(const Input& input);
     void updateStatic(const Input& input);
     void updateDynamic(const Input& input);
     void updateDescriptors(const Input& input);
+    void buildBlasGroup(BlasGroup& group, uint8_t opaqueMask, uint8_t atMask);
+    void buildBlas(BlasBatch& batch, Tempest::RtInstanceFlags flags, uint8_t mask);
     void buildTlas();
 
-    InstancesList instances;
-    Counts        landscapeEnd;
-    Counts        staticEnd;
-    Part          landscape;
-    Part          skins;
-    BuildBlas     morphWater;
-    BuildBlas     morphOther;
+    std::vector<RtObjectDesc>        descriptors;
+    std::vector<Tempest::RtInstance> instances;
+    Counts                           landscapeEnd;
+    Counts                           staticEnd;
+
+    BlasGroup landscape;
+    BlasGroup skins;
+    BlasBatch morphWater;
+    BlasBatch morphOther;
 
     mutable std::atomic_bool landscapeDirty = true;
     mutable std::atomic_bool staticDirty    = true;
     bool                     inGamePt       = false;
     size_t                   bucketCount    = 0;
-
-    public:
-    void setInstancePosition(uint32_t rtInstanceId, Tempest::Matrix4x4 pos);
-
   };
