@@ -47,6 +47,7 @@ class Item : public Vob {
 
     void    setPhysicsEnable (World& w);
     void    setPhysicsDisable();
+    void    holdWithTelekinesis();
     bool    isDynamic() const override;
 
     uint8_t slot() const       { return itSlot;  }
@@ -105,6 +106,7 @@ class Item : public Vob {
     uint32_t                       amount   = 0;
     uint8_t                        equipped = 0;
     uint8_t                        itSlot   = NSLOT;
+    bool                           heldByTelekinesis = false;
 
     MeshObjects::Mesh              visual;
     DynamicWorld::Item             physic;

@@ -1150,6 +1150,7 @@ void MainWindow::onVideo(std::string_view fname) {
   }
 
 void MainWindow::onStartLoading() {
+  player   .finishTelekinesis();
   player   .clearInput();
   inventory.onWorldChanged();
   dialogs  .onWorldChanged();
