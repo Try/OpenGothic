@@ -214,6 +214,11 @@ Rendering distance is not customizable.
 | `-nomenu`              | skip main menu                                                   |
 | `-devmode`             | enable marvin-mode at start of the game                          |
 | `-w <worldname.zen>`   | startup world; newworld.zen is default                           |
+| `-3d:<worldname.zen>`  | same as `-w` (original game compatibility)                       |
+| `-player:<instance>`   | script instance of the player; PC_HERO is default                |
+| `-time:<hh>:<mm>`      | time of day at the start of a new game; 8:00 is default          |
+| `-zNoMusic`            | disable music                                                    |
+| `-zNoSound`            | disable sound effects and speech                                 |
 | `-save q`              | load the quick save on start                                     |
 | `-save <number>`       | load a specified save-game slot on start                         |
 | `-v -validation`       | enable validation layers for graphics api                        |
@@ -225,4 +230,4 @@ Rendering distance is not customizable.
 | `-gi <boolean>`        | explicitly enable or disable ray-traced global illumination      |
 | `-ms <boolean>`        | explicitly enable or disable meshlets                            |
 | `-aa <number>`         | enable anti-aliasing (number = 1-2, 2 = most expensive AA)       |
-| `-window`              | windowed debugging mode (not to be used for playing)             |
+| `-window` `-zWindow`   | windowed debugging mode (not to be used for playing)             |
