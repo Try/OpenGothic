@@ -115,7 +115,7 @@ void GthFont::drawText(Tempest::Painter &p, int bx, int by, std::string_view txt
   float tw = float(tex->w());
   float th = float(tex->h());
 
-  for(size_t i=0;txt[i];++i) {
+  for(size_t i=0; i<txtChar.size(); ++i) {
     uint8_t id  = txt[i];
     auto&   uv1 = fnt.glyphs[id].uv[0];
     auto&   uv2 = fnt.glyphs[id].uv[1];
