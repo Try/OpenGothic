@@ -4,6 +4,7 @@
 #include "world/objects/pfxemitter.h"
 
 class World;
+class ParticleFx;
 
 class PfxController : public AbstractTrigger {
   public:
@@ -17,10 +18,12 @@ class PfxController : public AbstractTrigger {
     void onUntrigger(const TriggerEvent& evt) override;
     void moveEvent() override;
     void tick(uint64_t dt) override;
+    bool isOneShot() const;
 
-    PfxEmitter visual;
-    PfxEmitter pfx;
-    uint64_t   killed   = std::numeric_limits<uint64_t>::max();
-    uint64_t   lifeTime = 0;
-    bool       killWhenDone;
+    PfxEmitter        visual;
+    PfxEmitter        pfx;
+    const ParticleFx* pfxDecl  = nullptr;
+    uint64_t          killed   = std::numeric_limits<uint64_t>::max();
+    uint64_t          lifeTime = 0;
+    bool              killWhenDone;
   };
