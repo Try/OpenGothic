@@ -2864,13 +2864,13 @@ void Renderer::drawPathtrace(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Worl
   cmd.setDebugMarker("Sky");
   drawSky(cmd,wview);
   drawSunMoon(cmd,wview);
-
+  if(!pt.reference) {
+    cmd.setDebugMarker("Translucent");
+    wview.drawTranslucent(cmd, fId);
+    }
   cmd.setDebugMarker("Fog");
   drawFog(cmd, wview);
-  if(!pt.reference) {
-    cmd.setDebugMarker("PFX");
-    wview.drawPFX(cmd, fId);
-    }
+
   }
 
 void Renderer::drawRayQueryDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
