@@ -22,6 +22,7 @@ layout(binding = 8) uniform sampler smp;
 #include "lighting/rt/rt_common.glsl"
 
 shared uint badHits;
+// shared uint closeHits;
 
 bool resolveHit(in rayQuerySw rq, const ivec2 dst) {
   if(!rayQueryHasHit(rq)) {
@@ -37,7 +38,9 @@ bool resolveHit(in rayQuerySw rq, const ivec2 dst) {
   imageStore(gbufDiff, dst, vec4(albedo, 1.0));
   // Normal alpha: bit 7 front face, bit 1 shadow tested, bit 0 sunlit.
   imageStore(gbufNorm, dst, vec4(0.5 + 0.5 * hit.normal, hit.frontFace ? 128.0 / 255.0 : 0.0));
-  return hit.t < 5.0 || (!hit.frontFace && hitIsOpaque(rq.closest));
+  // if(hit.t < 5.0)
+  //   atomicAdd(closeHits, 1);
+  return !hit.frontFace;
   }
 
 void main() {
@@ -46,8 +49,8 @@ void main() {
     return;
 
   const uint lane = gl_LocalInvocationIndex;
-  if(lane == 0u)
-    badHits = 0u;
+  badHits   = 0;
+  // closeHits = 0;
   barrier();
 
   const uvec2 pixel = uvec2(lane % TileSize, lane / TileSize);
@@ -63,5 +66,5 @@ void main() {
   barrier();
 
   if(lane == 0u)
-    probes[tile].bits = (probes[tile].bits & ~BAD_BIT) | (badHits > 16u ? BAD_BIT : 0u);
+    probes[tile].bits = (probes[tile].bits & ~BAD_BIT) | ((badHits > 16u) ? BAD_BIT : 0u);
   }
