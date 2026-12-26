@@ -89,7 +89,7 @@ void RtScene::updateDynamic(const Input& input) {
     }
     for(const auto& part : input.skins) {
       const auto alpha = input.buckets[part.bucketId].mat.alpha;
-      const auto desc  = makeDesc(part.bucketId, part.vboId, part.geometry.iboOffset, alpha, part.prevVboId);
+      const auto desc  = makeDesc(part.bucketId, part.vboId, part.geometry.iboOffset, alpha);
       if(alpha == Material::Solid || alpha == Material::AlphaTest)
         selectBatch(skins, alpha).addGeometry(part.geometry, desc);
       else if(alpha == Material::Water)
@@ -104,12 +104,10 @@ void RtScene::updateDynamic(const Input& input) {
   buildBlas(morphOther, RtInstanceFlags::NonOpaque, CM_Unknown);
   }
 
-auto RtScene::makeDesc(uint32_t bucketId, uint32_t vboId, size_t firstIndex, Material::AlphaFunc alpha,
-                       uint32_t prevVboId) -> RtObjectDesc {
+auto RtScene::makeDesc(uint32_t bucketId, uint32_t vboId, size_t firstIndex, Material::AlphaFunc alpha) -> RtObjectDesc {
   RtObjectDesc desc   = {};
   desc.bucketId       = bucketId;
   desc.vboId          = vboId;
-  desc.prevVboId      = prevVboId;
   desc.firstPrimitive = uint32_t(firstIndex / 3) & 0x00FFFFFF;
   if(alpha == Material::Solid)
     desc.bits |= 0x1;

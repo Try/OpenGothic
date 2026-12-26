@@ -17,7 +17,6 @@ layout(binding = 6) uniform accelerationStructureEXT topLevelAS;
 struct RtObjectDesc {
   uint bucketId;
   uint vboId;
-  uint prevVboId;
   uint firstPrimitive;
   };
 layout(binding = 7) uniform sampler smp;
@@ -40,7 +39,6 @@ const uint RayFlagsShadow = gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsT
 struct HitDesc {
   uint bucketId;
   uint vboId;
-  uint prevVboId;
   uint primitiveId;
   vec3 baryCoord;
   bool opaque;
@@ -104,7 +102,7 @@ uvec3 pullTriangleIds(uint id, uint primitiveID) {
 
 HitDesc makeHitDesc(uint descId, uint primitive, vec2 bc) {
   const RtObjectDesc desc = rtDesc[descId];
-  return HitDesc(desc.bucketId, desc.vboId, desc.prevVboId, primitive + (desc.firstPrimitive & 0x00FFFFFFu),
+  return HitDesc(desc.bucketId, desc.vboId, primitive + (desc.firstPrimitive & 0x00FFFFFFu),
                  vec3(1.0 - bc.x - bc.y, bc), (desc.firstPrimitive & 0x01000000u) != 0u,
                  (desc.firstPrimitive & 0x02000000u) != 0u);
   }

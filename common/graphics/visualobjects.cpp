@@ -774,8 +774,7 @@ void VisualObjects::prepareRtDynamics(float range, bool resetHistory) {
       part.bucketId    = obj.bucketId.toInt();
       part.geometry    = RtGeometry(skin.vertices[skin.current], mesh.ibo, obj.iboOff, obj.iboLen);
       part.vboId       = base + skin.current;
-      part.prevVboId   = prevVboId;
-      setVbos(id, part.vboId, part.prevVboId);
+      setVbos(id, part.vboId, prevVboId);
       }
   };
 
