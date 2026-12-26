@@ -1348,11 +1348,21 @@ void GameMenu::setPlayer(const Npc &pl) {
     if(str.empty())
       continue;
 
+    // G1 scripts have texts and menu rows for regenerate and firemaster, but these talents are unused there:
+    // hide them and move the talents below up, so no gap is left in the menu
+    uint16_t row = i;
+    if(!g2) {
+      if(i == TALENT_REGENERATE || i == TALENT_FIREMASTER)
+        continue;
+      if(i > TALENT_FIREMASTER)
+        row = uint16_t(i - 2);
+      }
+
     const int sk  = pl.talentSkill(Talent(i));
     const int val = g2 ? pl.hitChance(Talent(i)) : pl.talentValue(Talent(i));
 
-    set(string_frm("MENU_ITEM_TALENT_",i,"_TITLE"), str);
-    set(string_frm("MENU_ITEM_TALENT_",i,"_SKILL"), strEnum(talV->get_string(i),sk,textBuf));
-    set(string_frm("MENU_ITEM_TALENT_",i),          string_frm(val,"%"));
+    set(string_frm("MENU_ITEM_TALENT_",row,"_TITLE"), str);
+    set(string_frm("MENU_ITEM_TALENT_",row,"_SKILL"), strEnum(talV->get_string(i),sk,textBuf));
+    set(string_frm("MENU_ITEM_TALENT_",row),          string_frm(val,"%"));
     }
   }
