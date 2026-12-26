@@ -204,6 +204,8 @@ class World final {
     void                 invalidateVobIndex();
 
   private:
+    template<class T>
+    Bullet&               implShootEffect(const T& src, const Npc& npc, const Npc* target);
     const zenkit::IFocus& searchPolicy(const Npc& pl, TargetCollect& collAlgo, TargetType& collType, WorldObjects::SearchFlg& opt) const;
     std::string                           wname;
     GameSession&                          game;

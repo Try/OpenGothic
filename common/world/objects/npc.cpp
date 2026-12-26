@@ -2054,7 +2054,7 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
   SpellCategory            splCat     = SpellCategory::SPELL_BAD;
   const bool               dontKill   = ((b==nullptr && splId==0) || (bMask & COLL_DONTKILL)) && !isSwim() &&
                                          owner.script().canNpcDropUnconscious(*this,other);
-  int32_t damageType = (b != nullptr && b->isEffect()) ? b->damageType() : DamageCalculator::damageTypeMask(other);
+  int32_t                  damageType = b!=nullptr ? b->damageType() : DamageCalculator::damageTypeMask(other);
 
   if(isSpell) {
     auto& spl  = owner.script().spellDesc(splId);
@@ -3166,7 +3166,7 @@ void Npc::commitSpell() {
         }
 
     auto& b = owner.shootSpell(*active, *this, currentTarget);
-    b.setDamage(dmg);
+    b.setDamage(dmg, spl.damage_type);
     b.setOrigin(this);
     b.setTarget(nullptr);
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
@@ -4074,7 +4074,7 @@ bool Npc::shootBow(Interactive* focOverride) {
 
   invent.delItem(size_t(munition),1,*this);
   b.setOrigin(this);
-  b.setDamage(DamageCalculator::rangeDamageValue(*this));
+  b.setDamage(DamageCalculator::rangeDamageValue(*this), DamageCalculator::damageTypeMask(*this));
 
   auto rgn = currentRangedWeapon();
   if(Gothic::inst().version().game==1) {

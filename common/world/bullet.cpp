@@ -35,7 +35,7 @@ Bullet::Bullet(World& owner, const Item& itm, const Vec3& pos)
 Bullet::Bullet(World& owner, const VisualFx& vfx, const Vec3& pos)
   :wrld(&owner), material(ItemMaterial::MAT_COUNT) {
   obj = wrld->physic()->bulletObj(this);
-  obj->setMagic();
+  obj->setEffect();
   setView(Effect(vfx, owner, pos, SpellFxKey::Cast));
   setPosition(pos);
   }
@@ -83,7 +83,7 @@ bool Bullet::isSpell() const {
   }
 
 bool Bullet::isEffect() const {
-  return obj->isMagic() && !obj->isSpell();
+  return obj->isEffect();
   }
 
 int32_t Bullet::spellId() const {
@@ -101,14 +101,6 @@ Npc *Bullet::origin() const {
 
 void Bullet::setTarget(const Npc* n) {
   vfx.setTarget(n);
-  }
-
-int32_t Bullet::damageType() const {
-  int32_t ret = 0;
-  for(size_t i = 0; i < zenkit::DamageType::NUM; ++i)
-    if(dmg.val[i] != 0)
-      ret |= (1 << i);
-  return ret;
   }
 
 ItemMaterial Bullet::itemMaterial() const {

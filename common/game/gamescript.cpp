@@ -1655,7 +1655,8 @@ void GameScript::wld_playeffect(std::string_view visual, std::shared_ptr<zenkit:
   if(aiProcessPolicy>=NpcProcessPolicy::AiFar2)
     return;
 
-  if(isProjectile==0 && (damageType!=0 || damage!=0 || effectLevel!=0)) {
+  // TODO: effectLevel
+  if(isProjectile==0 && (damageType!=0 || damage!=0)) {
     // TODO
     Log::i("effect not implemented [",visual.data(),"]");
     return;
@@ -1678,7 +1679,7 @@ void GameScript::wld_playeffect(std::string_view visual, std::shared_ptr<zenkit:
       if((damageType & (1 << i)) != 0)
         dmg[i] = damage;
     auto& b = world().shootEffect(*vfx, *srcNpc, dstNpc);
-    b.setDamage(dmg);
+    b.setDamage(dmg, damageType);
     b.setOrigin(srcNpc);
     b.setTarget(nullptr);
     return;

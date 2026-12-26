@@ -194,7 +194,7 @@ class DynamicWorld final {
         BulletBody(BulletBody&&);
 
         void  setSpellId(int spl);
-        void  setMagic(); // no gravity, stops at walls: spells and effects from Wld_PlayEffect
+        void  setEffect();
         void  setTargetRange(float tgRange);
 
         void  move(const Tempest::Vec3& to);
@@ -209,7 +209,7 @@ class DynamicWorld final {
         Tempest::Vec3       direction()   const { return dir; }
         Tempest::Matrix4x4  matrix()      const;
         bool                isSpell()     const { return spl!=std::numeric_limits<int>::max(); }
-        bool                isMagic()     const { return magic || isSpell(); }
+        bool                isEffect()    const { return effect; }
         int                 spellId()     const { return spl; }
 
         void                addHit() { hitCnt++; }
@@ -226,7 +226,7 @@ class DynamicWorld final {
         float               dirL=0.f;
         float               totalL=0.f;
         int                 spl=std::numeric_limits<int>::max();
-        bool                magic   = false;
+        bool                effect  = false;
         int                 hitCnt  = 0;
         float               tgRange = 0;
 

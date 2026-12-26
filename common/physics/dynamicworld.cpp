@@ -922,7 +922,7 @@ DynamicWorld::BBoxBody DynamicWorld::bboxObj(BBoxCallback* cb, const Tempest::Ve
 
 void DynamicWorld::moveBullet(BulletBody &b, const Tempest::Vec3& dir, uint64_t dt) {
   const float dtF     = float(dt);
-  const bool  isSpell = b.isMagic();
+  const bool  isSpell = b.isSpell() || b.isEffect();
 
   auto  pos = b.pos;
   auto  to  = pos + dir*dtF - Tempest::Vec3(0,(isSpell ? 0 : gravity*dtF*dtF),0);
@@ -1387,7 +1387,7 @@ DynamicWorld::BulletBody::BulletBody(DynamicWorld* wrld, DynamicWorld::BulletCal
 
 DynamicWorld::BulletBody::BulletBody(DynamicWorld::BulletBody&& other)
   : pos(other.pos), lastPos(other.lastPos),
-    dir(other.dir), dirL(other.dirL), totalL(other.totalL), spl(other.spl), magic(other.magic){
+    dir(other.dir), dirL(other.dirL), totalL(other.totalL), spl(other.spl), effect(other.effect){
   std::swap(owner,other.owner);
   std::swap(cb,other.cb);
   }
@@ -1396,8 +1396,8 @@ void DynamicWorld::BulletBody::setSpellId(int s) {
   spl = s;
   }
 
-void DynamicWorld::BulletBody::setMagic() {
-  magic = true;
+void DynamicWorld::BulletBody::setEffect() {
+  effect = true;
   }
 
 void DynamicWorld::BulletBody::setTargetRange(float t) {

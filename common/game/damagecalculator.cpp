@@ -59,7 +59,7 @@ DamageCalculator::Val DamageCalculator::damageFall(Npc& npc, float speed) {
 
 DamageCalculator::Val DamageCalculator::rangeDamage(Npc& nsrc, Npc& nother, const Bullet& b, const CollideMask bMsk) {
   float dist       = b.pathLength();
-  bool  noHit      = dist>float(MaxMagRange);
+  bool  noHit      = dist>float(MaxMagRange) && !b.isEffect(); // Wld_PlayEffect has no focus range
   bool  invincible = !checkDamageMask(nsrc,nother,&b);
   auto  dmg        = b.damage();
 

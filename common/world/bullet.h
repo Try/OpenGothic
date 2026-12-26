@@ -48,9 +48,9 @@ class Bullet final : public DynamicWorld::BulletCallback {
     Flg      flags()     const { return flg;  }
     ItemMaterial itemMaterial() const;
 
-    auto     damage() const -> const DamageCalculator::Damage& { return dmg; }
-    int32_t      damageType() const;
-    void     setDamage(DamageCalculator::Damage d) { dmg=d; }
+    auto     damage()     const -> const DamageCalculator::Damage& { return dmg; }
+    int32_t  damageType() const { return dmgType; }
+    void     setDamage(DamageCalculator::Damage d, int32_t type) { dmg=d; dmgType=type; }
 
     float    critChance() const { return critCh; }
     void     setCritChance(float v) { critCh=v; }
@@ -74,6 +74,7 @@ class Bullet final : public DynamicWorld::BulletCallback {
     Npc*                      ow=nullptr;
 
     DamageCalculator::Damage  dmg        = {};
+    int32_t                   dmgType    = 0;
     float                     hitCh      = 1.f;
     float                     critCh     = 0.f;
 
