@@ -14,17 +14,16 @@ class Landscape final {
     struct Mesh final {
       explicit Mesh(const PackedMesh& wmesh);
 
-      StaticMesh                       mesh;
-      std::vector<PackedMesh::Cluster> meshletBounds;
-      Tempest::StorageBuffer           meshletDesc;
-      Tempest::StorageBuffer           bvhNodes;
+      StaticMesh                        mesh;
+      std::vector<PackedMesh::Cluster>  meshletBounds;
+      std::vector<uint32_t>             bvhData;
+      std::vector<PackedMesh::ClasRoot> bvhCLASRoot;
+      Tempest::StorageBuffer            meshletDesc;
       };
 
     Landscape(VisualObjects& visual, std::unique_ptr<Mesh> mesh);
 
     auto takeMesh() -> std::unique_ptr<Mesh>;
-
-    const Tempest::StorageBuffer& bvh()   const { return data->bvhNodes; }
 
   private:
     using Item = VisualObjects::Item;

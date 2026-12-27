@@ -124,10 +124,8 @@ void MoveTrigger::setView(MeshObjects::Mesh &&m) {
   view = std::move(m);
   }
 
-void MoveTrigger::emitSound(std::string_view snd,bool freeSlot) const {
-  auto p   = position();
-  auto sfx = ::Sound(world,::Sound::T_Regular,snd,p,0,freeSlot);
-  sfx.play();
+void MoveTrigger::emitSound(std::string_view snd, bool freeSlot) const {
+  world.addSound(WorldSound::T_Regular, snd, position(), 0, freeSlot);
   }
 
 void MoveTrigger::invalidateView() {
@@ -243,10 +241,7 @@ void MoveTrigger::preProcessTrigger(State prev) {
   }
 
 void MoveTrigger::postProcessTrigger() {
-  if(!target.empty()) {
-    TriggerEvent e(target,vobName,TriggerEvent::T_Trigger);
-    world.triggerEvent(e);
-    }
+  AbstractTrigger::onTrigger(TriggerEvent());
   if(state==Open)
     emitSound(sfxOpenEnd);
   if(state==Close)

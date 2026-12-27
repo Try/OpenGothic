@@ -1,54 +1,6 @@
 #include "sound.h"
 
-#include "world/world.h"
-#include "utils/fileext.h"
-#include "gothic.h"
-
 Sound::Sound() {
-  }
-
-Sound::Sound(World& world, Sound::Type type, std::string_view s, const Tempest::Vec3& pos, float range, bool freeSlot) {
-  if(range<=0.f)
-    range = 3500.f;
-
-  auto& owner = *world.sound();
-  if(!owner.isInListenerRange(pos,range))
-    return;
-
-  const auto cname = std::string(s);
-  if(freeSlot) {
-    std::lock_guard<std::mutex> guard(owner.sync);
-    auto slot = owner.freeSlot.find(cname);
-    if(slot!=owner.freeSlot.end() && !slot->second->eff.isFinished())
-      return;
-    }
-
-  SoundFx* snd = nullptr;
-  if(FileExt::hasExt(s,"WAV"))
-    snd = Gothic::inst().loadSoundWavFx(s); else
-    snd = Gothic::inst().loadSoundFx(s);
-
-  if(snd==nullptr)
-    return;
-
-  *this = owner.implAddSound(*snd,pos,range);
-  if(isEmpty())
-    return;
-
-  std::lock_guard<std::mutex> guard(owner.sync);
-  owner.initSlot(*val);
-  switch(type) {
-    case T_Regular:{
-      if(freeSlot)
-        owner.freeSlot[cname] = val; else
-        owner.effect.emplace_back(val);
-      break;
-      }
-    case T_3D:{
-      owner.effect3d.emplace_back(val);
-      break;
-      }
-    }
   }
 
 Sound::Sound(Sound&& other)

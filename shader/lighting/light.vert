@@ -3,6 +3,7 @@
 #extension GL_ARB_separate_shader_objects : enable
 #extension GL_GOOGLE_include_directive    : enable
 
+#include "common.glsl"
 #include "scene.glsl"
 
 out gl_PerVertex {
@@ -25,18 +26,6 @@ layout(location = 0) out vec4 cenPosition;
 layout(location = 1) out vec3 color;
 layout(location = 2) out flat uint lightId;
 
-vec3 v[] = {
-  {-1,-1,-1},
-  { 1,-1,-1},
-  { 1, 1,-1},
-  {-1, 1,-1},
-
-  {-1,-1, 1},
-  { 1,-1, 1},
-  { 1, 1, 1},
-  {-1, 1, 1},
-  };
-
 bool testFrustrum(in vec3 at, in float R){
   for(int i=0; i<6; i++) {
     if(dot(scene.frustrum[i],vec4(at,1.0))<-R)
@@ -58,7 +47,7 @@ void main(void) {
 
   int neg = 0;
   for(int i=0;i<8;++i) {
-    vec3 at  = light.pos + v[i]*light.range;
+    vec3 at  = light.pos + cubeCorner(uint(i))*light.range;
     vec4 pos = scene.viewProject*vec4(at,1.0);
 
     if(pos.z<0.0)
@@ -67,7 +56,7 @@ void main(void) {
     // TODO: list of fsq lights
     }
 
-  const vec3 inPos = v[gl_VertexIndex];
+  const vec3 inPos = cubeCorner(uint(gl_VertexIndex));
   vec4 pos = vec4(0);
   if(neg>0 && neg<8) {
     // transform close lights into FSQ

@@ -4,6 +4,8 @@
 #include <mutex>
 #include <condition_variable>
 
+#include <Tempest/StorageBuffer>
+
 #include "graphics/meshobjects.h"
 #include "graphics/sceneglobals.h"
 #include "graphics/visualobjects.h"
@@ -27,8 +29,8 @@ class DataWorker {
     void commit(ProjectItem& out, std::function<void ()> func);
     void implUnloadAll();
 
-    auto createPreview(const MeshObjects::Mesh& mesh, const Tempest::Vec3* bbox) -> std::shared_ptr<Tempest::Texture2d>;
-    auto createPreview(const Tempest::Vec3& rot, const MeshObjects::Mesh& mesh, const Tempest::Vec3* bbox) -> std::shared_ptr<Tempest::Texture2d>;
+    auto createPreview(const ProtoMesh& proto) -> std::shared_ptr<Tempest::Texture2d>;
+    auto createPreview(const Tempest::Vec3& rot, const ProtoMesh& proto) -> std::shared_ptr<Tempest::Texture2d>;
 
     std::thread              th;
 
@@ -39,8 +41,10 @@ class DataWorker {
     bool                     isExit = false;
 
     struct {
-      SceneGlobals     scene;
-      VisualObjects    visual   = {scene, std::pair<Tempest::Vec3,Tempest::Vec3>()};
-      MeshObjects      itmGroup = {visual};
+      SceneGlobals           scene;
+      VisualObjects          visual   = {scene, std::pair<Tempest::Vec3,Tempest::Vec3>()};
+      MeshObjects            itmGroup = {visual};
+      Tempest::StorageBuffer bones;
+      Tempest::ZBuffer       depth;
       } render;
   };

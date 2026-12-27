@@ -164,7 +164,7 @@ bool CollisionWorld::hasCollision(btRigidBody& it, Tempest::Vec3& normal, Intera
       norm.z += p.m_normalWorldOnB.z();
       ++count;
       auto obj = proxy1->getCollisionObject();
-      if(obj->getUserIndex()==DynamicWorld::C_Object) {
+      if(obj->getUserIndex()==DynamicWorld::C_Object || obj->getUserIndex()==DynamicWorld::C_Movable) {
         vob = reinterpret_cast<Interactive*>(obj->getUserPointer());
         }
       return 0;
@@ -243,8 +243,11 @@ std::unique_ptr<CollisionWorld::DynamicBody> CollisionWorld::addDynamicBody(btCo
 
 void CollisionWorld::rayCast(const Tempest::Vec3& b, const Tempest::Vec3& e, btCollisionWorld::RayResultCallback& cb) {
   btVector3 s = toMeters(b), f = toMeters(e);
-  if(s==f)
-    return;
+
+  btVector3 rayDir = (f - s);
+  if(rayDir.fuzzyZero())
+    return; // assertion in bullet
+
   this->rayTest(s,f,cb);
   }
 

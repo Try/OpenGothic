@@ -66,7 +66,7 @@ vec2 interpolateUV(vec3 bc, float a, float b, float c) {
   }
 
 float sampleAlpha(const uint bucketId, vec2 uv, float lodBias) {
-  return textureLod(sampler2D(textureMain[bucketId], samplerMain), uv, lodBias).a;
+  return textureLod(sampler2D(textureMain[nonuniformEXT(bucketId)], samplerMain), uv, lodBias).a;
   }
 
 vec3 rayTriangleTest(const vec3 raydir, const vec3 v0, const vec3 e1, const vec3 e2) {
@@ -114,9 +114,13 @@ void rayBboxses(const vec3 ray, bool activeRay) {
     }
   barrier();
 
+  uvec4 iaabb;
   if(laneID<planeBbox.length()) {
-    const uint  face  = laneID;
-    const uvec4 iaabb = planeBbox[face];
+    iaabb = planeBbox[laneID];
+    }
+  barrier();
+
+  if(laneID<planeBbox.length()) {
     if(iaabb.x>=iaabb.z || iaabb.y>=iaabb.w) {
       // degenerated bbox
       return;
@@ -292,13 +296,6 @@ void resolveLight(uint ptr, const float lightPower) {
   }
 
 void processAll(const uint tilePtr, const bool valid) {
-  if((tilePtr&BIN_BAD_BIT)!=0) {
-    // error - emit 4x4 grid to display
-    ivec2 tile = fragCoord/4;
-    lightTotal = (tile.x+tile.y)%2==0 ? vec3(0,0,1) : vec3(0);
-    return;
-    }
-
   if(tilePtr==NULL) {
     return;
     }
@@ -312,7 +309,7 @@ void processAll(const uint tilePtr, const bool valid) {
   setupLight(tilePtr, wpos, normal, lightPower);
   barrier();
 
-  uint  numPrimitives = pos.data[tilePtr + 4] & 0xFFFF;
+  uint  numPrimitives = pos.data[tilePtr + 4];
   uint  chunkPtr      = tilePtr + 5;
 
   for(uint s=0;;) {
@@ -329,7 +326,7 @@ void processAll(const uint tilePtr, const bool valid) {
       setupLight(nextPtr, wpos, normal, lightPower);
       barrier();
 
-      numPrimitives = pos.data[nextPtr + 4] & 0xFFFF;
+      numPrimitives = pos.data[nextPtr + 4];
       chunkPtr      = nextPtr + 5;
       s             = 0;
       continue;

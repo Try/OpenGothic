@@ -2,6 +2,7 @@
 
 #include <Tempest/Button>
 #include <Tempest/Painter>
+#include <Tempest/TextModel>
 #include <Tempest/WidgetState>
 
 #include "assets.h"
@@ -94,6 +95,33 @@ void UiStyle::draw(Painter& p, Button* w, Style::Element e,
   p.translate(-r.x,-r.y);
   p.setBrush(brush);
   p.setPen(pen);
+  }
+
+void UiStyle::draw(Painter& p, const TextModel& text, TextElement e,
+                   const WidgetState& st, const Rect& r, const Extra& extra) const {
+  if(e!=TE_ButtonTitle || !st.disabled || text.isEmpty()) {
+    Style::draw(p, text, e, st, r, extra);
+    return;
+    }
+
+  const auto& margin = extra.margin;
+  const auto& icon   = iconSprite(extra.icon, st, r);
+  const auto  size   = text.wrapSize();
+  const auto  clip   = p.scissor();
+  const int   width  = std::max(0, r.w - margin.xMargin());
+  int         x      = r.x + margin.left;
+  p.setScissor(clip.intersected(Rect(x, r.y, width, r.h)));
+
+  if(icon.size().isEmpty()) {
+    x += (r.w - size.w - margin.xMargin()) / 2;
+    } else {
+    p.setBrush(icon);
+    p.drawRect(x, r.y + (r.h - icon.h()) / 2, icon.w(), icon.h());
+    x += icon.w() + extra.spacing;
+    }
+
+  text.paint(p, Color(0.65f), x, r.y + (r.h + size.h) / 2);
+  p.setScissor(clip);
   }
 
 void UiStyle::draw(Painter& p, AbstractTextInput*, Style::Element /*e*/, const WidgetState& /*st*/, const Rect& r, const Style::Extra& /*extra*/) const {

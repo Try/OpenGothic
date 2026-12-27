@@ -21,6 +21,24 @@ static bool hasBindless() {
   return false;
   }
 
+static ShadowMethod supportedShadowMethods() {
+  ShadowMethod ret = ShadowMethod::ShadowMap;
+  if(Shaders::isVsmSupported())
+    ret = ret | ShadowMethod::VirtualShadowMap;
+  if(Shaders::isRtsmSupported())
+    ret = ret | ShadowMethod::SoftwareRayTracing;
+  return ret;
+  }
+
+static ShadowMethod preferredShadowMethods() {
+  auto& gpu = Resources::device().properties();
+
+  ShadowMethod ret = ShadowMethod::ShadowMap;
+  if(gpu.type == DeviceType::Discrete && gpu.meshlets.meshShader && gpu.raytracing.rayQuery)
+    ret = ret | ShadowMethod::SoftwareRayTracing;
+  return ret;
+  }
+
 Shaders* Shaders::instance = nullptr;
 
 Shaders::Shaders() {
@@ -63,12 +81,20 @@ void Shaders::setupOptions() {
   opts.doRtScene        = gpu.raytracing.rayQuery && CommandLine::inst().isRayQuery();
   opts.doRayQuery       = opts.doRtScene && opts.doBindless;
   opts.doMeshShading    = gpu.meshlets.meshShader && CommandLine::inst().isMeshShading();
-  opts.doSoftwareShadow = Shaders::isRtsmSupported() && CommandLine::inst().isSoftwareShadow();
-  opts.doVirtualShadow  = Shaders::isVsmSupported()  && CommandLine::inst().isVirtualShadow();
-  opts.doGi             = opts.doRayQuery ? CommandLine::inst().isRtGi() : GiMethod::None;
+  const auto gi         = CommandLine::inst().isRtGi();
+  opts.doGi             = (opts.doRayQuery || gi==GiMethod::Microrendering) ? gi : GiMethod::None;
   opts.aaPreset         = CommandLine::inst().aaPreset();
 
-  opts.doSoftwareRT     = false;
+  const auto available = supportedShadowMethods() & ~CommandLine::inst().isShadowsDisabled();
+  const auto enabled   = CommandLine::inst().isShadowsEnabled() & available;
+  const auto useShadow = bool(enabled) ? enabled : preferredShadowMethods() & available;
+
+  if(bool(useShadow & ShadowMethod::SoftwareRayTracing))
+    opts.doShadows = ShadowMethod::SoftwareRayTracing;
+  else if(bool(useShadow & ShadowMethod::VirtualShadowMap))
+    opts.doShadows = ShadowMethod::VirtualShadowMap;
+  else
+    opts.doShadows = ShadowMethod::ShadowMap;
   }
 
 void Shaders::compileKeyShaders() {
@@ -104,6 +130,7 @@ void Shaders::compileShaders() noexcept {
   ambientLight       = ambientLightShader("ambient_light");
   ambientLightSsao   = ambientLightShader("ambient_light_ssao");
   ambientLightSurf   = ambientLightShader("ambient_light_surf");
+  drawDbgNumber      = postEffect("draw_dbg_number", RenderState::ZTestMode::Always);
 
   irradiance         = computeShader("irradiance.comp.sprv");
   cloudsLut          = computeShader("clouds_lut.comp.sprv");
@@ -204,29 +231,6 @@ void Shaders::compileShaders() noexcept {
     cmaa2DeferredColorApply2x2 = device.pipeline(Tempest::Points,RenderState(),vs,fs);
   }
 
-  {
-    RenderState state;
-    auto sh = GothicShader::get("gizmo.vert.sprv");
-    auto vs = device.shader(sh.data,sh.len);
-    sh = GothicShader::get("gizmo.frag.sprv");
-    auto fs = device.shader(sh.data,sh.len);
-    gizmo = device.pipeline(Triangles,state,vs,fs);
-  }
-  {
-    RenderState state;
-    state.setZTestMode    (RenderState::ZTestMode::Less);
-    state.setZWriteEnabled(true);
-    state.setBlendSource  (RenderState::BlendMode::SrcAlpha);
-    state.setBlendDest    (RenderState::BlendMode::OneMinusSrcAlpha);
-    state.setCullFaceMode (RenderState::CullMode::Front);
-
-    auto sh = GothicShader::get("light_imposter.vert.sprv");
-    auto vs = device.shader(sh.data,sh.len);
-    sh = GothicShader::get("light_imposter.frag.sprv");
-    auto fs = device.shader(sh.data,sh.len);
-    lightImposter = device.pipeline(Triangles,state,vs,fs);
-  }
-
   hiZPot  = computeShader("hiz_pot.comp.sprv");
   hiZMip  = computeShader("hiz_mip.comp.sprv");
 
@@ -248,6 +252,42 @@ void Shaders::compileShaders() noexcept {
     sh      = GothicShader::get(string_frm("pathtrace",".frag.sprv"));
     auto fs = device.shader(sh.data,sh.len);
     rtPathtrace = device.pipeline(Triangles,state,vs,fs);
+    }
+
+  if(isGi3Supported()) {
+    swrtDbg = postEffect("triangle_uv", "swrt_dbg", RenderState::ZTestMode::NoEqual);
+    RenderState state;
+    state.setCullFaceMode(RenderState::CullMode::NoCull);
+    state.setZTestMode(RenderState::ZTestMode::Less);
+
+    const auto vert = GothicShader::get("microrendering_probe_dbg.vert.sprv");
+    const auto frag = GothicShader::get("microrendering_probe_dbg.frag.sprv");
+    microrendering.probeDbg =
+        device.pipeline(Triangles, state, device.shader(vert.data, vert.len), device.shader(frag.data, frag.len));
+    microrendering.pickPoint = computeShader("microrendering_pick_point.comp.sprv");
+    microrendering.interpolateDbg = computeShader("microrendering_interpolate_dbg.comp.sprv");
+    microrendering.pointDbgLinks =
+        postEffect("microrendering_point_dbg_links", "microrendering_point_dbg_links", RenderState::ZTestMode::Always);
+
+    microrendering.init          = computeShader("microrendering_init.comp.sprv");
+    microrendering.request       = computeShader("microrendering_request.comp.sprv");
+    microrendering.requestPoints = computeShader("microrendering_request_points.comp.sprv");
+    microrendering.votePoints    = computeShader("microrendering_vote_points.comp.sprv");
+    microrendering.allocPoints   = computeShader("microrendering_alloc_points.comp.sprv");
+    microrendering.interpolate   = computeShader("microrendering_interpolate.comp.sprv");
+    microrendering.alloc         = computeShader("microrendering_alloc.comp.sprv");
+    microrendering.freeList      = computeShader("microrendering_free_list.comp.sprv");
+    microrendering.newProbes     = computeShader("microrendering_new.comp.sprv");
+    microrendering.clearHash     = computeShader("microrendering_clear_hash.comp.sprv");
+    microrendering.hash          = computeShader("microrendering_probe_hash.comp.sprv");
+
+    microrendering.raycast   = computeShader("microrendering_raycast.comp.sprv");
+
+    microrendering.lighting     = computeShader("microrendering_lighting.comp.sprv");
+    microrendering.lightingHq   = computeShader("microrendering_lighting_hq.comp.sprv");
+    microrendering.lightingTask = computeShader("microrendering_lighting_task.comp.sprv");
+
+    microrendering.finalGather = ambientLightShader("microrendering_final_gather");
     }
 
   if(isGi1Supported()) {
@@ -365,7 +405,7 @@ void Shaders::compileShaders() noexcept {
 
     rtsmClear       = computeShader("rtsm_clear.comp.sprv");
     rtsmPages       = computeShader("rtsm_mark_pages.comp.sprv");
-    rtsmFogPages    = computeShader("rtsm_mark_fog_pages.comp.sprv");
+    // rtsmFogPages = computeShader("rtsm_mark_fog_pages.comp.sprv");
     rtsmHiZ         = computeShader("rtsm_hiz_pages.comp.sprv");
 
     rtsmCulling     = computeShader("rtsm_culling.comp.sprv");
@@ -389,7 +429,7 @@ void Shaders::compileShaders() noexcept {
     rtsmPrimOmni     = computeShader("rtsm_omni_primitive.comp.sprv");
     rtsmRasterOmni   = computeShader("rtsm_omni_raster.comp.sprv");
 
-    rtsmRendering    = computeShader("rtsm_rendering.comp.sprv");
+    // rtsmRendering = computeShader("rtsm_rendering.comp.sprv");
     rtsmRenderingOmni= computeShader("rtsm_omni_rendering.comp.sprv");
     rtsmDbg          = postEffect("rtsm_dbg", RenderState::ZTestMode::Always);
     }
@@ -423,6 +463,10 @@ void Shaders::compileShaders() noexcept {
     sh = GothicShader::get("item.frag.sprv");
     auto fs = device.shader(sh.data,sh.len);
     inventory = device.pipeline(Triangles,state,vs,fs);
+
+    sh = GothicShader::get("item_skinned.vert.sprv");
+    vs = device.shader(sh.data,sh.len);
+    inventorySkinned = device.pipeline(Triangles,state,vs,fs);
   }
   }
 
@@ -475,6 +519,11 @@ bool Shaders::isGi2Supported() {
   if(!gpu.hasStorageFormat(RGBA16F))
     return false;
   return true;
+  }
+
+bool Shaders::isGi3Supported() {
+  auto& gpu = Resources::device().properties();
+  return gpu.compute.maxInvocations >= 256 && gpu.hasStorageFormat(R32U) && gpu.hasStorageFormat(RGBA8);
   }
 
 const RenderPipeline* Shaders::materialPipeline(const Material& mat, DrawCommands::Type t, PipelineType pt, bool bl) const {

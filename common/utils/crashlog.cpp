@@ -26,12 +26,44 @@
 #include <cxxabi.h>   // __cxa_demangle
 #endif
 
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#endif
+
+#if defined(__IOS__)
+#include <os/proc.h>
+#endif
+
 #if defined(__WINDOWS__)
 #include <dbg/frames.hpp>
 #include <dbg/symbols.hpp>
 #endif
 
 static char gpuName[64]="?";
+
+#if defined(__IOS__) || defined(__OSX__)
+static void writeRamFootprint(std::ostream& console, std::ostream& file) {
+  task_vm_info_data_t    memory = {};
+  mach_msg_type_number_t count = TASK_VM_INFO_REV1_COUNT;
+  const kern_return_t    status =
+      task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&memory), &count);
+  if(status == KERN_SUCCESS && count >= TASK_VM_INFO_REV1_COUNT) {
+    for(auto* out : {&console, &file})
+      *out << "App memory footprint: " << memory.phys_footprint << " bytes" << std::endl;
+    }
+  }
+#endif
+
+static void writeRamInfo([[maybe_unused]] std::ostream& console, [[maybe_unused]] std::ostream& file) {
+#if defined(__IOS__)
+  const auto memoryRemaining = os_proc_available_memory();
+  for(auto* out : {&console, &file})
+    *out << "App memory headroom: " << memoryRemaining << " bytes" << std::endl;
+  writeRamFootprint(console, file);
+#elif defined(__OSX__)
+  writeRamFootprint(console, file);
+#endif
+  }
 
 #ifdef __WINDOWS__
 #include <windows.h>
@@ -134,8 +166,15 @@ void CrashLog::dumpStack(const char *sig, const char *extGpuLog) {
     sig = "SIGSEGV";
 
   std::cout.setf(std::ios::unitbuf);
-  std::cout << std::endl << "---crashlog(" <<  sig   << ")---" << std::endl;
-  writeSysInfo(std::cout);
+  std::cout << std::endl << "---crashlog(" << sig << ")---" << std::endl;
+  std::cout << "GPU: " << gpuName << std::endl;
+
+  std::ofstream fout("crash.log");
+  fout.setf(std::ios::unitbuf);
+  fout << "---crashlog(" << sig << ")---" << std::endl;
+  fout << "GPU: " << gpuName << std::endl;
+
+  writeRamInfo(std::cout, fout);
   tracebackGpu(std::cout, extGpuLog);
 #if defined(__cpp_lib_stacktrace)
   tracebackStd(std::cout);
@@ -149,10 +188,6 @@ void CrashLog::dumpStack(const char *sig, const char *extGpuLog) {
 #endif
   std::cout << std::endl;
 
-  std::ofstream fout("crash.log");
-  fout.setf(std::ios::unitbuf);
-  fout << "---crashlog(" <<  sig << ")---" << std::endl;
-  writeSysInfo(fout);
   tracebackGpu(fout, extGpuLog);
 #if defined(__cpp_lib_stacktrace)
   tracebackStd(fout);
@@ -250,8 +285,4 @@ void CrashLog::tracebackGpu(std::ostream& out, const char* extGpuLog) {
   out << extGpuLog << std::endl;
   out << "---gpulog end  ---" << std::endl;
   out << std::endl;
-  }
-
-void CrashLog::writeSysInfo(std::ostream &fout) {
-  fout << "GPU: " << gpuName << std::endl;
   }

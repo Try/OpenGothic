@@ -70,6 +70,7 @@ class DynamicWorld final {
       C_Object    = 4,
       C_Ghost     = 5,
       C_Item      = 6,
+      C_Movable   = 7,
       };
 
     enum PtrType {
@@ -173,8 +174,10 @@ class DynamicWorld final {
     struct RayLandResult {
       Tempest::Vec3           v={};
       Tempest::Vec3           n={};
+      Tempest::Vec3           surfaceNormal={};
       zenkit::MaterialGroup   mat    = zenkit::MaterialGroup::UNDEFINED;
       bool                    hasCol = false;
+      bool                    movable     = false; // hit a mover: ground may change while npc stands still
       float                   hitFraction = 0;
 
       const char*             sector = nullptr;
@@ -209,6 +212,7 @@ class DynamicWorld final {
         BulletBody(BulletBody&&);
 
         void  setSpellId(int spl);
+        void  setEffect();
         void  setTargetRange(float tgRange);
 
         void  move(const Tempest::Vec3& to);
@@ -223,6 +227,7 @@ class DynamicWorld final {
         Tempest::Vec3       direction()   const { return dir; }
         Tempest::Matrix4x4  matrix()      const;
         bool                isSpell()     const { return spl!=std::numeric_limits<int>::max(); }
+        bool                isEffect()    const { return effect; }
         int                 spellId()     const { return spl; }
 
         void                addHit() { hitCnt++; }
@@ -239,6 +244,7 @@ class DynamicWorld final {
         float               dirL=0.f;
         float               totalL=0.f;
         int                 spl=std::numeric_limits<int>::max();
+        bool                effect  = false;
         int                 hitCnt  = 0;
         float               tgRange = 0;
 

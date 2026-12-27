@@ -16,20 +16,30 @@ class TriggerEvent;
 class World;
 class Npc;
 class Sound;
-class SoundFx;
 
 class WorldSound final {
   public:
     WorldSound(GameSession& game, World& world);
     ~WorldSound();
 
+    enum SoundType : uint8_t {
+      T_Regular,
+      T_Ambient,
+      T_3D,
+      T_Vob,
+      };
+
     void    setDefaultZone(const zenkit::VZoneMusic& vob);
     void    addZone       (const zenkit::VZoneMusic& vob);
     void    addSound      (const zenkit::VSound&     vob);
 
-    Sound   addDlgSound(std::string_view s, const Tempest::Vec3& pos, float range, uint64_t &timeLen);
+    bool    hasFreeSoundSlot(const std::string& name) const;
 
     void    aiOutput(const Tempest::Vec3& pos, std::string_view outputname);
+    Sound   addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& pos, float range);
+
+    Sound   addSound(SoundType type, const Tempest::Sound& snd, const Tempest::Vec3& pos, float range, bool freeSlot,
+                     std::string_view slot, float volumeMul, bool loop);
 
     void    tick(Npc& player);
     bool    execTriggerEvent(const TriggerEvent& e);
@@ -65,7 +75,6 @@ class WorldSound final {
     void    initSlot(Effect& slot);
     bool    setMusic(std::string_view zone, GameMusic::Tags tags);
 
-    Sound   implAddSound(const SoundFx& s, const Tempest::Vec3& pos, float rangeMax);
     Sound   implAddSound(Tempest::SoundEffect&& s, const Tempest::Vec3& pos, float rangeMax);
 
     GameSession&                            game;
@@ -85,7 +94,7 @@ class WorldSound final {
     std::vector<PEffect>                    effect3d; // snd_play3d
     std::vector<WSound>                     worldEff;
 
-    std::mutex                              sync;
+    mutable std::recursive_mutex sync;
 
     static const float maxDist;
 

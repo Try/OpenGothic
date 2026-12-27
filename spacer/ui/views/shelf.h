@@ -5,6 +5,9 @@
 
 #include "project/projectitem.h"
 
+class Breadcrumb;
+class SearchLine;
+
 class Shelf : public Tempest::Widget {
   public:
     Shelf();
@@ -19,9 +22,11 @@ class Shelf : public Tempest::Widget {
     struct Central;
     struct Box;
     struct Row;
-    struct PathItem;
     struct Delegate;
-    struct PathDelegate;
+    template<class Control>
+    struct LeftClickControl;
+
+    using FolderPath = std::vector<ProjectItem>;
 
     void onItem(Widget*, const ProjectItem& it);
     void resizeEvent(Tempest::SizeEvent&) override;
@@ -31,19 +36,25 @@ class Shelf : public Tempest::Widget {
     void onScroll(int v);
     void setCategory(size_t id);
     void setSubdir(size_t id);
+    void rememberFolder();
+    void navigateHistory(std::vector<FolderPath>& from, std::vector<FolderPath>& to);
+    void updatePath();
     void doLayout();
 
     size_t findRootItem() const;
 
     Tempest::ListView*  category = nullptr;
-    Tempest::ListView*  path     = nullptr;
+    Breadcrumb*         path     = nullptr;
+    SearchLine*         search   = nullptr;
     Widget*             box      = nullptr;
     Central*            cen      = nullptr;
     Tempest::ScrollBar* scroll   = nullptr;
 
     Tempest::Button*    addItm   = nullptr;
 
-    std::vector<ProjectItem> subdir;
+    FolderPath              subdir;
+    std::vector<FolderPath> backHistory;
+    std::vector<FolderPath> forwardHistory;
 
     size_t              categoryId = -1;
     bool                showByType = false;

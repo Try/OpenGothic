@@ -89,6 +89,10 @@ vec3 traverseBVH2(const Ray ray, const float tMax) {
         continue;
         }
       }
+    else if(type==BVH_ObjNode) {
+      node = floatBitsToUint(n.lmin.w);
+      continue;
+      }
     else if(type==BVH_Tri1Node || type==BVH_Tri2Node) {
       bvhIntersectTri(ray, n, type, hit);
 #if defined(ANY_HIT)

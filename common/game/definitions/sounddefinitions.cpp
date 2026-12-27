@@ -18,12 +18,8 @@ SoundDefinitions::SoundDefinitions() {
   });
   }
 
-const zenkit::ISoundEffect& SoundDefinitions::operator[](std::string_view name) const {
-  std::string buf(name); // FIXME
-  auto i = sfx.find(buf);
-  if(i!=sfx.end())
-    return *i->second;
-  static const zenkit::ISoundEffect s {};
-  return s;
+auto SoundDefinitions::find(std::string_view name) const -> const zenkit::ISoundEffect* {
+  auto i = sfx.find(std::string(name));
+  return i == sfx.end() ? nullptr : i->second.get();
   }
 

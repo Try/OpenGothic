@@ -303,6 +303,13 @@ bool Item::isArmor() const {
   return flg & ITM_CAT_ARMOR;
   }
 
+bool Item::isLootable() const {
+  // Gothic I: armour can never be looted, all other items can, even when equipped
+  if(world.version().game==1)
+    return !isArmor();
+  return !isEquipped();
+  }
+
 int32_t Item::spellId() const {
   return hitem->spell;
   }

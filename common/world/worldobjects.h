@@ -13,6 +13,7 @@
 
 class Npc;
 class Item;
+class VisualFx;
 class Vob;
 class StaticObj;
 class Interactive;
@@ -38,11 +39,15 @@ class WorldObjects final {
       };
 
     struct SearchOpt final {
-      SearchOpt()=default;
-      SearchOpt(float rangeMin, float rangeMax, float azi, TargetCollect collectAlgo=TARGET_COLLECT_CASTER, TargetType collectType=TARGET_TYPE_ALL, SearchFlg flags=NoFlg);
+      SearchOpt() = default;
+      SearchOpt(float rangeMin, float rangeMax, float azi, float elevDo, float elevUp,
+                TargetCollect collectAlgo = TARGET_COLLECT_CASTER, TargetType collectType = TARGET_TYPE_ALL,
+                SearchFlg flags = NoFlg);
       float         rangeMin    = 0;
       float         rangeMax    = 0;
       float         azi         = 0;
+      float         elevDo      = -90;
+      float         elevUp      = 90;
       TargetCollect collectAlgo = TARGET_COLLECT_CASTER;
       TargetType    collectType = TARGET_TYPE_ALL;
       SearchFlg     flags       = NoFlg;
@@ -109,6 +114,7 @@ class WorldObjects final {
     void           onItemRemoved(const Item& itm);
 
     Bullet&        shootBullet(const Item &itmId, const Tempest::Vec3& pos, const Tempest::Vec3& dir, float tgRange, float speed);
+    Bullet&        shootBullet(const VisualFx& vfx, const Tempest::Vec3& pos, const Tempest::Vec3& dir, float tgRange, float speed);
 
     void           addInteractive(Interactive*         obj);
     void           addStatic     (StaticObj*           obj);
@@ -156,6 +162,9 @@ class WorldObjects final {
       Effect   eff;
       uint64_t timeUntil = 0;
       };
+
+    template<class T>
+    Bullet&                            implShootBullet(const T& src, const Tempest::Vec3& pos, const Tempest::Vec3& dir, float tgRange, float speed);
 
     World&                             owner;
 

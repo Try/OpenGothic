@@ -10,7 +10,6 @@
 #include "worldstatestorage.h"
 #include "world/objects/npc.h"
 #include "world/world.h"
-#include "sound/soundfx.h"
 #include "serialize.h"
 #include "camera.h"
 #include "gothic.h"
@@ -83,7 +82,9 @@ GameSession::GameSession(std::string file) {
   vm->initDialogs();
   Gothic::inst().setLoadingProgress(70);
 
-  const bool testMode=false;
+  const bool testMode = false;
+  if(!testMode)
+    initScripts(true);
 
   std::string_view hero = testMode ? "PC_ROCKEFELLER" : Gothic::inst().defaultPlayer();
   //std::string_view hero = "PC_ROCKEFELLER";
@@ -107,8 +108,6 @@ GameSession::GameSession(std::string file) {
     wrld->createPlayer(hero);
   wrld->postInit();
 
-  if(!testMode)
-    initScripts(true);
   wrld->triggerOnStart(true);
   cam->reset(wrld->player());
   Gothic::inst().setLoadingProgress(96);
@@ -283,16 +282,6 @@ Tempest::SoundEffect GameSession::loadSound(const Tempest::Sound &raw) {
     }
   }
 
-Tempest::SoundEffect GameSession::loadSound(const SoundFx &fx, bool& looped) {
-  try {
-    return fx.load(sound,looped);
-    }
-  catch(std::bad_alloc&) {
-    Tempest::Log::d("Exceeding OpenAL source limit");
-    return Tempest::SoundEffect();
-    }
-  }
-
 Npc* GameSession::player() {
   if(wrld)
     return wrld->player();
@@ -402,6 +391,8 @@ auto GameSession::implChangeWorld(std::unique_ptr<GameSession>&& game,
     wrld->load(fin);
     }
 
+  initScripts(wss.isEmpty());
+
   if(1) {
     // put hero to world
     hdata.putToWorld(*game->wrld,wayPoint);
@@ -409,7 +400,6 @@ auto GameSession::implChangeWorld(std::unique_ptr<GameSession>&& game,
   if(auto hero = wrld->player())
     vm->setInstanceNPC("HERO",*hero);
 
-  initScripts(wss.isEmpty());
   wrld->triggerOnStart(wss.isEmpty());
 
   for(auto& i:visitedWorlds)
@@ -446,21 +436,27 @@ void GameSession::dialogExec(const GameScript::DlgChoice &dlg, Npc& player, Npc&
   }
 
 std::string_view GameSession::messageFromSvm(std::string_view id, int voice) const {
-  if(!wrld)
+  if(!vm)
     return "";
   return vm->messageFromSvm(id,voice);
   }
 
 std::string_view GameSession::messageByName(std::string_view id) const {
-  if(!wrld)
+  if(!vm)
     return "";
   return vm->messageByName(id);
   }
 
 uint32_t GameSession::messageTime(std::string_view id) const {
-  if(!wrld)
+  if(!vm)
     return 0;
   return vm->messageTime(id);
+  }
+
+auto GameSession::messageSound(std::string_view id, bool sync) const -> std::shared_ptr<const Tempest::Sound> {
+  if(!vm)
+    return std::make_shared<Tempest::Sound>();
+  return vm->messageSound(id,sync);
   }
 
 AiOuputPipe *GameSession::openDlgOuput(Npc &player, Npc &npc) {

@@ -54,7 +54,7 @@ void storeHiZ() {
 
     uint  v   = atomicMin(pageHiZ[id], cur);
     if((v&0xFFFF0000)!=(cur&0xFFFF0000))
-      storeHiZValue(v);
+      storeHiZValue(max(v, cur)); // Spill the larger value while the smaller one stays cached.
     }
   barrier();
 

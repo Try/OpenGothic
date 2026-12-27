@@ -25,14 +25,13 @@ class Shaders {
       };
 
     struct Options {
-      bool     doBindless        = false;
-      bool     doRtScene         = false;
-      bool     doRayQuery        = false;
-      bool     doMeshShading     = false;
-      bool     doVirtualShadow   = false;
-      bool     doSoftwareShadow  = false;
-      GiMethod doGi              = GiMethod::None;
-      uint32_t aaPreset          = 0;
+      bool         doBindless    = false;
+      bool         doRtScene     = false;
+      bool         doRayQuery    = false;
+      bool         doMeshShading = false;
+      ShadowMethod doShadows     = ShadowMethod::ShadowMap;
+      GiMethod     doGi          = GiMethod::None;
+      uint32_t     aaPreset      = 0;
 
       bool     doSoftwareRT      = false;
       uint32_t swRenderingPreset = 0;
@@ -46,10 +45,12 @@ class Shaders {
     static bool isLightsTreeSupported();
     static bool isGi1Supported();
     static bool isGi2Supported();
+    static bool isGi3Supported();
 
     Tempest::RenderPipeline  lights, lightsRq, lightsVsm;
     Tempest::RenderPipeline  directLight,  directLightSh, directLightRq;
     Tempest::RenderPipeline  ambientLight, ambientLightSsao, ambientLightSurf;
+    Tempest::RenderPipeline  drawDbgNumber;
 
     Tempest::ComputePipeline copyBuf;
     Tempest::ComputePipeline copyImg;
@@ -84,9 +85,6 @@ class Shaders {
     Tempest::ComputePipeline cmaa2ProcessCandidates;
     Tempest::RenderPipeline  cmaa2DeferredColorApply2x2;
 
-    // HUD
-    Tempest::RenderPipeline  gizmo, lightImposter;
-
     // HiZ
     Tempest::ComputePipeline hiZPot, hiZMip;
 
@@ -96,6 +94,7 @@ class Shaders {
 
     // RT/RQ
     Tempest::RenderPipeline  rtDbg;
+    Tempest::RenderPipeline  swrtDbg;
     Tempest::RenderPipeline  rtPathtrace;
     Tempest::RenderPipeline  hashDbg;
 
@@ -105,6 +104,16 @@ class Shaders {
     Tempest::ComputePipeline probeVote, probePrune, probeAlocation;
     Tempest::ComputePipeline probeTrace, probeLighting;
     Tempest::RenderPipeline  probeAmbient;
+
+    struct {
+      Tempest::ComputePipeline init, requestPoints, votePoints, allocPoints, interpolate;
+      Tempest::ComputePipeline request, alloc, freeList, newProbes, clearHash, hash;
+      Tempest::ComputePipeline raycast;
+      Tempest::ComputePipeline lightingTask, lighting, lightingHq;
+
+      Tempest::ComputePipeline pickPoint, interpolateDbg;
+      Tempest::RenderPipeline  probeDbg, pointDbgLinks, finalGather;
+      } microrendering;
 
     // GI-Surf
     Tempest::RenderPipeline  surfDbg;
@@ -162,6 +171,7 @@ class Shaders {
 
     // Inventory
     Tempest::RenderPipeline  inventory;
+    Tempest::RenderPipeline  inventorySkinned;
 
     const Tempest::RenderPipeline* materialPipeline(const Material& desc, DrawCommands::Type t, PipelineType pt, bool bindless) const;
 
@@ -193,4 +203,4 @@ class Shaders {
 
     std::future<void>        deferredCompilation;
     mutable std::list<Entry> materials;
-  };
+    };

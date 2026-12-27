@@ -64,36 +64,27 @@ void DragDrop::begin(MouseEvent &e, Tempest::Widget& w) {
   }
 
 void DragDrop::drag(MouseEvent& e) {
-  switch(state) {
-    case Idle: return;
-    case PreDrag: {
-      Point diff = e.pos()-dpos;
-      if(diff.length()>15){
-        state=Drag;
-        Point pos = drItem->mapToRoot(e.pos());
+  if(state==Idle)
+    return;
+  if(state==PreDrag && (e.pos()-dpos).length()<=15)
+    return;
 
-        overlay->addWidget(drItem);
-        drItem->setPosition(pos-dpos);
-        }
-      break;
-      }
-    case Drag: {
-      Point pos = drItem->mapToRoot(e.pos());
-      drItem->setPosition(pos-dpos);
-
-      DropOverEvent ev(drItem);
-      if(Widget* d=solveDrop(ev,pos)) {
-        Widget* curDrop = mDrop;
-        setDrop(d,ev.dropLocation());
-        if(DropReciver* dr = dynamic_cast<DropReciver*>(curDrop)) {
-          if(curDrop!=mDrop)
-            dr->moveDropLeave(ev);
-          }
-        }
-      break;
-      }
+  const Point pos = drItem->mapToRoot(e.pos());
+  if(state==PreDrag) {
+    state = Drag;
+    overlay->addWidget(drItem);
     }
+  drItem->setPosition(pos-dpos);
+
+  DropOverEvent ev(drItem);
+  auto* previous = mDrop;
+  auto* target   = solveDrop(ev,pos);
+  setDrop(target,ev.dropLocation());
+  if(previous!=target)
+    if(auto* receiver = dynamic_cast<DropReciver*>(previous))
+      receiver->moveDropLeave(ev);
   }
+
 
 bool DragDrop::end(MouseEvent& e) {
   bool dropped = false;

@@ -2,7 +2,9 @@
 
 #include <Tempest/TextCodec>
 #include <Tempest/Log>
+#include <algorithm>
 #include <cassert>
+#include <cctype>
 
 #include "workers/dataworker.h"
 #include "utils/fileext.h"
@@ -16,21 +18,41 @@ using namespace Tempest;
 
 static ProjectMgr* instance = nullptr;
 
-ProjectItem::Type fileTypeByName(std::string_view name) {
+static ProjectItem::Type fileTypeByName(std::string_view name) {
   if(FileExt::hasExt(name,"3DS"))
     return ProjectItem::T_StaticMesh;
   if(FileExt::hasExt(name,"MRM"))
     return ProjectItem::T_StaticMesh;
+
+  if(FileExt::hasExt(name,"MDL"))
+    return ProjectItem::T_AnimMesh;
+  if(FileExt::hasExt(name,"ASC"))
+    return ProjectItem::T_AnimMesh;
 
   if(FileExt::hasExt(name,"TEX"))
     return ProjectItem::T_Texture;
   if(FileExt::hasExt(name,"TGA"))
     return ProjectItem::T_Texture;
 
+  if(FileExt::hasExt(name,"WAV"))
+    return ProjectItem::T_Sound;
+
   if(FileExt::hasExt(name,"ZEN"))
     return ProjectItem::T_World;
 
   return ProjectItem::T_File;
+  }
+
+static std::vector<std::string> mkIndexScriptFunctions(const zenkit::DaedalusScript& script) {
+  std::vector<std::string> result;
+  for(const auto& symbol : script.symbols()) {
+    if(symbol.type()==zenkit::DaedalusDataType::FUNCTION && symbol.is_const() &&
+       !symbol.is_member() && !symbol.is_external()) {
+      result.push_back(symbol.name());
+      }
+    }
+  std::sort(result.begin(), result.end());
+  return result;
   }
 
 ProjectMgr::ProjectMgr() {
@@ -56,6 +78,8 @@ void ProjectMgr::unloadAll() {
   DataWorker::unloadAll();
   Resources::unloadAll();
   rootItem.reset();
+  soundItemRoot.reset();
+  functions.clear();
   gothic.reset();
   }
 
@@ -76,9 +100,12 @@ bool ProjectMgr::addProject(const std::filesystem::path& proj) {
   gothic = std::make_shared<Gothic>(std::move(desc));
   gothic->setupGlobalScripts();
 
-  itemRoot         = mkIndexItems(gothic->defaultGameDatFile());
-  rootItem         = mkIndex(Resources::vdfsIndex().root(), size_t(-1), "");
-  lightPresetsRoot = mkIndexLightPresets(find("LIGHTPRESETS.ZEN"));
+  zenkit::DaedalusScript script = loadScript(gothic->defaultGameDatFile());
+  functions           = mkIndexScriptFunctions(script);
+  itemRoot            = mkIndexItems(script);
+  rootItem            = mkIndex(Resources::vdfsIndex().root(), size_t(-1), "");
+  lightPresetsRoot    = mkIndexLightPresets(find("LIGHTPRESETS.ZEN"));
+  soundItemRoot       = mkIndexSounds(*rootItem);
 
   return true;
   }
@@ -104,8 +131,7 @@ std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndex(const zenkit::VfsNode& no
   return d;
   }
 
-std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexItems(std::string_view datFile) {
-  zenkit::DaedalusScript script = loadScript(datFile);
+std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexItems(zenkit::DaedalusScript& script) {
   if(script.size()==0)
     return nullptr;
 
@@ -149,6 +175,34 @@ std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexItems(std::string_view dat
   return items;
   }
 
+std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexSounds(const ProjectItem::Data& root) {
+  auto items  = std::make_shared<ProjectItem::Data>();
+  items->name = "Sounds";
+
+  mkIndexSounds(root, *items);
+
+  auto& sounds = items->files;
+
+  auto lessByName = [](const auto& a, const auto& b) {
+    return std::lexicographical_compare(a->name.begin(), a->name.end(), b->name.begin(), b->name.end(),
+      [](unsigned char lhs, unsigned char rhs) { return std::toupper(lhs)<std::toupper(rhs); });
+    };
+  std::stable_sort(sounds.begin(), sounds.end(), lessByName);
+  sounds.erase(std::unique(sounds.begin(), sounds.end(), [&](const auto& a, const auto& b) {
+                 return !lessByName(a, b) && !lessByName(b, a);
+               }), sounds.end());
+  return items;
+  }
+
+void ProjectMgr::mkIndexSounds(const ProjectItem::Data& node, ProjectItem::Data& index) {
+  for(const auto& child : node.files) {
+    if(child->type==ProjectItem::T_Sound)
+      index.files.push_back(child);
+    else if(child->type==ProjectItem::T_Dir)
+      mkIndexSounds(*child, index);
+    }
+  }
+
 std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexLightPresets(ProjectItem asset) {
   if(asset.isEmpty())
     return nullptr;
@@ -170,6 +224,8 @@ std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexLightPresets(ProjectItem a
 
     auto& lx = *d->light;
     lx.color = zenkit::Color(255, 255, 255, 255);
+    lx.color_animation_list.push_back(lx.color);
+    lx.color_animation_fps = 0;
     lx.range = 500;
     lx.on    = true;
   }
@@ -212,10 +268,15 @@ std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexScripts(const GameModDescr
   items->depth = 0;
 
   for(auto& i:d.src) {
-    auto p = std::filesystem::path(i).parent_path();
-    SrcParser parser(i);
-    for(auto& path:parser.files) {
-      addScriptSources(items, p.string(), path);
+    auto p = TextCodec::toUtf8(std::filesystem::path(i).parent_path().u16string());
+    try {
+      SrcParser parser(i);
+      for(auto& path:parser.files) {
+        addScriptSources(items, p, path);
+        }
+      }
+    catch(...) {
+      Log::e("unable to read source-list");
       }
     }
 
@@ -224,86 +285,39 @@ std::shared_ptr<ProjectItem::Data> ProjectMgr::mkIndexScripts(const GameModDescr
 
 void ProjectMgr::addScriptSources(std::shared_ptr<ProjectItem::Data> out,
                                   std::string_view root, std::string_view path) {
-  // https://gothic-modding-community.github.io/gmc/zengin/scripts/general_info/compilation/
-  auto matchWildcard = [](std::string_view file, std::string_view pattern){
-    size_t p = 0, f = 0;
-    size_t star  = std::string_view::npos;
-    size_t retry = 0;
-
-    while (f < file.size()) {
-      if (p < pattern.size() && (pattern[p] == '?' || std::tolower(pattern[p]) == std::tolower(file[f]))) {
-        ++p;
-        ++f;
-        }
-      else if (p < pattern.size() && pattern[p] == '*') {
-        star = p++;
-        retry = f;
-        }
-      else if (star != std::string_view::npos) {
-        p = star + 1;
-        f = ++retry;
-        }
-      else {
-        return false;
-        }
+  std::string directory(root);
+  for(;;) {
+    const auto split = path.find('/');
+    if(split==std::string_view::npos) {
+      auto d = std::make_shared<ProjectItem::Data>();
+      d->name  = path;
+      d->path  = directory + "/" + d->name;
+      d->type  = ProjectItem::T_Script;
+      out->files.push_back(d);
+      return;
       }
 
-    while (p < pattern.size() && pattern[p] == '*') {
-      ++p;
+    auto name = path.substr(0, split);
+    directory += '/';
+    directory += name;
+    std::shared_ptr<ProjectItem::Data> d;
+    for(auto& dx:out->files) {
+      //TODO: carefult about mixed cases
+      if(dx->name==name) {
+        d = dx;
+        break;
+        }
+      }
+    if(d==nullptr) {
+      d = std::make_shared<ProjectItem::Data>();
+      d->name  = name;
+      d->path  = directory;
+      d->type  = ProjectItem::T_Dir;
+      out->files.push_back(d);
       }
 
-    return p == pattern.size();
-    };
-
-  for(size_t i=0;; ++i) {
-    if(i==path.size() || path[i]=='\\' || path[i]=='/') {
-      if(i==path.size() && path.size()>0 && path.find('*')!=std::string::npos) {
-        Dir::scan(std::string(root), [&](const std::string& p, Dir::FileType t) {
-          if(t!=Dir::FT_File)
-            return;
-          if(!matchWildcard(p, path))
-            return;
-
-          auto d = std::make_shared<ProjectItem::Data>();
-          d->name  = p;
-          d->path  = std::string(root) + "/" + d->name;
-          d->type  = ProjectItem::T_Script;
-          out->files.push_back(d);
-          });
-        return;
-        }
-
-      if(i==path.size()) {
-        auto d = std::make_shared<ProjectItem::Data>();
-        d->name  = path;
-        d->path  = std::string(root) + "/" + d->name;
-        d->type  = ProjectItem::T_Script;
-        out->files.push_back(d);
-        return;
-        }
-
-      auto name = path.substr(0, i);
-      std::shared_ptr<ProjectItem::Data> d;
-      for(auto& dx:out->files) {
-        //TODO: carefult about mixed cases
-        if(dx->name==name) {
-          d = dx;
-          break;
-          }
-        }
-      if(d==nullptr) {
-        d = std::make_shared<ProjectItem::Data>();
-        d->name  = name;
-        d->path  = std::string(root) + "/" + d->name;
-        d->type  = ProjectItem::T_Dir;
-        out->files.push_back(d);
-        }
-
-      out  = d;
-      root = out->path;
-      path = path.substr(i+1);
-      i    = 0;
-      }
+    out  = d;
+    path.remove_prefix(split+1);
     }
   }
 
@@ -328,6 +342,16 @@ ProjectItem ProjectMgr::cItemRoot() {
   ProjectItem itm;
   itm.data = itemRoot;
   return itm;
+  }
+
+ProjectItem ProjectMgr::soundRoot() {
+  ProjectItem itm;
+  itm.data = soundItemRoot;
+  return itm;
+  }
+
+const std::vector<std::string>& ProjectMgr::scriptFunctions() const {
+  return functions;
   }
 
 ProjectItem ProjectMgr::lightsRoot() {

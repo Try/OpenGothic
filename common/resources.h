@@ -3,7 +3,6 @@
 #include <Tempest/Font>
 #include <Tempest/Texture2d>
 #include <Tempest/Device>
-#include <Tempest/SoundDevice>
 
 #include <zenkit/Vfs.hh>
 #include <zenkit/world/VobTree.hh>
@@ -13,7 +12,6 @@
 #include <map>
 
 #include "graphics/material.h"
-#include "sound/soundfx.h"
 
 struct DmSegment;
 struct DmLoader;
@@ -109,7 +107,6 @@ class Resources final {
     static const PfxEmitterMesh*     loadEmiterMesh (std::string_view name);
     static const Skeleton*           loadSkeleton   (std::string_view name);
     static const Animation*          loadAnimation  (std::string_view name);
-    static Tempest::Sound            loadSoundBuffer(std::string_view name);
 
     static Dx8::PatternList          loadDxMusic(std::string_view name);
     static DmSegment*                loadMusicSegment(char const* name);
@@ -190,7 +187,6 @@ class Resources final {
     std::unique_ptr<ProtoMesh> implLoadMeshMain(std::string name);
     std::unique_ptr<Animation> implLoadAnimation(std::string name);
     ProtoMesh*            implDecalMesh(const zenkit::VisualDecal& decal);
-    Tempest::Sound        implLoadSoundBuffer(std::string_view name);
     Dx8::PatternList      implLoadDxMusic(std::string_view name);
     DmSegment*            implLoadMusicSegment(char const* name);
     GthFont&              implLoadFont(std::string_view fname, FontType type, const float scale);
@@ -227,14 +223,14 @@ class Resources final {
       };
 
     Tempest::Device&                  dev;
-    Tempest::SoundDevice              sound;
 
     std::recursive_mutex              sync;
+    std::mutex                        musicSync;
     std::unique_ptr<Dx8::DirectMusic> dxMusic;
     DmLoader*                         dmLoader = nullptr;
     zenkit::Vfs                       gothicAssets;
 
-    std::vector<uint8_t>              fBuff, ddsBuf;
+    std::vector<uint8_t>              ddsBuf;
     Tempest::IndexBuffer<uint16_t>    cube;
 
     struct DeleteQueue {
@@ -246,6 +242,7 @@ class Resources final {
       std::vector<Tempest::DescriptorArray> arr;
       std::vector<Tempest::AccelerationStructure> rtas;
       };
+    std::mutex  recycledSync;
     DeleteQueue recycled[MaxFramesInFlight];
     uint8_t     recycledId = 0;
 

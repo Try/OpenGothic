@@ -8,6 +8,8 @@
 #include <Tempest/UniformBuffer>
 #include <Tempest/VectorImage>
 
+#include <functional>
+
 #include "worldview.h"
 #include "shaders.h"
 
@@ -17,22 +19,39 @@ class VideoWidget;
 
 class Renderer final {
   public:
+    enum HudStage : uint8_t {
+      BeforeWater,
+      AfterWater,
+      AfterReflections,
+      Count,
+      };
+
+    using HudCallback = std::function<void(Tempest::Encoder<Tempest::CommandBuffer>&)>;
+
     Renderer();
     ~Renderer();
 
     void onWorldChanged();
-    void setGizmo(bool enable, Tempest::Vec3 center, int mode);
-    void setLightsHud(const Tempest::Texture2d* tex);
+
+    void         setHudCallback(HudStage stage, HudCallback callback);
+    ShadowMethod shadowMethod() const;
+    GiMethod     giMethod() const;
+    void         setShadowMethod(ShadowMethod method);
+    void         setGiMethod(GiMethod method);
 
     void draw(Tempest::Attachment& result, Tempest::Encoder<Tempest::CommandBuffer>& cmd, uint8_t fId,
               Tempest::VectorImage::Mesh& uiLayer, Tempest::VectorImage::Mesh& numOverlay,
               InventoryMenu &inventory, VideoWidget& video);
     void draw(Tempest::Attachment& result, Tempest::Encoder<Tempest::CommandBuffer>& cmd, uint8_t fId,
-              WorldView& view, const Camera& camera);
+              WorldView& view, const Camera& camera, gtime gameTime, uint64_t tickCount);
 
     void dbgDraw(Tempest::Painter& painter);
+    void setDebugCursor(Tempest::Vec2 pos) { microrendering.cursor = pos; }
+    void drawDbgCounters(Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
     Tempest::Attachment screenshoot(uint8_t frameId, Tempest::Size size);
+
+    const Tempest::ZBuffer& depthBuffer() const { return zbuffer; }
 
   private:
     enum Quality : uint8_t {
@@ -69,6 +88,8 @@ class Renderer final {
     void prepareFog       (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareIrradiance(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareGi        (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
+    void prepareMicrorendering(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void bindInterpolation(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void prepareExposure  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareEpipolar  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
 
@@ -99,8 +120,6 @@ class Renderer final {
     void drawFog          (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSunMoon      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview, bool isSun);
-    void drawGizmo        (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
-    void drawLightsHud    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
 
     void drawSwRT         (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawPathtrace    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview, uint8_t fId);
@@ -108,7 +127,9 @@ class Renderer final {
     void stashSceneAux    (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
     void drawRayQueryDbg  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void drawSwRtDbg      (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawProbesDbg    (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void drawMicrorenderingDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawSurfelsDbg   (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
     void drawProbesHitDbg (Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void drawVsmDbg       (Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
@@ -125,11 +146,10 @@ class Renderer final {
 
     struct Settings {
       const uint32_t shadowResolution   = 2048;
-      bool           vsmEnabled         = false;
-      bool           rtsmEnabled        = false;
       bool           swrEnabled         = false;
       bool           swrtEnabled        = false;
       bool           pathTraceEnabled   = false;
+      ShadowMethod   shadowMethod       = ShadowMethod::ShadowMap;
 
       bool           zEnvMappingEnabled = false;
       bool           zCloudShadowScale  = false;
@@ -230,6 +250,21 @@ class Renderer final {
       Tempest::StorageImage     probesLightingPrev;
       } gi;
 
+    struct Microrendering {
+      const uint32_t            atlasDim  = 256; // sqrt(maxProbes)
+      const uint32_t            maxProbes = atlasDim*atlasDim; // 65536
+      Tempest::StorageBuffer    voteTable, hashTable, freeList;
+      Tempest::StorageBuffer    allocQueue, reuseBit;
+      const uint32_t            maxPoints = 262144;
+      Tempest::StorageBuffer    points, pointHash, pointRq;
+      Tempest::Vec2             cursor = {0.5f, 0.5f};
+      Tempest::StorageBuffer    probes;
+      Tempest::StorageBuffer    renderQueue;
+      Tempest::StorageBuffer    lightTasks;
+
+      Tempest::StorageImage     gbufDiff, gbufNorm, gbufDepth;
+      } microrendering;
+
     struct {
       const Tempest::IVec2      gbufTile   = {8};
       const uint32_t            gbufTilesX = 256;
@@ -297,15 +332,7 @@ class Renderer final {
       Tempest::StorageImage     outputImage;
       } swrt;
 
-    struct {
-      Tempest::Vec3 center = {};
-      bool          enable = false;
-      int           mode   = 0;
-      } gizmo;
-
-    struct {
-      const Tempest::Texture2d* light = nullptr;
-      } hud;
+    HudCallback               hudCallbacks[HudStage::Count];
 
     Tempest::TextureFormat    shadowFormat  = Tempest::TextureFormat::Depth16;
     Tempest::TextureFormat    zBufferFormat = Tempest::TextureFormat::Depth16;

@@ -15,18 +15,6 @@ layout(location = 1) out vec3      normal;
 layout(location = 2) out float     radius;
 layout(location = 3) out flat uint instanceIndex;
 
-const vec3 v[8] = {
-  {-1,-1,-1},
-  { 1,-1,-1},
-  { 1, 1,-1},
-  {-1, 1,-1},
-
-  {-1,-1, 1},
-  { 1,-1, 1},
-  { 1, 1, 1},
-  {-1, 1, 1},
-  };
-
 const uint index[36] = {
   0, 1, 3, 3, 1, 2,
   1, 5, 2, 2, 5, 6,
@@ -54,7 +42,7 @@ void main() {
 
   Surfel p = surfels[surfelId];
 
-  const vec3 vert = v[index[gl_VertexIndex]];
+  const vec3 vert = cubeCorner(index[gl_VertexIndex]);
   const vec4 pp   = scene.viewProject * vec4(p.pos, 1.0);
 
   float pixelRadius = 5.0;

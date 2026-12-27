@@ -116,6 +116,8 @@ endfunction(add_frag_shader)
 # editor hud
 add_shader(gizmo.vert hud/gizmo.vert)
 add_shader(gizmo.frag hud/gizmo.frag)
+add_shader(gizmo_guide.vert hud/gizmo_guide.vert)
+add_shader(gizmo_guide.frag hud/gizmo_guide.frag)
 
 add_shader(light_imposter.vert hud/light_imposter.vert)
 add_shader(light_imposter.frag hud/light_imposter.frag)
@@ -211,6 +213,7 @@ add_shader(main_pfx_v_at.frag  materials/main.frag  "-DMESH_TYPE=4" -DDEPTH_ONLY
 
 
 add_shader(item.vert                 inventory/item.vert)
+add_shader(item_skinned.vert         inventory/item.vert -DSKINNED)
 add_shader(item.frag                 inventory/item.frag)
 
 add_shader(stash.frag                stash.frag)
@@ -275,6 +278,7 @@ add_shader(sun.frag                  sky/sun.frag)
 # copy/edit
 add_shader(triangle.vert             triangle.vert)
 add_shader(triangle_uv.vert          triangle.vert -DHAS_UV)
+add_shader(draw_dbg_number.frag      draw_dbg_number.frag)
 add_shader(copy.frag                 copy.frag)
 add_shader(copy.comp                 copy.comp)
 add_shader(copy_img.comp             copy_img.comp)
@@ -293,6 +297,7 @@ add_shader(hiz_pot.comp              hiz/hiz_pot.comp)
 
 # RayQuery
 add_shader(rt_dbg.frag               lighting/rt_dbg/rt_dbg.frag -DRAY_QUERY -DRAY_QUERY_AT)
+add_shader(swrt_dbg.frag             lighting/rt_dbg/rt_dbg.frag -DSWRT)
 add_shader(hash_dbg.frag             lighting/rt_dbg/hash_dbg.frag)
 
 # Global illumination
@@ -314,6 +319,30 @@ add_shader(probe_lighting.comp       lighting/rt/probe_lighting.comp)
 
 add_shader(probe_ambient.vert        triangle.vert)
 add_shader(probe_ambient.frag        lighting/rt/probe_ambient.frag)
+
+add_shader(microrendering_init.comp            lighting/microrendering/init.comp)
+add_shader(microrendering_request.comp         lighting/microrendering/request.comp)
+add_shader(microrendering_request_points.comp  lighting/microrendering/request_points.comp)
+add_shader(microrendering_vote_points.comp     lighting/microrendering/vote_points.comp)
+add_shader(microrendering_alloc_points.comp    lighting/microrendering/alloc_points.comp)
+add_shader(microrendering_interpolate.comp     lighting/microrendering/interpolate.comp)
+add_shader(microrendering_interpolate_dbg.comp lighting/microrendering/interpolate.comp -DDBG_REPLAY)
+add_shader(microrendering_alloc.comp           lighting/microrendering/alloc.comp)
+add_shader(microrendering_free_list.comp       lighting/microrendering/free_list.comp)
+add_shader(microrendering_new.comp             lighting/microrendering/new.comp)
+add_shader(microrendering_clear_hash.comp      lighting/microrendering/clear_hash.comp)
+add_shader(microrendering_probe_hash.comp      lighting/microrendering/probe_hash.comp)
+add_shader(microrendering_raycast.comp         lighting/microrendering/raycast.comp)
+add_shader(microrendering_lighting.comp        lighting/microrendering/lighting.comp)
+add_shader(microrendering_lighting_hq.comp     lighting/microrendering/lighting.comp -DHQ)
+add_shader(microrendering_lighting_task.comp   lighting/microrendering/lighting_task.comp)
+
+add_shader(microrendering_final_gather.frag        lighting/ambient_light.frag -DSSAO -DMICRORENDERING)
+add_shader(microrendering_probe_dbg.vert           lighting/microrendering/probe_dbg.vert)
+add_shader(microrendering_probe_dbg.frag           lighting/microrendering/probe_dbg.frag)
+add_shader(microrendering_pick_point.comp          lighting/microrendering/pick_point.comp)
+add_shader(microrendering_point_dbg_links.vert     lighting/microrendering/point_dbg_links.vert)
+add_shader(microrendering_point_dbg_links.frag     lighting/microrendering/point_dbg_links.frag)
 
 # Surfels
 add_shader(surf_dbg.vert             lighting/surfels/surf_dbg.vert)
@@ -384,7 +413,7 @@ add_shader(vsm_rendering.comp        virtual_shadow/vsm_rendering.comp)
 # software meshlet rt
 add_shader(rtsm_clear.comp           rtsm/rtsm_clear.comp)
 add_shader(rtsm_mark_pages.comp      rtsm/rtsm_mark_pages.comp)
-add_shader(rtsm_mark_fog_pages.comp  rtsm/rtsm_mark_fog_pages.comp)
+#add_shader(rtsm_mark_fog_pages.comp  rtsm/rtsm_mark_fog_pages.comp)
 add_shader(rtsm_hiz_pages.comp       rtsm/rtsm_hiz_pages.comp)
 add_shader(rtsm_culling.comp         rtsm/rtsm_culling.comp)
 add_shader(rtsm_position.comp        rtsm/rtsm_position.comp)

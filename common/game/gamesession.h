@@ -14,7 +14,6 @@ class WorldView;
 class Npc;
 class Serialize;
 class GSoundEffect;
-class SoundFx;
 class ParticleFx;
 class VisualFx;
 class WorldStateStorage;
@@ -50,7 +49,6 @@ class GameSession final {
     Camera&      camera()       { return     *cam; }
 
     auto         loadSound(const Tempest::Sound& raw) -> Tempest::SoundEffect;
-    auto         loadSound(const SoundFx&        fx, bool& looped)  -> Tempest::SoundEffect;
 
     Npc*         player();
     void         updateListenerPos(const Camera::ListenerPos& lpos);
@@ -70,6 +68,7 @@ class GameSession final {
     std::string_view         messageFromSvm(std::string_view id, int voice) const;
     std::string_view         messageByName (std::string_view id) const;
     uint32_t                 messageTime   (std::string_view id) const;
+    auto                     messageSound  (std::string_view id, bool sync = false) const -> std::shared_ptr<const Tempest::Sound>;
 
     AiOuputPipe* openDlgOuput(Npc &player, Npc &npc);
     bool         isNpcInDialog(const Npc& npc) const;

@@ -9,6 +9,12 @@
 #include <filesystem>
 #endif
 
+#ifdef __WINDOWS__
+#include <windows.h>
+#include <shellapi.h>
+#include <cwchar>
+#endif
+
 #include <algorithm>
 
 #include "utils/installdetect.h"
@@ -46,6 +52,29 @@ static int intArg(std::string_view v) {
   return (std::stoi(std::string(v)));
   }
 
+static std::u16string u16Argv(const char** argv, int i) {
+#ifdef __WINDOWS__
+  // argv is in the system code page, the wide command line is not
+  int     wargc = 0;
+  LPWSTR* wargv = nullptr;
+  try {
+    wargv = CommandLineToArgvW(GetCommandLineW(),&wargc);
+    std::u16string ret;
+    if(wargv!=nullptr && i<wargc)
+      ret = std::u16string(reinterpret_cast<const char16_t*>(wargv[i]));
+    LocalFree(wargv);
+    return ret;
+    }
+  catch(...) {
+    if(wargv!=nullptr)
+      LocalFree(wargv);
+    throw;
+    }
+#else
+  return TextCodec::toUtf16(argv[i]);
+#endif
+  }
+
 CommandLine::CommandLine(int argc, const char** argv) {
   instance = this;
   if(argc<1)
@@ -62,7 +91,7 @@ CommandLine::CommandLine(int argc, const char** argv) {
     else if(arg=="-g") {
       ++i;
       if(i<argc)
-        gpath.assign(argv[i],argv[i]+std::strlen(argv[i]));
+        gpath = u16Argv(argv,i);
       }
     else if(arg=="-devmode") {
       // http://www.gothic-library.ru/publ/marvin/1-1-0-547
@@ -132,7 +161,7 @@ CommandLine::CommandLine(int argc, const char** argv) {
       ++i;
       if(i<argc) {
         const int arg = std::max(0, intArg(argv[i]));
-        isGi = GiMethod(std::clamp(arg, 0, GiMethod::Count-1));
+        isGi = GiMethod(std::clamp(arg, 0, int(GiMethod::Count)-1));
         }
       }
     else if(arg=="-ms") {
@@ -146,17 +175,19 @@ CommandLine::CommandLine(int argc, const char** argv) {
       if(i<argc)
         isBindlessSh = boolArg(argv[i]);
       }
-    else if(arg=="-vsm") {
-      // not to document - debug only
+    else if(arg=="-vsm" || arg=="-rtsm") {
+      const auto method = arg == "-vsm" ? ShadowMethod::VirtualShadowMap : ShadowMethod::SoftwareRayTracing;
       ++i;
-      if(i<argc)
-        isVsm = boolArg(argv[i]);
-      }
-    else if(arg=="-rtsm") {
-      // not to document - debug only
-      ++i;
-      if(i<argc)
-        isRtSm = boolArg(argv[i]);
+      if(i<argc) {
+        if(boolArg(argv[i])) {
+          shadowEnable  = shadowEnable | method;
+          shadowDisable = shadowDisable & ~method;
+          }
+        else {
+          shadowEnable  = shadowEnable & ~method;
+          shadowDisable = shadowDisable | method;
+          }
+        }
       }
     else {
       Log::i("unrecognized commandline option: \"", arg, "\"");

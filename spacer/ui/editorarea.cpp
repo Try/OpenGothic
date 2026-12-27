@@ -400,7 +400,9 @@ void EditorArea::load(const ProjectItem& itm) {
     case ProjectItem::T_Dir:
     case ProjectItem::T_File:
     case ProjectItem::T_StaticMesh:
+    case ProjectItem::T_AnimMesh:
     case ProjectItem::T_Texture:
+    case ProjectItem::T_Sound:
     case ProjectItem::T_ScriptItem:
     case ProjectItem::T_LightPreset:
       break;
@@ -437,6 +439,23 @@ void EditorArea::implLoad(const ProjectItem& itm) {
   loadTimer.start(1);
 
   showEditor(editor.size()-1);
+  }
+
+void EditorArea::focusVobSearch() {
+  auto* ed = currentEditor();
+  if(ed==nullptr)
+    return;
+
+  auto* world = dynamic_cast<WorldEditor*>(ed->edit.get());
+  if(world==nullptr)
+    return;
+
+  auto* tool = window[ToolWindow::T_VobTree];
+  if(tool==nullptr || tool->owner()==nullptr)
+    return;
+  if(auto* group = dynamic_cast<ToolGroup*>(tool->owner()->owner()))
+    group->selectTool(*tool);
+  world->focusVobSearch();
   }
 
 void EditorArea::save() {
@@ -635,7 +654,7 @@ void EditorArea::moveDropOver(DropOverEvent& ev) {
     }
 
   for(auto& i:areas) {
-    if(i->rect().contains(ev.pos()))
+    if(i->isVisible() && i->rect().contains(ev.pos()))
       aboutToDrop.area = i;
     }
 
@@ -650,12 +669,20 @@ void EditorArea::moveDropOver(DropOverEvent& ev) {
   }
 
 void EditorArea::moveDropLeave(DropOverEvent&) {
-  aboutToDrop.pos  = size_t(-1);
-  aboutToDrop.area = nullptr;
+  const bool hadTarget = aboutToDrop.area != nullptr;
+  aboutToDrop = {};
+  if(hadTarget)
+    invalidateTools();
   update();
   }
 
 void EditorArea::dropDone(DropOverEvent& ev) {
+  if(!size().toRect().contains(ev.pos(),true)) {
+    moveDropLeave(ev);
+    return;
+    }
+  moveDropOver(ev);
+  ev.ignore();
   if(aboutToDrop.area==nullptr)
     return;
   if(auto it = dynamic_cast<ToolGroup*>(&ev.drop())) {

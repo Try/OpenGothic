@@ -1,0 +1,25 @@
+#version 450
+
+#extension GL_EXT_control_flow_attributes : enable
+#extension GL_GOOGLE_include_directive    : enable
+
+#include "microrendering.glsl"
+
+#include "scene.glsl"
+#include "common.glsl"
+
+layout(binding = 5, std430) buffer b5 { uint hashTable[]; };
+layout(binding = 6, std430) buffer b6 { uint numProbes; probe probes[]; };
+
+layout(local_size_x = 64) in;
+
+void main() {
+  const uint id = gl_GlobalInvocationID.x;
+  if(id == NULL || id > numProbes)
+    return;
+
+  const uint h = probeGridPosHash(probes[id].pos) % hashTable.length();
+
+  const uint prev = atomicExchange(hashTable[h], id);
+  probes[id].pNext = prev;
+  }

@@ -87,11 +87,10 @@ Renderer::Renderer() {
 
   Gothic::inst().togglePathtrace.bind(this, &Renderer::togglePathtrace);
 
-  settings.giMethod         = Shaders::options().doGi;
-  settings.vsmEnabled       = Shaders::options().doVirtualShadow;
-  settings.rtsmEnabled      = Shaders::options().doSoftwareShadow;
-  settings.swrEnabled       = Shaders::options().swRenderingPreset>0;
-  settings.swrtEnabled      = Shaders::options().doSoftwareRT;
+  settings.giMethod     = Shaders::options().doGi;
+  settings.shadowMethod = Shaders::options().doShadows;
+  settings.swrEnabled   = Shaders::options().swRenderingPreset > 0;
+  settings.swrtEnabled  = Shaders::options().doSoftwareRT;
 
   sky.sampler = Tempest::Sampler::bilinear();
   sky.sampler.vClamp = ClampMode::ClampToEdge;
@@ -141,25 +140,24 @@ void Renderer::setupSettings() {
   settings.vidResIndex = Gothic::settingsGetF("INTERNAL","vidResIndex");
   settings.aaEnabled   = (Shaders::options().aaPreset>0) && (settings.vidResIndex==0);
 
-  // direct lighting
-  if(settings.rtsmEnabled)
-    shadow.directLightPso = &shaders.rtsmDirectLight;
-  else if(settings.vsmEnabled)
-    shadow.directLightPso = &shaders.vsmDirectLight; //TODO: naming
-  else if(Shaders::options().doRayQuery && settings.shadowResolution>0)
-    shadow.directLightPso = &shaders.directLightRq;
-  else if(settings.shadowResolution>0)
-    shadow.directLightPso = &shaders.directLightSh;
-  else
-    shadow.directLightPso = &shaders.directLight;
-
-  // point-lights
-  if(settings.vsmEnabled)
-    lights.directLightPso = &shaders.lightsVsm;
-  else if(Shaders::options().doRayQuery)
-    lights.directLightPso = &shaders.lightsRq;
-  else
-    lights.directLightPso = &shaders.lights;
+  switch(settings.shadowMethod) {
+    case ShadowMethod::None:
+      shadow.directLightPso = &shaders.directLight;
+      lights.directLightPso = &shaders.lights;
+      break;
+    case ShadowMethod::ShadowMap:
+      shadow.directLightPso = Shaders::options().doRayQuery ? &shaders.directLightRq : &shaders.directLightSh;
+      lights.directLightPso = Shaders::options().doRayQuery ? &shaders.lightsRq : &shaders.lights;
+      break;
+    case ShadowMethod::VirtualShadowMap:
+      shadow.directLightPso = &shaders.vsmDirectLight;
+      lights.directLightPso = &shaders.lightsVsm;
+      break;
+    case ShadowMethod::SoftwareRayTracing:
+      shadow.directLightPso = &shaders.rtsmDirectLight;
+      lights.directLightPso = Shaders::options().doRayQuery ? &shaders.lightsRq : &shaders.lights;
+      break;
+    }
 
   const auto gi = settings.giMethod;
   if(gi==GiMethod::Probes && Shaders::isGi1Supported() && Shaders::options().doRtScene) {
@@ -168,22 +166,53 @@ void Renderer::setupSettings() {
   else if(gi==GiMethod::IrrC && Shaders::isGi2Supported() && Shaders::options().doRtScene) {
     settings.giMethod = GiMethod::IrrC;
     }
+  else if(gi==GiMethod::Microrendering && Shaders::isGi3Supported()) {
+    settings.giMethod = GiMethod::Microrendering;
+    }
   else {
     settings.giMethod = GiMethod::None;
     }
 
-  if(settings.giMethod!=GiMethod::None) {
-    // need a projective shadow, for gi
-    resetShadowmap();
-    }
+  if(settings.pathTraceEnabled && !Shaders::options().doRtScene)
+    settings.pathTraceEnabled = false;
 
   resetSkyFog();
   resetShadowmap();
   }
 
+ShadowMethod Renderer::shadowMethod() const {
+  return settings.shadowMethod;
+  }
+
+GiMethod Renderer::giMethod() const {
+  return settings.giMethod;
+  }
+
+void Renderer::setShadowMethod(ShadowMethod method) {
+  if(settings.shadowMethod==method)
+    return;
+  if(method==ShadowMethod::VirtualShadowMap && !Shaders::isVsmSupported())
+    return;
+  if(method==ShadowMethod::SoftwareRayTracing && !Shaders::isRtsmSupported())
+    return;
+
+  Resources::device().waitIdle();
+  settings.shadowMethod = method;
+  setupSettings();
+  }
+
+void Renderer::setGiMethod(GiMethod method) {
+  if(settings.giMethod==method)
+    return;
+
+  Resources::device().waitIdle();
+  settings.giMethod = method;
+  setupSettings();
+  }
+
 void Renderer::toggleGi() {
   auto& device = Resources::device();
-  if(!Shaders::options().doRtScene)
+  if(!Shaders::options().doRtScene && Shaders::options().doGi!=GiMethod::Microrendering)
     return;
 
   if(settings.giMethod==GiMethod::None && Shaders::options().doGi!=GiMethod::None)
@@ -198,23 +227,11 @@ void Renderer::toggleGi() {
   }
 
 void Renderer::toggleVsm() {
-  if(!Shaders::isVsmSupported())
-    return;
-
-  settings.vsmEnabled = !settings.vsmEnabled;
-
-  auto& device = Resources::device();
-  device.waitIdle();
-
-  setupSettings();
+  setShadowMethod(settings.shadowMethod==ShadowMethod::VirtualShadowMap ? ShadowMethod::ShadowMap : ShadowMethod::VirtualShadowMap);
   }
 
 void Renderer::toggleRtsm() {
-  if(!Shaders::isRtsmSupported())
-    return;
-
-  settings.rtsmEnabled = !settings.rtsmEnabled;
-  setupSettings();
+  setShadowMethod(settings.shadowMethod==ShadowMethod::SoftwareRayTracing ? ShadowMethod::ShadowMap : ShadowMethod::SoftwareRayTracing);
   }
 
 void Renderer::togglePathtrace() {
@@ -224,18 +241,19 @@ void Renderer::togglePathtrace() {
   }
 
 void Renderer::onWorldChanged() {
+  Resources::recycle(std::move(microrendering.pointRq));
+  Resources::recycle(std::move(microrendering.points));
+  Resources::recycle(std::move(microrendering.pointHash));
+  Resources::recycle(std::move(microrendering.probes));
+  Resources::recycle(std::move(microrendering.hashTable));
+  Resources::recycle(std::move(microrendering.voteTable));
+  Resources::recycle(std::move(microrendering.renderQueue));
   sky.lutIsInitialized = false;
   resetSkyFog();
   }
 
-void Renderer::setGizmo(bool enable, Tempest::Vec3 center, int mode) {
-  gizmo.enable = enable;
-  gizmo.center = center;
-  gizmo.mode   = mode;
-  }
-
-void Renderer::setLightsHud(const Tempest::Texture2d* tex) {
-  hud.light = tex;
+void Renderer::setHudCallback(HudStage stage, HudCallback callback) {
+  hudCallbacks[stage] = std::move(callback);
   }
 
 void Renderer::updateCamera(const WorldView& wview, const Camera& camera) {
@@ -258,9 +276,9 @@ bool Renderer::requiresRtScene() const {
   if(!Shaders::options().doRtScene)
     return false;
 
-  if(settings.giMethod!=GiMethod::None || settings.pathTraceEnabled)
+  if(settings.giMethod==GiMethod::Probes || settings.giMethod==GiMethod::IrrC || settings.pathTraceEnabled)
     return true;
-  if(!(settings.rtsmEnabled || settings.vsmEnabled))
+  if(settings.shadowMethod==ShadowMethod::ShadowMap || lights.directLightPso==&shaders.lightsRq)
     return true;
   return false;
   }
@@ -268,9 +286,9 @@ bool Renderer::requiresRtScene() const {
 bool Renderer::requiresLightsTree() const {
   if(!Shaders::isLightsTreeSupported())
     return false;
-  if(settings.giMethod==GiMethod::IrrC || settings.pathTraceEnabled)
+  if(settings.giMethod==GiMethod::IrrC || settings.giMethod==GiMethod::Microrendering)
     return true;
-  return false;
+  return settings.pathTraceEnabled;
   }
 
 StorageImage& Renderer::usesImage3d(Tempest::StorageImage& ret, Tempest::TextureFormat frm, uint32_t w, uint32_t h, uint32_t d, bool mips) {
@@ -352,7 +370,7 @@ void Renderer::prepareUniforms(WorldView& wview) {
       sh[i] = &textureCast<const Texture2d&>(shadowMap[i]);
       }
   wview.setShadowMaps(sh);
-  wview.setVirtualShadowMap(settings.vsmEnabled, vsm.pageData, vsm.pageTbl, vsm.pageHiZ, vsm.pageList);
+  wview.setVirtualShadowMap(settings.shadowMethod==ShadowMethod::VirtualShadowMap, vsm.pageData, vsm.pageTbl, vsm.pageHiZ, vsm.pageList);
 
   wview.setHiZ(textureCast<const Texture2d&>(hiz.hiZ));
   wview.setGbuffer(textureCast<const Texture2d&>(gbufDiffuse), textureCast<const Texture2d&>(gbufNormal));
@@ -427,12 +445,13 @@ void Renderer::resetShadowmap() {
     Resources::recycle(std::move(shadowMap[i]));
 
   const bool forceSm1 = (settings.giMethod==GiMethod::Probes || settings.giMethod==GiMethod::IrrC ||
+                         settings.giMethod==GiMethod::Microrendering ||
                          settings.pathTraceEnabled || sky.quality==PathTrace);
   for(int i=0; i<Resources::ShadowLayers; ++i) {
     if(!(i==1 && forceSm1)) {
-      if(settings.vsmEnabled && !(settings.rtsmEnabled && i==1))
+      if(settings.shadowMethod==ShadowMethod::None || settings.shadowMethod==ShadowMethod::VirtualShadowMap)
         continue; //TODO: support vsm in gi code
-      if(settings.rtsmEnabled && !(sky.quality!=None && i==1))
+      if(settings.shadowMethod==ShadowMethod::SoftwareRayTracing && !(sky.quality!=None && i==1))
         continue; //TODO: support vsm in gi code
       }
     shadowMap[i] = device.zbuffer(shadowFormat, settings.shadowResolution, settings.shadowResolution);
@@ -444,7 +463,7 @@ void Renderer::resetSkyFog() {
 
   {
     auto q = Quality::VolumetricLQ;
-    if(!settings.zFogRadial) {
+    if(!settings.zFogRadial || settings.shadowMethod==ShadowMethod::None) {
       q = Quality::VolumetricLQ;
       } else {
       q = Quality::VolumetricHQ;
@@ -549,7 +568,10 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
   auto camera = Gothic::inst().camera();
 
   if(!video.isActive() && wview!=nullptr && camera!=nullptr) {
-    draw(result, cmd, fId, *wview, *camera);
+    const auto world     = Gothic::inst().world();
+    const auto gameTime  = world!=nullptr ? world->time() : gtime(8,0);
+    const auto tickCount = world!=nullptr ? world->tickCount() : uint64_t();
+    draw(result, cmd, fId, *wview, *camera, gameTime, tickCount);
     cmd.setFramebuffer({{result, Tempest::Preserve, Tempest::Preserve}});
     } else {
     cmd.setFramebuffer({{result, Vec4(), Tempest::Preserve}});
@@ -606,12 +628,8 @@ void Renderer::dbgDraw(Tempest::Painter& p) {
     }
   }
 
-void Renderer::draw(Tempest::Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId, WorldView& wview, const Camera& camera) {
-  //FIXME: those also needed to be refactor away
-  const auto world     = Gothic::inst().world();
-  const auto gameTime  = world!=nullptr ? world->time() : gtime(8,0);
-  const auto tickCount = world!=nullptr ? world->tickCount() : uint64_t();
-
+void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId,
+                    WorldView& wview, const Camera& camera, gtime gameTime, uint64_t tickCount) {
   shaders.waitCompiler();
 
   const auto res = internalResolution(result.size());
@@ -679,6 +697,7 @@ void Renderer::draw(Tempest::Attachment& result, Encoder<CommandBuffer>& cmd, ui
   prepareSSAO(cmd, wview);
   prepareFog (cmd, wview);
   prepareGi  (cmd, wview);
+  prepareMicrorendering(cmd, wview);
   prepareSurfels(cmd, wview);
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
@@ -687,6 +706,11 @@ void Renderer::draw(Tempest::Attachment& result, Encoder<CommandBuffer>& cmd, ui
   drawLights(cmd, wview);
   drawSky(cmd, wview);
   drawLightTreeDbg(sceneLinear, cmd, wview);
+
+  if(const auto& hud = hudCallbacks[size_t(HudStage::BeforeWater)]) {
+    cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Preserve, Tempest::Preserve});
+    hud(cmd);
+    }
 
   stashSceneAux(cmd);
 
@@ -700,18 +724,23 @@ void Renderer::draw(Tempest::Attachment& result, Encoder<CommandBuffer>& cmd, ui
 
   //drawHashDbg(sceneLinear, cmd, wview);
   drawProbesDbg(cmd, wview);
+  drawMicrorenderingDbg(cmd, wview);
   drawProbesHitDbg(cmd);
   drawSurfelsDbg(cmd, wview);
   drawVsmDbg(cmd, wview);
   drawSwrDbg(cmd, wview);
   drawRtsmDbg(cmd, wview);
   drawRayQueryDbg(cmd, wview);
-  //
-  drawLightsHud(cmd, wview);
+  drawSwRtDbg(cmd, wview);
+  if(const auto& hud = hudCallbacks[size_t(HudStage::AfterWater)]) {
+    cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Preserve, Tempest::Preserve});
+    hud(cmd);
+    }
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}});
   drawReflections(cmd, wview);
-  drawGizmo(cmd, wview);
+  if(const auto& hud = hudCallbacks[size_t(HudStage::AfterReflections)])
+    hud(cmd);
   if(camera.isInWater()) {
     cmd.setDebugMarker("Underwater");
     drawUnderwater(cmd, wview);
@@ -728,6 +757,7 @@ void Renderer::draw(Tempest::Attachment& result, Encoder<CommandBuffer>& cmd, ui
     drawTonemapping(result, cmd, wview);
     }
 
+  drawDbgCounters(cmd);
   //drawRayQueryDbg(cmd, wview);
   //drawHashDbg(result, cmd, wview);
 
@@ -931,56 +961,14 @@ void Renderer::drawSunMoon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const 
   cmd.draw(nullptr, 0, 6);
   }
 
-void Renderer::drawGizmo(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
-  if(!gizmo.enable)
-    return;
-
-  auto  cen = gizmo.center;
-  float w   = 1;
-  auto  vp  = wview.sceneGlobals().viewProject();
-  vp.project(cen.x, cen.y, cen.z, w);
-
-  struct Push {
-    Tempest::Vec3 center;
-    uint32_t      axisBits;
-  } push = {};
-  push.center   = gizmo.center;
-  push.axisBits = 0x7;
-
-  cmd.setDebugMarker("Hud-Gizmo");
-  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
-  cmd.setBinding(1, zbuffer);
-  cmd.setPipeline(shaders.gizmo);
-  if(gizmo.mode==0) {
-    push.axisBits = 0xF;
-    cmd.setPushData(push);
-    cmd.draw(nullptr, 0, 36, 0, 4);
-    }
-  else if(gizmo.mode==1) {
-    push.axisBits = 0x70;
-    cmd.setPushData(push);
-    cmd.draw(nullptr, 0, 36, 4, 3);
-    }
-  }
-
-void Renderer::drawLightsHud(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
-  if(hud.light==nullptr)
-    return;
-  auto& ssbo = wview.lights().lightsSsbo();
-  cmd.setDebugMarker("Hud-Lights");
-  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
-  cmd.setBinding(1, ssbo);
-  cmd.setBinding(2, *hud.light);
-  cmd.setPipeline(shaders.lightImposter);
-  cmd.draw(nullptr, 0, 6, 0, wview.lights().size());
-  }
-
 void Renderer::drawSwRT(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
   if(!settings.swrtEnabled)
     return;
 
   const auto& scene     = wview.sceneGlobals();
-  const auto& bvh       = wview.landscape().bvh();
+  const auto& bvh       = wview.landscapeBvh();
+  if(bvh.isEmpty())
+    return;
   const auto  originLwc = scene.originLwc;
 
   if(swrt.outputImage.size()!=zbuffer.size()) {
@@ -1019,7 +1007,7 @@ void Renderer::stashSceneAux(Encoder<CommandBuffer>& cmd) {
 
 void Renderer::drawVsmDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
   static bool enable = false;
-  if(!enable || !settings.vsmEnabled)
+  if(!enable || settings.shadowMethod!=ShadowMethod::VirtualShadowMap)
     return;
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}});
@@ -1029,12 +1017,53 @@ void Renderer::drawVsmDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const W
   cmd.setBinding(2, gbufNormal,  Sampler::nearest());
   cmd.setBinding(3, zbuffer,     Sampler::nearest());
   cmd.setBinding(4, vsm.pageTbl);
-  cmd.setBinding(5, vsm.pageList);
   cmd.setBinding(6, vsm.pageData);
   cmd.setBinding(8, wview.sceneGlobals().vsmDbg);
   cmd.setPushData(&settings.vsmMipBias, sizeof(settings.vsmMipBias));
   cmd.setPipeline(shaders.vsmDbg);
   cmd.draw(nullptr, 0, 3);
+  }
+
+void Renderer::drawDbgCounters(Encoder<CommandBuffer>& cmd) {
+  static bool enable = true;
+  if(!enable)
+    return;
+
+  const bool showSurfels = settings.giMethod == GiMethod::IrrC && settings.zCloudShadowScale;
+  const bool showVsm     = settings.shadowMethod == ShadowMethod::VirtualShadowMap;
+  if(!showSurfels && !showVsm)
+    return;
+
+  shaders.waitCompiler();
+
+  auto drawNumber = [&cmd](Vec2 origin, uint32_t wordOffset) {
+    struct Push {
+      Vec2     origin;
+      uint32_t wordOffset;
+      } push = {origin, wordOffset};
+    cmd.setPushData(push);
+    cmd.draw(nullptr, 0, 3);
+    };
+
+  const auto sz = sceneLinear.size();
+  cmd.setDebugMarker("Debug counters");
+  cmd.setScissor(0, 0, std::min(showVsm && showSurfels ? 200 : 100, sz.w), std::min(showVsm ? 212 : 132, sz.h));
+  cmd.setPipeline(shaders.drawDbgNumber);
+  if(showVsm) {
+    cmd.setBinding(0, vsm.pageList);
+    // VsmHeader has 16 mip counts and 16 ivec4 bounds before pageOmniCount.
+    drawNumber({100, 100}, 0);             // pageCount
+    drawNumber({100, 150}, 4 + 16 + 16*4); // pageOmniCount
+    drawNumber({100, 200}, 1);             // meshletCount
+    }
+  if(showSurfels) {
+    cmd.setBinding(0, surf.surfels);
+    const float x = showVsm ? 200.5f : 100.5f;
+    // The ambient shader used integer fragment coordinates.
+    drawNumber({x, 100.5f}, 0); // SurfHeader::count
+    drawNumber({x, 120.5f}, 3); // SurfHeader::added
+    }
+  cmd.setScissor(0, 0, sz.w, sz.h);
   }
 
 void Renderer::drawSwrDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
@@ -1055,7 +1084,7 @@ void Renderer::drawSwrDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const W
 
 void Renderer::drawRtsmDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
   static bool enable = false;
-  if(!enable || !settings.rtsmEnabled)
+  if(!enable || settings.shadowMethod!=ShadowMethod::SoftwareRayTracing)
     return;
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}});
@@ -1155,12 +1184,11 @@ void Renderer::buildHiZ(Tempest::Encoder<Tempest::CommandBuffer>& cmd) {
   }
 
 void Renderer::drawVsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview) {
-  if(!settings.vsmEnabled)
+  if(settings.shadowMethod!=ShadowMethod::VirtualShadowMap)
     return;
 
   static bool omniLights = true;
-  const bool directLight  = !settings.rtsmEnabled;
-  const bool doVirtualFog = directLight && sky.quality!=VolumetricLQ && sky.quality!=PathTrace;
+  const bool doVirtualFog = sky.quality!=VolumetricLQ && sky.quality!=PathTrace;
 
   auto& scene      = wview.sceneGlobals();
   auto& sceneUbo   = scene.uboGlobal[SceneGlobals::V_Main];
@@ -1208,7 +1236,7 @@ void Renderer::drawVsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView&
     cmd.dispatchThreads(wview.lights().size());
     }
 
-  if(directLight) {
+  {
     cmd.setBinding(0, sceneUbo);
     cmd.setBinding(1, gbufDiffuse, Sampler::nearest());
     cmd.setBinding(2, gbufNormal,  Sampler::nearest());
@@ -1291,7 +1319,7 @@ void Renderer::drawVsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView&
   }
 
 void Renderer::drawRtsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview) {
-  if(!settings.rtsmEnabled)
+  if(settings.shadowMethod!=ShadowMethod::SoftwareRayTracing)
     return;
 
   const int RTSM_BIN_SIZE   = 32;
@@ -1341,6 +1369,7 @@ void Renderer::drawRtsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView
     push.meshletCount = uint32_t(clusters.size());
     cmd.setPushData(push);
 
+    /*
     if(sky.quality==VolumetricHQ) {
       cmd.setBinding(0, epipolar.epTrace);
       cmd.setBinding(1, sceneUbo);
@@ -1349,6 +1378,7 @@ void Renderer::drawRtsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView
       cmd.setPipeline(shaders.rtsmFogPages);
       cmd.dispatchThreads(epipolar.epTrace.size());
       }
+    */
 
     cmd.setBinding(0, outputImage);
     cmd.setBinding(1, sceneUbo);
@@ -1432,7 +1462,7 @@ void Renderer::drawRtsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView
   }
 
 void Renderer::drawRtsmOmni(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview) {
-  if(!settings.rtsmEnabled)
+  if(settings.shadowMethod!=ShadowMethod::SoftwareRayTracing)
     return;
 
   static bool omniLights = true;
@@ -1452,6 +1482,9 @@ void Renderer::drawRtsmOmni(Tempest::Encoder<Tempest::CommandBuffer>& cmd, World
   const auto& lightsSsbo   = wview.lights().lightsSsbo();
   const auto  maxMeshlets  = drawCmd.maxMeshlets();
   const auto  lightsTotal  = uint32_t(wview.lights().size());
+
+  if(lightsTotal==0)
+    return;
 
   // alloc resources, for omni-lights
   auto& posList        = usesScratch(rtsm.posList,        64*1024*1024); // arbitrary
@@ -1592,10 +1625,10 @@ void Renderer::drawRtsmOmni(Tempest::Encoder<Tempest::CommandBuffer>& cmd, World
 
   // in tile primitives
   {
+    const auto maxGroupsX = uint32_t(Resources::device().properties().compute.maxGroups.x);
     struct Push { Vec3 originLwc; float znear; } push = {};
     push.originLwc = scene.originLwc;
     push.znear     = scene.znear;
-    cmd.setPushData(push);
     cmd.setBinding(0, lightTiles);
     cmd.setBinding(1, sceneUbo);
     cmd.setBinding(2, gbufNormal);
@@ -1608,9 +1641,11 @@ void Renderer::drawRtsmOmni(Tempest::Encoder<Tempest::CommandBuffer>& cmd, World
     cmd.setBinding(9, dbg64);
 
     cmd.setPipeline(shaders.rtsmTaskOmni);
+    cmd.setPushData(maxGroupsX);
     cmd.dispatch(1);
 
     cmd.setPipeline(shaders.rtsmPrimOmni);
+    cmd.setPushData(push);
     cmd.dispatchIndirect(drawTasks, 0);
   }
 
@@ -1783,7 +1818,7 @@ void Renderer::drawShadowResolve(Encoder<CommandBuffer>& cmd, const WorldView& w
     return;
 
   auto& scene = wview.sceneGlobals();
-  cmd.setDebugMarker(settings.vsmEnabled ? "DirectSunLight-VSM" : "DirectSunLight");
+  cmd.setDebugMarker(settings.shadowMethod==ShadowMethod::VirtualShadowMap ? "DirectSunLight-VSM" : "DirectSunLight");
 
   auto originLwc = scene.originLwc;
   cmd.setPushData(&originLwc, sizeof(originLwc));
@@ -1793,7 +1828,6 @@ void Renderer::drawShadowResolve(Encoder<CommandBuffer>& cmd, const WorldView& w
   cmd.setBinding(3, zbuffer,     Sampler::nearest());
   if(shadow.directLightPso==&shaders.vsmDirectLight) {
     cmd.setBinding(4, vsm.pageTbl);
-    cmd.setBinding(5, vsm.pageList);
     cmd.setBinding(6, vsm.pageData);
     cmd.setBinding(8, scene.vsmDbg);
     }
@@ -1811,10 +1845,11 @@ void Renderer::drawShadowResolve(Encoder<CommandBuffer>& cmd, const WorldView& w
     cmd.setBinding(11,scene.rtScene.rtDesc);
     }
   else if(shadow.directLightPso==&shaders.rtsmDirectLight) {
+    const bool hasPointLights = wview.lights().size() != 0 && !rtsm.outputImageClr.isEmpty();
     cmd.setBinding(4, rtsm.outputImage);
-    cmd.setBinding(5, rtsm.outputImageClr.isEmpty() ? Resources::fallbackBlack() : textureCast<Texture2d&>(rtsm.outputImageClr));
+    cmd.setBinding(5, hasPointLights ? textureCast<Texture2d&>(rtsm.outputImageClr) : Resources::fallbackBlack());
     }
-  else {
+  else if(shadow.directLightPso==&shaders.directLightSh) {
     for(size_t r=0; r<Resources::ShadowLayers; ++r) {
       if(shadowMap[r].isEmpty())
         continue;
@@ -1823,7 +1858,7 @@ void Renderer::drawShadowResolve(Encoder<CommandBuffer>& cmd, const WorldView& w
     }
 
   cmd.setPipeline(*shadow.directLightPso);
-  if(settings.vsmEnabled) {
+  if(settings.shadowMethod==ShadowMethod::VirtualShadowMap) {
     cmd.setPushData(settings.vsmMipBias);
     cmd.setPipeline(*shadow.directLightPso);
     }
@@ -1832,10 +1867,10 @@ void Renderer::drawShadowResolve(Encoder<CommandBuffer>& cmd, const WorldView& w
 
 void Renderer::drawLights(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
   static bool light = true;
-  if(!light)
+  if(!light || wview.lights().size()==0)
     return;
 
-  if(settings.rtsmEnabled && !rtsm.outputImageClr.isEmpty())
+  if(settings.shadowMethod==ShadowMethod::SoftwareRayTracing && !rtsm.outputImageClr.isEmpty())
     return;
 
   auto& scene   = wview.sceneGlobals();
@@ -1957,7 +1992,7 @@ void Renderer::prepareFog(Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview
     cmd.dispatchThreads(uint32_t(sky.fogLut3D.w()), uint32_t(sky.fogLut3D.h()));
     }
 
-  if(settings.vsmEnabled && !settings.pathTraceEnabled && (sky.quality==VolumetricHQ || sky.quality==Epipolar)) {
+  if(settings.shadowMethod==ShadowMethod::VirtualShadowMap && !settings.pathTraceEnabled && (sky.quality==VolumetricHQ || sky.quality==Epipolar)) {
     cmd.setFramebuffer({});
     cmd.setDebugMarker("VSM-epipolar-fog");
     cmd.setBinding(0, epipolar.epTrace);
@@ -1975,7 +2010,7 @@ void Renderer::prepareFog(Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview
       break;
     case VolumetricHQ: {
       auto& occlusionLut = usesImage2d(sky.occlusionLut, TextureFormat::R32U, zbuffer.size());
-      if(settings.vsmEnabled && !settings.rtsmEnabled && !settings.pathTraceEnabled) {
+      if(settings.shadowMethod==ShadowMethod::VirtualShadowMap && !settings.pathTraceEnabled) {
         cmd.setFramebuffer({});
         cmd.setBinding(0, occlusionLut);
         cmd.setBinding(1, epipolar.epTrace);
@@ -2021,8 +2056,11 @@ void Renderer::prepareFog(Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview
 
 void Renderer::prepareEpipolar(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview) {
   const bool doVolumetricFog = sky.quality!=VolumetricLQ && sky.quality!=PathTrace;
-  if(!doVolumetricFog || (!settings.vsmEnabled && !settings.rtsmEnabled))
+  if(!doVolumetricFog ||
+     (settings.shadowMethod!=ShadowMethod::VirtualShadowMap &&
+      (settings.shadowMethod!=ShadowMethod::SoftwareRayTracing || sky.quality!=Epipolar))) {
     return;
+    }
 
   auto& scene  = wview.sceneGlobals();
 
@@ -2037,10 +2075,7 @@ void Renderer::prepareEpipolar(Tempest::Encoder<Tempest::CommandBuffer>& cmd, Wo
   cmd.setBinding(2, scene.uboGlobal[SceneGlobals::V_Main]);
   cmd.setBinding(3, epipoles);
   cmd.setBinding(4, zbuffer);
-  if(settings.vsmEnabled)
-    cmd.setPipeline(shaders.fogEpipolarVsm);
-  else if(settings.rtsmEnabled)
-    cmd.setPipeline(shaders.fogEpipolarVsm);
+  cmd.setPipeline(shaders.fogEpipolarVsm);
   cmd.dispatch(uint32_t(epTrace.h()));
   }
 
@@ -2053,6 +2088,8 @@ void Renderer::prepareLightsBvh(Tempest::Encoder<Tempest::CommandBuffer>& cmd, W
     uint32_t numLights;
     } push = {};
   const uint32_t numLights = uint32_t(wview.lights().size());
+  if(numLights==0 && settings.giMethod==GiMethod::Microrendering && !settings.pathTraceEnabled)
+    return;
   push.numLightsPot = nextPot(numLights);
   push.numLights    = numLights;
 
@@ -2062,7 +2099,7 @@ void Renderer::prepareLightsBvh(Tempest::Encoder<Tempest::CommandBuffer>& cmd, W
   auto& ctrl       = usesSsboInit(lightsTree.bvhCtrl, shaders.lightsBvh.sizeofBuffer(3, (numLights + 31 )/32));
 
   const bool ltree = settings.pathTraceEnabled;
-  const bool lbvh  = (settings.giMethod==GiMethod::IrrC);
+  const bool lbvh  = (settings.giMethod==GiMethod::IrrC || settings.giMethod==GiMethod::Microrendering);
 
   cmd.setDebugMarker("LightsTree");
   cmd.setFramebuffer({});
@@ -2353,6 +2390,168 @@ void Renderer::prepareIrradiance(Encoder<CommandBuffer>& cmd, WorldView& wview) 
   cmd.dispatch(1);
   }
 
+void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+  if(settings.giMethod!=GiMethod::Microrendering)
+    return;
+
+  static bool freezeProbes = false;
+  if(freezeProbes && !microrendering.probes.isEmpty())
+    return;
+
+  static bool dbgRendering = false;
+  static bool hqLighting   = true;
+
+  const uint32_t maxAlloc    = 1024;
+  const uint32_t maxProbes   = microrendering.maxProbes;
+  const uint32_t gbufferSize = microrendering.atlasDim * 16;
+
+  const auto& scene   = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
+  const auto& bvh     = wview.landscapeBvh();
+  const auto& buckets = wview.drawBuckets();
+  if(bvh.isEmpty())
+    return;
+
+  auto& hashTable   = usesSsboInit(microrendering.hashTable, 2'097'152 * sizeof(uint32_t)); // 8MB
+  auto& voteTable   = usesSsboInit(microrendering.voteTable,  microrendering.hashTable.byteSize());
+  auto& probes      = usesSsboInit(microrendering.probes, shaders.microrendering.request.sizeofBuffer(6, maxProbes));
+  auto& allocQueue  = usesSsboInit(microrendering.allocQueue, shaders.microrendering.alloc.sizeofBuffer(7, maxAlloc));
+  auto& reuseBit    = usesSsboInit(microrendering.reuseBit, (maxProbes + 31) / 32 * sizeof(uint32_t));
+  auto& freeList    = usesSsbo(microrendering.freeList, shaders.microrendering.freeList.sizeofBuffer(9, maxProbes));
+  auto& renderQueue = usesSsboInit(microrendering.renderQueue, shaders.microrendering.newProbes.sizeofBuffer(10, maxAlloc));
+  auto& pointRq     = usesSsbo(microrendering.pointRq, shaders.microrendering.requestPoints.sizeofBuffer(1, size_t(zbuffer.w()) * size_t(zbuffer.h())));
+  auto& pointHash   = usesSsbo(microrendering.pointHash, microrendering.hashTable.byteSize());
+  auto& points      = usesSsbo(microrendering.points, shaders.microrendering.allocPoints.sizeofBuffer(6, microrendering.maxPoints));
+  auto& lightTasks  = usesSsbo(microrendering.lightTasks, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes - 1));
+  auto& gbufDiff    = usesImage2d(microrendering.gbufDiff, TextureFormat::RGBA8, gbufferSize, gbufferSize);
+  auto& gbufNorm    = usesImage2d(microrendering.gbufNorm, TextureFormat::RGBA8, gbufferSize, gbufferSize);
+  auto& gbufDepth   = usesImage2d(microrendering.gbufDepth, TextureFormat::R16, gbufferSize, gbufferSize);
+
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("GI-Init");
+  {
+    cmd.setBinding(0, reuseBit);
+    cmd.setBinding(1, allocQueue);
+    cmd.setBinding(2, freeList);
+    cmd.setBinding(3, lightTasks);
+    cmd.setBinding(4, points);
+    cmd.setBinding(5, pointRq);
+    cmd.setPipeline(shaders.microrendering.init);
+    cmd.dispatchThreads(reuseBit.byteSize() / sizeof(uint32_t));
+  }
+
+  cmd.setDebugMarker("GI-Points");
+  {
+    cmd.setBinding(5, pointHash);
+    cmd.setPipeline(shaders.microrendering.clearHash);
+    cmd.dispatchThreads(pointHash.byteSize() / sizeof(uint32_t));
+
+    cmd.setBinding(0, scene);
+    cmd.setBinding(1, pointRq);
+    cmd.setBinding(2, gbufNormal, Sampler::nearest());
+    cmd.setBinding(3, zbuffer,    Sampler::nearest());
+    cmd.setBinding(4, voteTable);
+    cmd.setBinding(6, points);
+    cmd.setPipeline(shaders.microrendering.requestPoints);
+    cmd.dispatchThreads(zbuffer.size());
+
+    cmd.setPipeline(shaders.microrendering.votePoints);
+    cmd.dispatchIndirect(pointRq, 0);
+
+    cmd.setPipeline(shaders.microrendering.allocPoints);
+    cmd.dispatchThreads(voteTable.byteSize() / sizeof(uint32_t));
+  }
+
+  cmd.setDebugMarker("GI-Alloc");
+  {
+    cmd.setBinding(1, points);
+    cmd.setBinding(5, hashTable);
+    cmd.setBinding(6, probes);
+    cmd.setBinding(7, allocQueue);
+    cmd.setBinding(8, reuseBit);
+    cmd.setBinding(9, freeList);
+    cmd.setBinding(10, renderQueue);
+
+    cmd.setPipeline(shaders.microrendering.request);
+    cmd.dispatchThreads(microrendering.maxPoints);
+
+    cmd.setPipeline(shaders.microrendering.alloc);
+    cmd.dispatchThreads(voteTable.byteSize() / sizeof(uint32_t));
+
+    cmd.setPipeline(shaders.microrendering.freeList);
+    cmd.dispatchThreads(microrendering.maxProbes);
+
+    cmd.setPushData(uint32_t(dbgRendering));
+    cmd.setPipeline(shaders.microrendering.newProbes);
+    cmd.dispatch(1);
+
+    cmd.setPipeline(shaders.microrendering.clearHash);
+    cmd.dispatchThreads(hashTable.byteSize() / sizeof(uint32_t));
+
+    cmd.setPipeline(shaders.microrendering.hash);
+    cmd.dispatchThreads(microrendering.maxProbes);
+  }
+
+  cmd.setDebugMarker("GI-Raycast");
+  {
+    cmd.setBinding(1, bvh);
+    cmd.setBinding(2, renderQueue);
+    cmd.setBinding(3, gbufDiff);
+    cmd.setBinding(4, gbufNorm);
+    cmd.setBinding(5, gbufDepth);
+    cmd.setBinding(6, probes);
+    cmd.setBinding(7, buckets.textures());
+    cmd.setBinding(8, Sampler::trillinear());
+    cmd.setPipeline(shaders.microrendering.raycast);
+    cmd.dispatch(maxAlloc);
+  }
+
+  cmd.setDebugMarker("GI-Lighting");
+  {
+    cmd.setBinding(1, probes);
+    cmd.setBinding(8, reuseBit);
+    cmd.setBinding(9, lightTasks);
+    cmd.setPipeline(shaders.microrendering.lightingTask);
+    cmd.dispatchThreads(reuseBit.byteSize() / sizeof(uint32_t));
+
+    cmd.setBinding(0, scene);
+    cmd.setBinding(2, sky.viewCldLut, sky.sampler);
+    cmd.setBinding(3, gbufDiff, Sampler::nearest());
+    if(hqLighting) {
+      cmd.setBinding(4, gbufNorm);
+      cmd.setBinding(5, gbufDepth, Sampler::nearest());
+      cmd.setBinding(6, shadowMap[1], Resources::shadowSampler());
+      // A single zeroed root represents an empty light BVH.
+      if(!Shaders::isLightsTreeSupported() || wview.lights().size()==0)
+        usesSsboInit(lightsTree.bvh, shaders.microrendering.lightingHq.sizeofBuffer(7, 1));
+      cmd.setBinding(7, lightsTree.bvh);
+      cmd.setPipeline(shaders.microrendering.lightingHq);
+      } else {
+      cmd.setPipeline(shaders.microrendering.lighting);
+      }
+    cmd.dispatchIndirect(lightTasks, 0);
+  }
+
+  cmd.setDebugMarker("GI-Interpolate");
+  {
+    bindInterpolation(cmd, wview);
+    cmd.setPipeline(shaders.microrendering.interpolate);
+    cmd.dispatchThreads(microrendering.maxPoints);
+  }
+  }
+
+void Renderer::bindInterpolation(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+  static bool traceVisibility = true;
+  cmd.setPushData(uint32_t(traceVisibility));
+  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(1, microrendering.points);
+  cmd.setBinding(2, wview.landscapeBvh());
+  cmd.setBinding(3, microrendering.gbufDepth, Sampler::nearest());
+  cmd.setBinding(5, microrendering.hashTable);
+  cmd.setBinding(6, microrendering.probes);
+  cmd.setBinding(7, wview.drawBuckets().textures());
+  cmd.setBinding(8, Sampler::trillinear());
+  }
+
 void Renderer::prepareGi(Encoder<CommandBuffer>& cmd, WorldView& wview) {
   if(settings.giMethod!=GiMethod::Probes || !settings.zCloudShadowScale) {
     return;
@@ -2621,6 +2820,23 @@ void Renderer::drawRayQueryDbg(Tempest::Encoder<Tempest::CommandBuffer>& cmd, co
   cmd.draw(nullptr, 0, 3);
   }
 
+void Renderer::drawSwRtDbg(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+  static bool enable = false;
+  if(!enable || !Shaders::isGi3Supported() || wview.landscapeBvh().isEmpty() || shadowMap[1].isEmpty())
+    return;
+
+  cmd.setDebugMarker("SWRT-dbg");
+  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(2, sky.irradianceLut);
+  cmd.setBinding(3, shadowMap[1], Sampler::bilinear());
+  cmd.setBinding(6, wview.landscapeBvh());
+  cmd.setBinding(7, Sampler::trillinear());
+  cmd.setBinding(8, wview.drawBuckets().textures());
+  cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
+  cmd.setPipeline(shaders.swrtDbg);
+  cmd.draw(nullptr, 0, 3);
+  }
+
 void Renderer::drawSurfelsDbg(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
   if(settings.giMethod!=GiMethod::IrrC)
     return;
@@ -2655,6 +2871,53 @@ void Renderer::drawProbesDbg(Encoder<CommandBuffer>& cmd, const WorldView& wview
   cmd.draw(nullptr, 0, 36, 0, gi.maxProbes);
   }
 
+void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+  if(settings.giMethod!=GiMethod::Microrendering || microrendering.probes.isEmpty())
+    return;
+
+  static bool enable = false;
+  if(!enable)
+    return;
+
+  static int viewMode = 1; // 0: probe G-buffer, 1: point SH2, 2: probe SH2
+
+  const bool drawLinks = viewMode == 1 && !microrendering.points.isEmpty() && !wview.landscapeBvh().isEmpty();
+
+  if(drawLinks) {
+    cmd.setDebugMarker("GI-PickPoint");
+    cmd.setFramebuffer({});
+    cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+    cmd.setBinding(1, microrendering.points);
+    cmd.setBinding(2, zbuffer, Sampler::nearest());
+    cmd.setPushData(microrendering.cursor);
+    cmd.setPipeline(shaders.microrendering.pickPoint);
+    cmd.dispatch(1);
+
+    cmd.setDebugMarker("GI-InterpolateReplay");
+    bindInterpolation(cmd, wview);
+    cmd.setPipeline(shaders.microrendering.interpolateDbg);
+    cmd.dispatch(1);
+    }
+
+  cmd.setDebugMarker("GI-Debug");
+  cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Preserve, Tempest::Preserve});
+  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(3, microrendering.gbufDiff, Sampler::nearest());
+  cmd.setBinding(4, sky.viewCldLut, sky.sampler);
+  cmd.setBinding(5, microrendering.points);
+  cmd.setBinding(6, microrendering.probes);
+  cmd.setPushData(int32_t(viewMode));
+  cmd.setPipeline(shaders.microrendering.probeDbg);
+  const auto count = viewMode == 1 ? microrendering.maxPoints : microrendering.maxProbes;
+  cmd.draw(nullptr, 0, 36, 0, count - 1);
+
+  if(drawLinks) {
+    cmd.setBinding(2, sceneDepth, Sampler::nearest());
+    cmd.setPipeline(shaders.microrendering.pointDbgLinks);
+    cmd.draw(nullptr, 0, 6, 0, 17);
+    }
+  }
+
 void Renderer::drawProbesHitDbg(Encoder<CommandBuffer>& cmd) {
   if(settings.giMethod!=GiMethod::Probes)
     return;
@@ -2685,7 +2948,6 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
   if(settings.giMethod==GiMethod::IrrC && settings.zCloudShadowScale) {
     cmd.setBinding(3, surf.irrImage, Sampler::nearest(ClampMode::ClampToEdge));
     cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge)); //TODO: remove once splatting is working
-    cmd.setBinding(5, surf.surfels);
     cmd.setPipeline(shaders.ambientLightSurf);
     }
   else if(settings.giMethod==GiMethod::Probes && settings.zCloudShadowScale) {
@@ -2695,6 +2957,17 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
     cmd.setBinding(6, gi.probes);
     cmd.setBinding(7, gi.probesLighting);
     cmd.setPipeline(shaders.probeAmbient);
+    }
+  else if(settings.giMethod == GiMethod::Microrendering && !microrendering.probes.isEmpty()) {
+    cmd.setBinding(3, sky.irradianceLut);
+    if(settings.zCloudShadowScale)
+      cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge));
+    else
+      cmd.setBinding(4, Resources::fallbackTexture(), Sampler::nearest(ClampMode::ClampToEdge));
+    cmd.setBinding(5, microrendering.pointHash);
+    cmd.setBinding(6, microrendering.points);
+    cmd.setBinding(7, zbuffer, Sampler::nearest());
+    cmd.setPipeline(shaders.microrendering.finalGather);
     }
   else if(settings.zCloudShadowScale) {
     cmd.setBinding(3, sky.irradianceLut);
@@ -2716,15 +2989,16 @@ Tempest::Attachment Renderer::screenshoot(uint8_t frameId, Tempest::Size size) {
   uint32_t h    = uint32_t(size.h);
   auto     img  = device.attachment(Tempest::TextureFormat::RGBA8,w,h);
 
+  auto world  = Gothic::inst().world();
   auto wview  = Gothic::inst().worldView();
   auto camera = Gothic::inst().camera();
-  if(wview==nullptr || camera==nullptr)
+  if(world == nullptr || wview == nullptr || camera == nullptr)
     return Attachment();
 
   CommandBuffer cmd;
   {
   auto enc = cmd.startEncoding(device);
-  draw(img,enc,frameId,*wview,*camera);
+  draw(img, enc, frameId, *wview, *camera, world->time(), world->tickCount());
   }
 
   auto sync = device.submit(cmd);

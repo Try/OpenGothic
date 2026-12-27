@@ -3,11 +3,14 @@
 #include <zenkit/DaedalusScript.hh>
 #include <Tempest/Log>
 
+#include <algorithm>
 #include <cassert>
 #include <charconv>
 
 #include "world/objects/npc.h"
 #include "gothic.h"
+#include "resources.h"
+#include "utils/gthfont.h"
 
 using namespace Tempest;
 using namespace Compatibility;
@@ -202,8 +205,16 @@ void DirectMemory::tick(uint64_t dt) {
   if(auto* sym = vm.find_symbol_by_name("_FF_Hook")) {
     vm.call_function(sym);
     }
+  }
 
-  tickUi(dt);
+void DirectMemory::setUiSize(int w, int h) {
+  if(w <= 0 || h <= 0)
+    return;
+
+  if(auto* vScreen = mem32.deref<zCView>(memGame._ZCSESSION_VIEWPORT)) {
+    vScreen->PSIZEX = w;
+    vScreen->PSIZEY = h;
+    }
   }
 
 void DirectMemory::eventPlayAni(std::string_view ani) {
@@ -1759,23 +1770,21 @@ void DirectMemory::setupFontFunctions() {
     });
   }
 
-void DirectMemory::tickUi(uint64_t dt) {
-  if(auto* vScreen = mem32.deref<zCView>(memGame._ZCSESSION_VIEWPORT)) {
-    //TODO: report correct screen size
-    vScreen->PSIZEX = 800;
-    vScreen->PSIZEY = 600;
-    }
-
-  //NOTE: PRINT_EXT
+void DirectMemory::tickUi(Painter& p, const Rect& area, float scale) {
+  // NOTE: PRINT_EXT
   if(auto* vPrint = mem32.deref<const zCView>(memGame.ARRAY_VIEW[0])) {
-    auto* vList = vPrint->TEXTLINES_NEXT!=0 ? mem32.deref<const zCList>(vPrint->TEXTLINES_NEXT) : nullptr;
+    const int   virtualSize = 8192;
+    const auto& font        = Resources::dialogFont(scale);
+    std::string text;
+    auto*       vList = vPrint->TEXTLINES_NEXT != 0 ? mem32.deref<const zCList>(vPrint->TEXTLINES_NEXT) : nullptr;
     while(vList!=nullptr) {
       if(auto* textView = mem32.deref<const zCViewText>(vList->data)) {
-        std::string dst; //TODO: avoid reallocations
-        memFromString(dst, textView->text);
-        // Log::i("zCViewText: ", dst);
+        memFromString(text, textView->text);
+        const int x = area.x + std::clamp(textView->posx, 0, virtualSize) * area.w / virtualSize;
+        const int y = area.y + std::clamp(textView->posy, 0, virtualSize) * area.h / virtualSize;
+        font.drawText(p, x, y + font.pixelSize(), text);
         }
-      vList = vList->next!=0 ? mem32.deref<const zCList>(vList->next) : 0;
+      vList = vList->next != 0 ? mem32.deref<const zCList>(vList->next) : nullptr;
       }
     }
   }

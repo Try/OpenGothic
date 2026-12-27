@@ -94,14 +94,14 @@ void processFineTiling(const uint tilePtr, const uint visCount) {
     meshListPtr[laneID] = ptr;
 
     const ivec2 tileId = ivec2(gl_WorkGroupID.xy)*4 + ivec2(laneID%4, laneID/4);
-    storeTile(tileId, ptr, size);
+    storeTile(tileId, ptr, ptr==NULL ? 0 : size);
     }
   barrier();
 
   traceMeshletsFine(tilePtr, visCount, false);
   }
 
-void processTiling(const uint tilePtr, const uint visCount, const int boxId) {
+bool processTiling(const uint tilePtr, const uint visCount, const int boxId) {
   const uint laneID = gl_LocalInvocationIndex;
 
   numMeshlets[0] = 0;
@@ -115,12 +115,15 @@ void processTiling(const uint tilePtr, const uint visCount, const int boxId) {
     meshListPtr[0] = allocScratch(numMeshlets[0]);
   barrier();
 
+  if(meshListPtr[0]==NULL)
+    return false;
+
   if(secondPass) {
     numMeshlets[0] = 0;
     barrier();
 
     traceMeshlets(tilePtr, visCount, boxId, false);
-    return;
+    return true;
     }
 
   const uint numMeshletsGlob = numMeshlets[0];
@@ -128,6 +131,7 @@ void processTiling(const uint tilePtr, const uint visCount, const int boxId) {
   for(uint i=laneID; i<numMeshletsGlob; i+=NumThreads) {
     pos.data[meshListPtrGlob + i] = meshletsId[i];
     }
+  return true;
   }
 
 void main() {
@@ -136,15 +140,14 @@ void main() {
   tileBboxes(ivec2(gl_WorkGroupID.xy), RTSM_LARGE_TILE);
   barrier();
 
-  if(numSlices[0]==0) {
-    for(int i=0; i<16; ++i) {
-      ivec2 tileId = ivec2(gl_WorkGroupID.xy)*4 + ivec2(i%4, i/4);
+  if(numSlices[0]==0 || !processTiling(1, pos.data[0], 0)) {
+    if(laneID<16) {
+      ivec2 tileId = ivec2(gl_WorkGroupID.xy)*4 + ivec2(laneID%4, laneID/4);
       storeTile(tileId, NULL, 0);
       }
     return;
     }
 
-  processTiling(1, pos.data[0], 0);
   memoryBarrierBuffer();
   barrier();
 

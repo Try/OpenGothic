@@ -69,7 +69,7 @@ void Effect::setupPfx(World& owner) {
   if(pfxDecl==nullptr)
     return;
 
-  pfx = PfxEmitter(owner,pfxDecl);
+  pfx = owner.addPfxView(pfxDecl);
   if(root->isMeshEmmiter())
     pfx.setMesh(meshEmitter,pose);
   pfx.setActive(active);
@@ -86,9 +86,9 @@ void Effect::setupSfx(World& owner) {
 
   if(!sfxID.empty()) {
     Vec3 pos3 = {pos.at(3,0),pos.at(3,1),pos.at(3,2)};
-    sfx = ::Sound(owner,::Sound::T_Regular,sfxID,pos3,2500.f,false);
-    sfx.setAmbient(sfxIsAmbient);
-    sfx.play();
+    if(sfxIsAmbient)
+      sfx = owner.addSoundHandle(WorldSound::T_Ambient, sfxID, pos3, 2500.f, false); else
+      sfx = owner.addSoundHandle(WorldSound::T_Regular, sfxID, pos3, 2500.f, false);
     }
   }
 

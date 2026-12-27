@@ -32,6 +32,8 @@ shared uint meshListPtr;
 void storeBin(uint lightId, uint ptr, uint num) {
   if(gl_LocalInvocationIndex!=0)
     return;
+  if(ptr==NULL)
+    num = 0;
   imageStore(lightBins, ivec2(lightId,0), ivec4(ptr,num,0,0));
   }
 

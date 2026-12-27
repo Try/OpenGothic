@@ -3,6 +3,7 @@
 #include <Tempest/Color>
 #include <Tempest/Font>
 #include <Tempest/Icon>
+#include <Tempest/RenderPipeline>
 
 class Assets {
   public:
@@ -24,6 +25,11 @@ class Assets {
       Tempest::Icon close_save;
       Tempest::Icon more;
       Tempest::Icon add;
+      Tempest::Icon target;
+      Tempest::Icon locationSearching;
+      Tempest::Icon search;
+      Tempest::Icon filterList;
+      Tempest::Icon settingsPhotoCamera;
       Tempest::Icon down, up;
       Tempest::Icon tri_close, tri_open, tri_open_small;
       Tempest::Icon check_off, check_on;
@@ -41,4 +47,7 @@ class Assets {
       } im;
 
     Tempest::Font fntSmall, fntApp;
+    const Tempest::RenderPipeline gizmoPipeline;
+    const Tempest::RenderPipeline gizmoGuide;
+    const Tempest::RenderPipeline lightImposter;
   };

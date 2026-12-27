@@ -5,9 +5,7 @@
 #include <vector>
 #include <functional>
 #include <atomic>
-#include <algorithm>
 #include <condition_variable>
-#include <new>
 
 class Workers final {
   public:
@@ -17,18 +15,8 @@ class Workers final {
     static void setThreadName(const char* threadName);
 
     template<class T,class F>
-    static void parallelFor(T* b, T* e, const F& func) {
-      inst().runParallelFor(b,std::distance(b,e),func);
-      }
-
-    template<class T,class F>
-    static void parallelFor(std::vector<T>& data, const F& func) {
-      inst().runParallelFor(data.data(),data.size(),func);
-      }
-
-    template<class T,class F>
     static void parallelTasks(std::vector<T>& data, const F& func) {
-      inst().runParallelFor(data.data(),data.size(),func);
+      inst().runParallelFor(data.data(), data.size(), func);
       }
 
     template<class F>

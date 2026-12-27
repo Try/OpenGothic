@@ -14,6 +14,7 @@
 #include "project/projectmgr.h"
 #include "utils/fileext.h"
 #include "utils/workers.h"
+#include "gothic.h"
 #include "resources.h"
 
 using namespace Tempest;
@@ -43,10 +44,12 @@ zenkit::Mat3 WorldEdit::Vob::rotation() const {
 void WorldEdit::Vob::clearView() {
   for(auto& i:child)
     i->clearView();
-  phys  = PhysicMesh();
-  mesh  = MeshObjects::Mesh();
-  mdl   = MdlVisual();
-  light = LightGroup::Light();
+  phys    = PhysicMesh();
+  mesh    = MeshObjects::Mesh();
+  mdl     = MdlVisual();
+  light   = LightGroup::Light();
+  pfx     = PfxEmitter();
+  pfxCtrl = PfxEmitter();
   }
 
 void WorldEdit::Vob::initView(WorldEdit& owner) {
@@ -63,10 +66,11 @@ void WorldEdit::Vob::initView(WorldEdit& owner) {
 
   if(!vob.show_visual) {
     mesh = MeshObjects::Mesh();
-    mdl   = MdlVisual();
+    mdl  = MdlVisual();
+    pfx  = PfxEmitter();
     }
   if(!vob.cd_dynamic) {
-    phys  = PhysicMesh();
+    phys = PhysicMesh();
     }
 
   if(vob.type==zenkit::VirtualObjectType::zCVobLight) {
@@ -85,7 +89,23 @@ void WorldEdit::Vob::initView(WorldEdit& owner) {
     return;
     }
 
+  auto makePfx = [&](std::string_view name) {
+    auto emitter = owner.wview->addPfxView(Gothic::inst().loadParticleFx(name));
+    emitter.setObjMatrix(pos);
+    emitter.setLooped(true);
+    emitter.setActive(true);
+    return emitter;
+    };
+
+  if(auto* controller = dynamic_cast<const zenkit::VParticleEffectController*>(&vob)) {
+    pfxCtrl = controller->initially_running ? makePfx(controller->pfx_name) : PfxEmitter();
+    }
+
   auto visualMesh = [](const zenkit::VirtualObject& vob) -> std::tuple<std::string_view,bool,zenkit::VisualType> {
+    if(vob.visual!=nullptr &&
+       (vob.visual->type==zenkit::VisualType::PARTICLE_EFFECT || vob.visual->type==zenkit::VisualType::DECAL)) {
+      return {vob.visual->name, vob.show_visual, vob.visual->type};
+      }
     if(vob.type==zenkit::VirtualObjectType::zCVob && vob.visual!=nullptr) {
       return {vob.visual->name, vob.show_visual, vob.visual->type};
       }
@@ -123,7 +143,8 @@ void WorldEdit::Vob::initView(WorldEdit& owner) {
        mesh.setWind(vob.anim_mode,vob.anim_strength);
        mesh.setObjMatrix(pos);
        }
-     if(true || vob.cd_dynamic) {
+     mdl = MdlVisual();
+     if(physics) {
        phys = PhysicMesh(*view, *owner.physics, false);
        phys.setObjMatrix(pos);
        phys.setPayloadPtr(orig.get());
@@ -134,13 +155,18 @@ void WorldEdit::Vob::initView(WorldEdit& owner) {
     case zenkit::VisualType::MORPH_MESH:{
       // *.MDS; *.ASC; *.MMS
       auto visualMdl = std::string(visName);
-      FileExt::exchangeExt(visualMdl,"ASC","MDL");
+      if(FileExt::exchangeExt(visualMdl,"ASC","MDL") &&
+         Resources::vdfsIndex().find(visualMdl)==nullptr) {
+        visualMdl = visName;
+        }
 
       auto view = Resources::loadMesh(visualMdl);
       if(!view)
         return;
       // setType(M_Mdl);
       // mdl.proto = view;
+      mesh = MeshObjects::Mesh();
+      mdl  = MdlVisual();
       mdl.setYTranslationEnable(false);
       mdl.setVisual(view->skeleton.get());
 
@@ -151,7 +177,7 @@ void WorldEdit::Vob::initView(WorldEdit& owner) {
         mdl.setObjMatrix(pos);
         }
 
-      if(true || vob.cd_dynamic) {
+      if(physics) {
         phys = PhysicMesh(*view, *owner.physics, false);
         phys.setSkeleton(view->skeleton.get());
         //phys.setObjMatrix(pos);
@@ -160,8 +186,26 @@ void WorldEdit::Vob::initView(WorldEdit& owner) {
         }
       break;
       }
-    case zenkit::VisualType::DECAL:
     case zenkit::VisualType::PARTICLE_EFFECT:
+      if(visShow)
+        pfx = makePfx(visName);
+      break;
+    case zenkit::VisualType::DECAL: {
+      if(!visShow)
+        break;
+      if(vob.sprite_camera_facing_mode!=zenkit::SpriteAlignment::NONE) {
+        mesh = MeshObjects::Mesh();
+        pfx  = owner.wview->addPfxView(vob);
+        pfx.setObjMatrix(pos);
+        pfx.setActive(true);
+        pfx.setLooped(true);
+        } else if(auto decal = dynamic_cast<const zenkit::VisualDecal*>(vob.visual.get())) {
+        pfx  = PfxEmitter();
+        mesh = owner.wview->addDecalView(*decal);
+        mesh.setObjMatrix(pos);
+        }
+      break;
+      }
     case zenkit::VisualType::AI_CAMERA:
     case zenkit::VisualType::UNKNOWN:
       break;
@@ -179,6 +223,8 @@ void WorldEdit::Vob::setPosition(const Tempest::Vec3& v) {
   phys.setObjMatrix(pos);
   mdl .setObjMatrix(pos);
   mesh.setObjMatrix(pos);
+  pfx.setObjMatrix(pos);
+  pfxCtrl.setObjMatrix(pos);
   light.setPosition(v);
   }
 
@@ -193,21 +239,30 @@ void WorldEdit::Vob::setRotation(const zenkit::Mat3& rot) {
   phys.setObjMatrix(pos);
   mdl .setObjMatrix(pos);
   mesh.setObjMatrix(pos);
+  pfx.setObjMatrix(pos);
+  pfxCtrl.setObjMatrix(pos);
   }
 
 void WorldEdit::Vob::setVisual(WorldEdit& owner, std::string_view vis) {
   orig->visual_name  = vis; //legacy
   orig->show_visual  = true;
-  orig->visual       = std::make_shared<zenkit::VisualMesh>();
+  if(FileExt::hasExt(vis, "PFX")) {
+    orig->visual = std::make_shared<zenkit::VisualParticleEffect>();
+    orig->visual->type = zenkit::VisualType::PARTICLE_EFFECT;
+    } else if(FileExt::hasExt(vis,"MDL") || FileExt::hasExt(vis,"ASC")) {
+    orig->visual = std::make_shared<zenkit::VisualModel>();
+    orig->visual->type = zenkit::VisualType::MODEL;
+    } else {
+    orig->visual = std::make_shared<zenkit::VisualMesh>();
+    orig->visual->type = zenkit::VisualType::MESH;
+    }
   orig->visual->name = vis;
-  orig->visual->type = zenkit::VisualType::MESH;
   clearView();
   initView(owner);
   }
 
 void WorldEdit::Vob::setCollision(WorldEdit& owner, bool cd) {
-  orig->cd_static  = cd;
-  orig->cd_dynamic = cd;
+  physics = cd;
   clearView();
   initView(owner);
   }

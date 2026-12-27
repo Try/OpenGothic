@@ -14,6 +14,10 @@ layout(local_size_x = 512) in;
 const uint NumThreads = gl_WorkGroupSize.x*gl_WorkGroupSize.y*gl_WorkGroupSize.z;
 const uint sizeof_Task = 2;
 
+layout(push_constant, std430) uniform UboPush {
+  uint maxGroupsX;
+  } push;
+
 layout(binding = 0)         uniform  utexture2D lightTiles;
 layout(binding = 1, std140) uniform  UboScene   { SceneDesc scene; };
 //
@@ -96,5 +100,6 @@ void main() {
   processTiles(false);
   barrier();
 
-  drawTasks = uvec4(numTasks, 1, 1, wPtr);
+  // The primitive pass indexes tasks only along X.
+  drawTasks = uvec4(min(numTasks, push.maxGroupsX), 1, 1, wPtr);
   }

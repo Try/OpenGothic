@@ -137,13 +137,14 @@ LightGroup::Light LightGroup::add(const zenkit::LightPreset& vob) {
   l.setPosition(Vec3(0, 0, 0));
   l.setDebugName(vob.preset);
 
-  if(!vob.range_animation_scale.empty()) {
+  if(!vob.is_static && !vob.range_animation_scale.empty()) {
     l.setRange(vob.range_animation_scale,vob.range,vob.range_animation_fps,vob.range_animation_smooth);
     } else {
     l.setRange(vob.range);
     }
 
-  if(!vob.color_animation_list.empty()) {
+  // if(!vob.color_animation_list.empty()) {
+  if(!vob.is_static) {
     l.setColor(vob.color_animation_list,vob.color_animation_fps,vob.color_animation_smooth);
     } else {
     l.setColor(Vec3(vob.color.r / 255.f, vob.color.g / 255.f, vob.color.b / 255.f));

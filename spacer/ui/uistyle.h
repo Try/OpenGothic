@@ -4,6 +4,8 @@
 
 class UiStyle : public Tempest::Style {
   public:
+    static constexpr int propertyRowHeight = 27;
+
     UiStyle();
 
     // common
@@ -13,6 +15,8 @@ class UiStyle : public Tempest::Style {
               const Tempest::WidgetState& st, const Tempest::Rect& r, const Extra& extra) const override;
 
     void draw(Tempest::Painter& p, Tempest::Button* w, Element e,
+              const Tempest::WidgetState& st, const Tempest::Rect& r, const Extra& extra) const override;
+    void draw(Tempest::Painter& p, const Tempest::TextModel& text, TextElement e,
               const Tempest::WidgetState& st, const Tempest::Rect& r, const Extra& extra) const override;
     void draw(Tempest::Painter& p, Tempest::AbstractTextInput* w, Element e,
               const Tempest::WidgetState& st, const Tempest::Rect& r, const Extra& extra) const override;

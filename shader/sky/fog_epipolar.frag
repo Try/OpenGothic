@@ -70,7 +70,7 @@ vec4 fogMst(vec2 uv, float z) {
   float d0   = linearDepth(dFogMin, scene.clipInfo);
   float d1   = linearDepth(dFogMax, scene.clipInfo);
   float d    = (dZ-d0)/(d1-d0);
-  // return vec4(debugColors[min(int(d*textureSize(fogLut,0).z), textureSize(fogLut,0).z-1)%MAX_DEBUG_COLORS], 0);
+  // return vec4(debugColor(uint(min(int(d*textureSize(fogLut,0).z), textureSize(fogLut,0).z-1))), 0);
   return textureLod(fogLut, vec3(uv,d), 0);
   }
 

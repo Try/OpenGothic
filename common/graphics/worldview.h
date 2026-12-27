@@ -18,6 +18,7 @@
 class World;
 class Camera;
 class ParticleFx;
+class PfxEmitter;
 class gtime;
 
 class WorldView {
@@ -73,6 +74,8 @@ class WorldView {
     MeshObjects::Mesh   addStaticView(const ProtoMesh* visual, bool staticDraw = false);
     MeshObjects::Mesh   addStaticView(std::string_view visual);
     MeshObjects::Mesh   addDecalView (const zenkit::VisualDecal& vob);
+    PfxEmitter          addPfxView   (const ParticleFx* effect);
+    PfxEmitter          addPfxView   (const zenkit::VirtualObject& vob);
     LightGroup::Light   addLight     (const zenkit::VLight& vob, const uint64_t timeOffset);
     LightGroup::Light   addLight     (std::string_view preset, const uint64_t timeOffset);
 
@@ -80,6 +83,7 @@ class WorldView {
 
     const SceneGlobals& sceneGlobals() const { return sGlobal; }
     const Sky&          sky() const { return gSky; }
+    auto                landscapeBvh() const -> const Tempest::StorageBuffer& { return visuals.landscapeBvh(); }
     const Landscape&    landscape() const { return land; }
     const LightGroup&   lights() const { return gLights; }
     const DrawClusters& clusters() const;

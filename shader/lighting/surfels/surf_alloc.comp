@@ -103,7 +103,7 @@ void storeSurfels() {
       sx.fragCoord  = fragCoord;
       sx.radius     = p.pos.w;
       sx.radiusMean = p.pos.w * rEffScale;
-      sx.irradiance = debugColors[(gl_WorkGroupID.x*32+gl_WorkGroupID.y)%debugColors.length()] / scene.exposure;
+      sx.irradiance = debugColor(gl_WorkGroupID.x*32+gl_WorkGroupID.y) / scene.exposure;
       sx.payload    = allocPayload();
       surf.surfels[ptr] = sx;
       }

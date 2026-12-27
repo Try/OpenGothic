@@ -302,6 +302,18 @@ LightGroup::Light World::addLight(std::string_view preset) {
   return view()->addLight(preset, tickCount());
   }
 
+PfxEmitter World::addPfxView(std::string_view visual) {
+  return wview->addPfxView(Gothic::inst().loadParticleFx(visual));
+  }
+
+PfxEmitter World::addPfxView(const ParticleFx* effect) {
+  return wview->addPfxView(effect);
+  }
+
+PfxEmitter World::addPfxView(const zenkit::VirtualObject& vob) {
+  return wview->addPfxView(vob);
+  }
+
 void World::updateAnimation(uint64_t dt) {
   wobj.updateAnimation(dt);
   }
@@ -434,9 +446,9 @@ Focus World::findFocus(const Npc &pl, const Focus& def) {
   auto  collType = TARGET_TYPE_ALL;
   auto& policy   = searchPolicy(pl,collAlgo,collType,opt);
 
-  WorldObjects::SearchOpt optNpc {policy.npc_range1,  policy.npc_range2,  policy.npc_azi,  collAlgo, collType, opt};
-  WorldObjects::SearchOpt optMob {policy.mob_range1,  policy.mob_range2,  policy.mob_azi,  collAlgo};
-  WorldObjects::SearchOpt optItm {policy.item_range1, policy.item_range2, policy.item_azi, collAlgo, collType};
+  WorldObjects::SearchOpt optNpc {policy.npc_range1,  policy.npc_range2,  policy.npc_azi,  policy.npc_elevdo,  policy.npc_elevup,  collAlgo, collType, opt};
+  WorldObjects::SearchOpt optMob {policy.mob_range1,  policy.mob_range2,  policy.mob_azi,  policy.mob_elevdo,  policy.mob_elevup,  collAlgo};
+  WorldObjects::SearchOpt optItm {policy.item_range1, policy.item_range2, policy.item_azi, policy.item_elevdo, policy.item_elevup, collAlgo, collType};
 
   if(pl.weaponState()==WeaponState::NoWeapon) {
     // used only for dialogs it seems
@@ -494,7 +506,7 @@ bool World::testFocusNpc(Npc* def) {
   auto  collType = TARGET_TYPE_ALL;
   auto& policy   = searchPolicy(*npcPlayer,collAlgo,collType,opt);
 
-  WorldObjects::SearchOpt optNpc{policy.npc_range1, policy.npc_range2, policy.npc_azi, collAlgo, collType, opt};
+  WorldObjects::SearchOpt optNpc{policy.npc_range1, policy.npc_range2, policy.npc_azi, policy.npc_elevdo, policy.npc_elevup, collAlgo, collType, opt};
   return wobj.testFocusNpc(*npcPlayer,def,optNpc);
   }
 
@@ -657,10 +669,22 @@ size_t World::hasItems(std::string_view tag, size_t itemCls) {
   }
 
 Bullet& World::shootSpell(const Item &itm, const Npc &npc, const Npc *target) {
-  Tempest::Vec3   dir     = {1.f,0.f,0.f};
-  auto            pos     = npc.collosionCenter();
-  const VisualFx* vfx     = script().spellVfx(itm.spellId());
-  float           tgRange = vfx==nullptr ? 0 : vfx->emTrjTargetRange;
+  return implShootEffect(itm, npc, target);
+  }
+
+Bullet& World::shootEffect(const VisualFx& vfx, const Npc &npc, const Npc *target) {
+  return implShootEffect(vfx, npc, target);
+  }
+
+template<class T>
+Bullet& World::implShootEffect(const T& src, const Npc &npc, const Npc *target) {
+  Tempest::Vec3   dir = {1.f,0.f,0.f};
+  auto            pos = npc.collosionCenter();
+  const VisualFx* vfx = nullptr;
+  if constexpr(std::is_same_v<T,Item>)
+    vfx = script().spellVfx(src.spellId()); else
+    vfx = &src;
+  float tgRange = vfx==nullptr ? 0 : vfx->emTrjTargetRange;
 
   if(target!=nullptr) {
     auto tgPos = target->collosionCenter();
@@ -678,7 +702,7 @@ Bullet& World::shootSpell(const Item &itm, const Npc &npc, const Npc *target) {
     pos  = npc.mapWeaponBone();
     }
 
-  auto& b = wobj.shootBullet(itm, pos, dir, tgRange, DynamicWorld::spellSpeed);
+  auto& b = wobj.shootBullet(src, pos, dir, tgRange, DynamicWorld::spellSpeed);
   b.setTarget(target);
   return b;
   }
@@ -742,7 +766,7 @@ void World::sendImmediatePerc(Npc& self, Npc& other, Npc& victim, Item& item, in
   wobj.sendImmediatePerc(self,other,victim,&item,perc);
   }
 
-Sound World::addWeaponHitEffect(Npc& src, const Bullet* srcArrow, Npc& reciver) {
+void World::addWeaponHitEffect(Npc& src, const Bullet* srcArrow, Npc& reciver) {
   auto p0 = src.centerPosition();
   auto p1 = reciver.centerPosition();
 
@@ -760,36 +784,38 @@ Sound World::addWeaponHitEffect(Npc& src, const Bullet* srcArrow, Npc& reciver) 
 
   if(srcArrow!=nullptr && !srcArrow->isSpell()) {
     auto m = ItemMaterial(srcArrow->itemMaterial());
-    return addHitEffect(materialTag(m),armor,"IAM",pos);
+    addHitEffect(materialTag(m),armor,"IAM",pos);
+    return;
     }
 
   if(auto w = src.inventory().activeWeapon()) {
     auto m = ItemMaterial(w->handle().material);
-    return addHitEffect(materialTag(m),armor,"IAM",pos);
+    addHitEffect(materialTag(m),armor,"IAM",pos);
+    return;
     }
 
   if(src.isMonster())
-    return addHitEffect("JA",armor,"MAM",pos); else
-    return addHitEffect("FI",armor,"MAM",pos);
+    addHitEffect("JA",armor,"MAM",pos); else
+    addHitEffect("FI",armor,"MAM",pos);
   }
 
-Sound World::addLandHitEffect(ItemMaterial src, zenkit::MaterialGroup reciver, const Tempest::Matrix4x4& pos) {
+void World::addLandHitEffect(ItemMaterial src, zenkit::MaterialGroup reciver, const Tempest::Matrix4x4& pos, float volumeMul) {
   // IHI - item hits item
   // IHL - Item hits Level
-  return addHitEffect(materialTag(src),materialTag(reciver),"IHL",pos);
+  addHitEffect(materialTag(src),materialTag(reciver),"IHL",pos,volumeMul);
   }
 
-Sound World::addWeaponBlkEffect(ItemMaterial src, ItemMaterial reciver, const Tempest::Matrix4x4& pos) {
+void World::addWeaponBlkEffect(ItemMaterial src, ItemMaterial reciver, const Tempest::Matrix4x4& pos) {
   // IAI - item attacks item
-  return addHitEffect(materialTag(src),materialTag(reciver),"IAI",pos);
+  addHitEffect(materialTag(src),materialTag(reciver),"IAI",pos);
   }
 
-Sound World::addHitEffect(std::string_view src, std::string_view dst, std::string_view scheme, const Tempest::Matrix4x4& pos) {
+void World::addHitEffect(std::string_view src, std::string_view dst, std::string_view scheme, const Tempest::Matrix4x4& pos, float volumeMul) {
   Tempest::Vec3 pos3;
   pos.project(pos3);
 
   string_frm sound("CS_",scheme,'_',src,'_',dst);
-  auto ret = Sound(*this,::Sound::T_Regular,sound,pos3,2500.f,false);
+  addSound(WorldSound::T_Regular, sound, pos3, 2500.f, false, volumeMul);
 
   string_frm buf("CPFX_",scheme,'_',src,'_',dst);
   if(Gothic::inst().loadParticleFx(buf,true)==nullptr) {
@@ -800,28 +826,31 @@ Sound World::addHitEffect(std::string_view src, std::string_view dst, std::strin
     else if(dst=="ST")
       buf = string_frm("CPFX_",scheme,"_STONE");
     else
-      return ret;
+      return;
     }
   if(Gothic::inst().loadParticleFx(buf,true)==nullptr)
-    return ret;
+    return;
 
-  Effect e(PfxEmitter(*this,buf),"");
+  Effect e(addPfxView(buf), "");
   e.setObjMatrix(pos);
   e.setActive(true);
   runEffect(std::move(e));
-  return ret;
   }
 
 bool World::isInSfxRange(const Tempest::Vec3& pos) const {
   return wsound.isInListenerRange(pos,WorldSound::talkRange);
   }
 
+bool World::canSeeSoundSource(const Tempest::Vec3& pos) const {
+  return wsound.canSeeSource(pos);
+  }
+
 bool World::isInPfxRange(const Tempest::Vec3& p) const {
   return wview->isInPfxRange(p);
   }
 
-void World::addDlgSound(std::string_view s, const Tempest::Vec3& pos, float range, uint64_t& timeLen) {
-  auto sfx = wsound.addDlgSound(s,pos,range,timeLen);
+void World::addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& pos, float range) {
+  auto sfx = wsound.addDlgSound(snd,pos,range);
   sfx.play();
   }
 
@@ -851,6 +880,42 @@ void World::addSound(const zenkit::VirtualObject& vob) {
   else if(vob.type==zenkit::VirtualObjectType::oCZoneMusicDefault) {
     wsound.setDefaultZone(reinterpret_cast<const zenkit::VZoneMusicDefault&>(vob));
     }
+  }
+
+void World::addSound(WorldSound::SoundType type, std::string_view s, const Tempest::Vec3& pos, float range,
+                     bool freeSlot, float volumeMul) {
+  if(type == WorldSound::T_3D) {
+    addSoundHandle(type, s, pos, range, freeSlot, volumeMul);
+    return;
+    }
+
+  if(range <= 0.f)
+    range = 3500.f;
+
+  if(!wsound.isInListenerRange(pos, range))
+    return;
+  if(freeSlot && !wsound.hasFreeSoundSlot(std::string(s)))
+    return;
+
+  Gothic::inst().emitWorldSound(type, s, pos, range, freeSlot, volumeMul);
+  }
+
+Sound World::addSound(WorldSound::SoundType type, const Tempest::Sound& s, const Tempest::Vec3& pos, float range,
+                     bool freeSlot, std::string_view slot, float volumeMul, bool loop) {
+  return wsound.addSound(type, s, pos, range, freeSlot, slot, volumeMul, loop);
+  }
+
+Sound World::addSoundHandle(WorldSound::SoundType type, std::string_view s, const Tempest::Vec3& pos, float range,
+                            bool freeSlot, float volumeMul) {
+  if(range <= 0.f)
+    range = 3500.f;
+
+  if(!wsound.isInListenerRange(pos, range))
+    return Sound();
+  if(freeSlot && !wsound.hasFreeSoundSlot(std::string(s)))
+    return Sound();
+
+  return Gothic::inst().emitWorldSound(type, s, pos, range, freeSlot, volumeMul, this);
   }
 
 void World::invalidateVobIndex() {

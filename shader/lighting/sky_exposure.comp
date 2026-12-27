@@ -103,7 +103,7 @@ void main() {
 
     // in vanilla game night time attenuated as rgb{18 16 60}
     // const vec3  NightAmbient = vec3(0.2, 0.2, 1)*0.36;
-    const vec3  sunColor     = scene.sunColor * tr;
+    const vec3  sunColor     = scene.sunColor * tr * push.sunOcclusion;
     const vec3  ambient      = scene.ambient  * tr;
 
     const vec3  light  = sunColor*Fd_Lambert + ambient + skyIrradiance();
@@ -111,12 +111,12 @@ void main() {
     const float skyLum = (vmin + vmax) * 0.5 * scene.GSunIntensity;
 
     const float lum    = max(objLum*2.5, skyLum*clouds*1.5);
+    const float minExposure = 1.0 / 262144.0;
+    const float maxExposure = 0.5;
 
-    // float lum = tr.b;
-    scene.sunColor     = sunColor * clouds * push.sunOcclusion;
+    scene.sunColor     = sunColor * clouds;
     scene.ambient      = ambient  * clouds;
-    scene.exposure     = 1.0 / max(lum*1.25 + push.baseL, 0.0000001);
-    //scene.exposure     = 1.0 / max(6400, 0.0000005);
+    scene.exposure     = 1.0 / clamp(lum*1.25, 1.0/maxExposure, 1.0/minExposure);
     scene.luminanceMed = lum;
     }
   }

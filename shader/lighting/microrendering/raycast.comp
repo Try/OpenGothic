@@ -1,0 +1,70 @@
+#version 450
+
+#define SWRT
+
+#extension GL_GOOGLE_include_directive : enable
+#extension GL_EXT_nonuniform_qualifier : require
+
+#include "swrt/bvh_common.glsl"
+#include "samples.glsl"
+
+layout(local_size_x = SamplesPerTile) in;
+
+layout(binding = 1, std430) readonly buffer BVH { uvec4 data[];  } topLevelAS;
+layout(binding = 2, std430) readonly buffer RenderQueue { uint renderCount; ivec4 renderRequests[]; };
+layout(binding = 3, rgba8) uniform image2D gbufDiff;
+layout(binding = 4, rgba8) uniform image2D gbufNorm;
+layout(binding = 5, r16)   uniform image2D gbufDepth;
+layout(binding = 6, std430) buffer Probes { uint numProbes; probe probes[]; };
+layout(binding = 7) uniform texture2D textures[];
+layout(binding = 8) uniform sampler smp;
+
+#include "lighting/rt/rt_common.glsl"
+
+shared uint badHits;
+// shared uint closeHits;
+
+bool resolveHit(in rayQuerySw rq, const ivec2 dst) {
+  if(!rayQueryHasHit(rq)) {
+    imageStore(gbufDepth, dst, vec4(1));
+    imageStore(gbufDiff, dst, vec4(0));
+    imageStore(gbufNorm, dst, vec4(0));
+    return rq.ray.dir.y < -0.9;
+    }
+
+  const ResolvedHit hit = resolveCommittedHit(rq);
+  const vec3 albedo = sampleHitTexture(hit.textureId, hit.uv, 4.0).rgb;
+  imageStore(gbufDepth, dst, vec4(hit.t / probeRayDistance));
+  imageStore(gbufDiff, dst, vec4(albedo, 1.0));
+  // Normal alpha: bit 7 front face, bit 1 shadow tested, bit 0 sunlit.
+  imageStore(gbufNorm, dst, vec4(0.5 + 0.5 * hit.normal, hit.frontFace ? 128.0 / 255.0 : 0.0));
+  // if(hit.t < 5.0)
+  //   atomicAdd(closeHits, 1);
+  return !hit.frontFace;
+  }
+
+void main() {
+  const uint batch = gl_WorkGroupID.x;
+  if(batch >= renderCount)
+    return;
+
+  const uint lane = gl_LocalInvocationIndex;
+  badHits   = 0;
+  // closeHits = 0;
+  barrier();
+
+  const uvec2 pixel = uvec2(lane % TileSize, lane / TileSize);
+  const uint  tile  = uint(renderRequests[batch].w);
+  const ivec2 dst   = probeTilePixel(tile, pixel, uint(imageSize(gbufDiff).x));
+
+  rayQuerySw rq;
+  const vec3 origin = vec3(renderRequests[batch].xyz) * probeGridStep;
+  rayQueryInitializeSw(rq, origin, 0.0, sampleDirection(pixel), probeRayDistance);
+  rayQueryProceedAlphaTest(rq);
+  if(resolveHit(rq, dst))
+    atomicAdd(badHits, 1u);
+  barrier();
+
+  if(lane == 0u)
+    probes[tile].bits = (probes[tile].bits & ~BAD_BIT) | ((badHits > 16u) ? BAD_BIT : 0u);
+  }

@@ -35,12 +35,11 @@ static DynamicWorld::RayLandResult toResult(btCollisionWorld::ClosestRayResultCa
     }
 
   const auto colCat = DynamicWorld::Category(cb.m_collisionObject->getUserIndex());
+  ret.surfaceNormal = {cb.m_hitNormalWorld.x(), cb.m_hitNormalWorld.y(), cb.m_hitNormalWorld.z()};
   if(colCat==DynamicWorld::C_Landscape) {
-    ret.n.x = cb.m_hitNormalWorld.x();
-    ret.n.y = cb.m_hitNormalWorld.y();
-    ret.n.z = cb.m_hitNormalWorld.z();
+    ret.n = ret.surfaceNormal;
     }
-  else if(colCat==DynamicWorld::C_Object) {
+  else if(colCat==DynamicWorld::C_Object || colCat==DynamicWorld::C_Movable) {
     // ignore normal, for sake of sliding
     }
   ret.v      = CollisionWorld::toCentimeters(cb.m_hitPointWorld);
@@ -49,9 +48,10 @@ static DynamicWorld::RayLandResult toResult(btCollisionWorld::ClosestRayResultCa
   if(cb.m_collisionObject->getUserIndex2()==DynamicWorld::P_Editor) {
     ret.uptr = cb.m_collisionObject->getUserPointer();
     }
-  else if(colCat==DynamicWorld::C_Object) {
+  else if(colCat==DynamicWorld::C_Object || colCat==DynamicWorld::C_Movable) {
     ret.vob = reinterpret_cast<Interactive*>(cb.m_collisionObject->getUserPointer());
     }
+  ret.movable = (colCat == DynamicWorld::C_Movable);
   return ret;
   }
 
@@ -642,11 +642,9 @@ DynamicWorld::DynamicWorld(World* owner, std::unique_ptr<Land> l)
 
   if(owner!=nullptr) {
     world->setItemHitCallback([owner](::Item& itm, zenkit::MaterialGroup mat, float impulse, float mass) {
-      auto  snd = owner->addLandHitEffect(ItemMaterial(itm.handle().material),mat,itm.transform());
       float v   = impulse/mass;
-      float vol = snd.volume()*std::min(v/10.f,1.f);
-      snd.setVolume(vol);
-      snd.play();
+      float vol = std::min(v/10.f,1.f);
+      owner->addLandHitEffect(ItemMaterial(itm.handle().material), mat, itm.transform(), vol);
       });
     }
   }
@@ -683,7 +681,7 @@ DynamicWorld::RayLandResult DynamicWorld::sweep(const Tempest::Vec3& from, const
 
     bool needsCollision(btBroadphaseProxy* proxy0) const override {
       auto obj=reinterpret_cast<btCollisionObject*>(proxy0->m_clientObject);
-      if(obj->getUserIndex()==C_Landscape || obj->getUserIndex()==C_Object)
+      if(obj->getUserIndex() == C_Landscape || obj->getUserIndex() == C_Object || obj->getUserIndex() == C_Movable)
         return ClosestRayResultCallback::needsCollision(proxy0);
       return false;
       }
@@ -800,7 +798,7 @@ DynamicWorld::RayLandResult DynamicWorld::ray(const Tempest::Vec3& from, const T
 
     bool needsCollision(btBroadphaseProxy* proxy0) const override {
       auto obj=reinterpret_cast<btCollisionObject*>(proxy0->m_clientObject);
-      if(obj->getUserIndex()==C_Landscape || obj->getUserIndex()==C_Object)
+      if(obj->getUserIndex() == C_Landscape || obj->getUserIndex() == C_Object || obj->getUserIndex() == C_Movable)
         return ClosestRayResultCallback::needsCollision(proxy0);
       return false;
       }
@@ -847,7 +845,7 @@ float DynamicWorld::soundOclusion(const Tempest::Vec3& from, const Tempest::Vec3
     bool needsCollision(btBroadphaseProxy* proxy0) const override {
       auto obj=reinterpret_cast<btCollisionObject*>(proxy0->m_clientObject);
       int id = obj->getUserIndex();
-      if(id==C_Landscape || id==C_Water || id==C_Object)
+      if(id == C_Landscape || id == C_Water || id == C_Object || id == C_Movable)
         return AllHitsRayResultCallback::needsCollision(proxy0);
       return false;
       }
@@ -923,10 +921,13 @@ DynamicWorld::Item DynamicWorld::addDynamicObj(const Tempest::Matrix4x4& pos, co
 DynamicWorld::Item DynamicWorld::createObj(btCollisionShape* shape, bool ownShape, const Tempest::Matrix4x4& m, float mass, float friction, ItemType type) {
   std::unique_ptr<CollisionWorld::CollisionBody> obj;
   switch(type) {
-    case IT_Movable:
     case IT_Static:
       obj = world->addCollisionBody(*shape,m,friction);
       obj->setUserIndex(C_Object);
+      break;
+    case IT_Movable:
+      obj = world->addCollisionBody(*shape, m, friction);
+      obj->setUserIndex(C_Movable);
       break;
     case IT_Dynamic:
       obj = world->addDynamicBody(*shape,m,friction,mass);
@@ -950,7 +951,7 @@ DynamicWorld::BBoxBody DynamicWorld::bboxObj(BBoxCallback* cb, const Tempest::Ve
 
 void DynamicWorld::moveBullet(BulletBody &b, const Tempest::Vec3& dir, uint64_t dt) {
   const float dtF     = float(dt);
-  const bool  isSpell = b.isSpell();
+  const bool  isSpell = b.isSpell() || b.isEffect();
 
   auto  pos = b.pos;
   auto  to  = pos + dir*dtF - Tempest::Vec3(0,(isSpell ? 0 : gravity*dtF*dtF),0);
@@ -961,7 +962,7 @@ void DynamicWorld::moveBullet(BulletBody &b, const Tempest::Vec3& dir, uint64_t 
 
     bool needsCollision(btBroadphaseProxy* proxy0) const override {
       auto obj=reinterpret_cast<btCollisionObject*>(proxy0->m_clientObject);
-      if(obj->getUserIndex()==C_Landscape || obj->getUserIndex()==C_Object)
+      if(obj->getUserIndex() == C_Landscape || obj->getUserIndex() == C_Object || obj->getUserIndex() == C_Movable)
         return ClosestRayResultCallback::needsCollision(proxy0);
       return false;
       }
@@ -1397,7 +1398,7 @@ void DynamicWorld::Item::setItem(::Item* it) {
   }
 
 void DynamicWorld::Item::setInteractive(Interactive* it) {
-  assert(obj->getUserIndex()==DynamicWorld::C_Object);
+  assert(obj->getUserIndex() == DynamicWorld::C_Object || obj->getUserIndex() == DynamicWorld::C_Movable);
   obj->setUserPointer(it);
   obj->setUserIndex2(P_Interactive);
   }
@@ -1415,13 +1416,17 @@ DynamicWorld::BulletBody::BulletBody(DynamicWorld* wrld, DynamicWorld::BulletCal
 
 DynamicWorld::BulletBody::BulletBody(DynamicWorld::BulletBody&& other)
   : pos(other.pos), lastPos(other.lastPos),
-    dir(other.dir), dirL(other.dirL), totalL(other.totalL), spl(other.spl){
+    dir(other.dir), dirL(other.dirL), totalL(other.totalL), spl(other.spl), effect(other.effect){
   std::swap(owner,other.owner);
   std::swap(cb,other.cb);
   }
 
 void DynamicWorld::BulletBody::setSpellId(int s) {
   spl = s;
+  }
+
+void DynamicWorld::BulletBody::setEffect() {
+  effect = true;
   }
 
 void DynamicWorld::BulletBody::setTargetRange(float t) {

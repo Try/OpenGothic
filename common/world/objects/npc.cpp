@@ -426,10 +426,6 @@ bool Npc::performOutput(const AiQueue::AiAction &act) {
     return false;
   if(aiOutputBarrier>owner.tickCount() && act.target==this && !isPlayer())
     return false;
-  if(aiPolicy>=NpcProcessPolicy::AiFar)
-    return true; // don't waste CPU on far-away svm-talks
-  //if(act.act!=AI_OutputSvmOverlay && bodyStateMasked()!=BS_STAND)
-  //  return false;
   if(act.act==AI_Output           && outputPipe->output   (*this,act.s0))
     return true;
   auto svm = owner.script().messageFromSvm(act.s0,hnpc->voice);
@@ -566,30 +562,19 @@ bool Npc::startClimb(JumpStatus jump) {
   return mvAlgo.startClimb(jump);
   }
 
-bool Npc::checkHealth(bool onChange, bool allowUnconscious) {
-  if(isDead()) {
-    return false;
+void Npc::checkHealth(bool allowUnconscious, HitSound sndMask) {
+  int32_t hp = attribute(ATR_HITPOINTS);
+  if(hp>1 || (hp==1 && !allowUnconscious)) {
+    physic.setEnable(true);
+    return;
     }
-  if(isUnconscious() && allowUnconscious) {
-    return false;
-    }
+  if(isDead())
+    return;
+  if(isUnconscious() && allowUnconscious)
+    return;
 
-  const int minHp = isMonster() ? 0 : 1;
-  if(hnpc->attribute[ATR_HITPOINTS]<=minHp) {
-    if(currentOther==nullptr || !allowUnconscious || !isHuman() ||
-       owner.script().personAttitude(*this,*currentOther)==ATT_HOSTILE){
-      if(hnpc->attribute[ATR_HITPOINTS]<=0)
-        onNoHealth(true,HS_Dead);
-      return false;
-      }
-
-    if(onChange) {
-      onNoHealth(false,HS_Dead);
-      return false;
-      }
-    }
-  physic.setEnable(true);
-  return true;
+  bool death = hp<=0 && !allowUnconscious;
+  onNoHealth(death,sndMask);
   }
 
 void Npc::onNoHealth(bool death, HitSound sndMask) {
@@ -608,10 +593,16 @@ void Npc::onNoHealth(bool death, HitSound sndMask) {
   const char* state = death ? "ZS_Dead"     : "ZS_Unconscious";
 
   if(!death)
-    hnpc->attribute[ATR_HITPOINTS]=1;
+    hnpc->attribute[ATR_HITPOINTS] = 1;
 
   size_t fdead=owner.script().findSymbolIndex(state);
   startState(fdead,"",gtime::endOfTime(),true);
+  // Npc's outside of ai range don't enter ZS_Dead in vanilla.
+  //  this quirk has important interaction with merchant npc's.
+  // Example:
+  //   Sengrath's crossbow lacks MISSION flag and would be removed on ZS_Dead start
+  if(aiPolicy==NpcProcessPolicy::AiFar || aiPolicy==NpcProcessPolicy::AiFar2)
+    aiState.started = true;
   // Note: clear perceptions for William in Jarkentar
   for(size_t i=0;i<PERC_Count;++i)
     setPerceptionDisable(PercType(i));
@@ -758,21 +749,16 @@ float Npc::qDistTo(const Item& p) const {
   }
 
 Tempest::Vec3 Npc::fightDistanceTo(const Npc& tg) const {
-  //NOTE: game script decribe comabt distance as distance between BIP01
-  // however, in practice, it's easier and more relieble to use rootTr
-  Vec3 cen, tgCen;
-  if(auto sk = visual.visualSkeleton()) {
-    cen = sk->rootTr;
-    transform().project(cen);
-    }
-  cen += position();
-
-  if(auto sk = tg.visual.visualSkeleton()) {
-    tgCen = sk->rootTr;
-    transform().project(tgCen);
-    }
-  tgCen += tg.position();
-  return (cen-tgCen);
+  // Game scripts describe combat distance as the distance between BIP01 bones. Animations keep BIP01 over the model's
+  // origin, while the skeleton's bind root can sit far off it (Scavenger 78 cm, Giant bug 76 cm, Waran 110 cm),
+  // so measure from the origin at the root's height
+  auto center = [](const Npc& npc) {
+    Vec3 cen = npc.position();
+    if(auto sk = npc.visual.visualSkeleton())
+      cen.y += sk->rootTr.y;
+    return cen;
+    };
+  return center(*this)-center(tg);
   }
 
 uint8_t Npc::calcAniComb() const {
@@ -1211,7 +1197,7 @@ int32_t Npc::talentValue(Talent t) const {
   }
 
 int32_t Npc::hitChance(Talent t) const {
-  if(t<=zenkit::INpc::hitchance_count)
+  if(t<zenkit::INpc::hitchance_count)
     return hnpc->hitchance[t];
   return 0;
   }
@@ -1238,17 +1224,18 @@ int32_t Npc::attribute(Attribute a) const {
   return 0;
   }
 
-void Npc::changeAttribute(Attribute a, int32_t val, bool allowUnconscious) {
+bool Npc::changeAttribute(Attribute a, int32_t val) {
   if(a>=ATR_MAX || val==0)
-    return;
+    return false;
 
   if(val<0 && a==ATR_HITPOINTS) {
     if(isPlayer() && Gothic::inst().isGodMode())
-      return;
+      return false;
     if(isPlayer() && owner.currentCs()!=nullptr)
-      return;
+      return false;
+    //NOTE: immortals are not considered even for script damage
     if(isImmortal())
-      return;
+      return false;
     }
 
   hnpc->attribute[a]+=val;
@@ -1261,12 +1248,12 @@ void Npc::changeAttribute(Attribute a, int32_t val, bool allowUnconscious) {
 
   if(val<0)
     invent.invalidateCond(*this);
+  return true;
+  }
 
-  if(a==ATR_HITPOINTS) {
-    checkHealth(true,allowUnconscious);
-    if(aiPolicy==NpcProcessPolicy::AiFar || aiPolicy==NpcProcessPolicy::AiFar2)
-      aiState.started = true;
-    }
+void Npc::changeHitpoints(int32_t val, bool allowUnconscious) {
+  if(changeAttribute(ATR_HITPOINTS,val))
+    checkHealth(allowUnconscious);
   }
 
 int32_t Npc::protection(Protection p) const {
@@ -1917,24 +1904,21 @@ void Npc::implSetFightMode(const Animation::EvCount& ev) {
     if(auto melee = invent.currentMeleeWeapon()) {
       auto at = centerPosition();
       if(melee->handle().material==ItemMaterial::MAT_METAL)
-        sfxWeapon = ::Sound(owner,::Sound::T_Regular,"UNDRAWSOUND_ME.WAV",at,2500,false); else
-        sfxWeapon = ::Sound(owner,::Sound::T_Regular,"UNDRAWSOUND_WO.WAV",at,2500,false);
-      sfxWeapon.play();
+        sfxWeapon = owner.addSoundHandle(WorldSound::T_Regular, "UNDRAWSOUND_ME.WAV", at, 2500, false); else
+        sfxWeapon = owner.addSoundHandle(WorldSound::T_Regular, "UNDRAWSOUND_WO.WAV", at, 2500, false);
       }
     }
   else if(ev.weaponCh==zenkit::MdsFightMode::SINGLE_HANDED || ev.weaponCh==zenkit::MdsFightMode::DUAL_HANDED) {
     if(auto melee = invent.currentMeleeWeapon()) {
       auto at = centerPosition();
       if(melee->handle().material==ItemMaterial::MAT_METAL)
-        sfxWeapon = ::Sound(owner,::Sound::T_Regular,"DRAWSOUND_ME.WAV",at,2500,false); else
-        sfxWeapon = ::Sound(owner,::Sound::T_Regular,"DRAWSOUND_WO.WAV",at,2500,false);
-      sfxWeapon.play();
+        sfxWeapon = owner.addSoundHandle(WorldSound::T_Regular, "DRAWSOUND_ME.WAV", at, 2500, false); else
+        sfxWeapon = owner.addSoundHandle(WorldSound::T_Regular, "DRAWSOUND_WO.WAV", at, 2500, false);
       }
     }
   else if(ev.weaponCh==zenkit::MdsFightMode::BOW || ev.weaponCh==zenkit::MdsFightMode::CROSSBOW) {
     auto at = centerPosition();
-    sfxWeapon = ::Sound(owner,::Sound::T_Regular,"DRAWSOUND_BOW",at,2500,false);
-    sfxWeapon.play();
+    sfxWeapon = owner.addSoundHandle(WorldSound::T_Regular, "DRAWSOUND_BOW", at, 2500, false);
     }
   dropTorch();
   visual.stopDlgAnim(*this);
@@ -2063,8 +2047,9 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
   DamageCalculator::Damage dmg={};
   DamageCalculator::Val    hitResult;
   SpellCategory            splCat     = SpellCategory::SPELL_BAD;
-  const bool               dontKill   = ((b==nullptr && splId==0) || (bMask & COLL_DONTKILL)) && (!isSwim());
-  int32_t                  damageType = DamageCalculator::damageTypeMask(other);
+  const bool               dontKill   = ((b==nullptr && splId==0) || (bMask & COLL_DONTKILL)) && !isSwim() &&
+                                         owner.script().canNpcDropUnconscious(*this,other);
+  int32_t                  damageType = b!=nullptr ? b->damageType() : DamageCalculator::damageTypeMask(other);
 
   if(isSpell) {
     auto& spl  = owner.script().spellDesc(splId);
@@ -2075,20 +2060,9 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
         dmg[i] = spl.damage_per_level;
     }
 
-  if(!isSpell || splCat==SpellCategory::SPELL_BAD) {
-    perceptionProcess(other,this,0,PERC_ASSESSDAMAGE);
-    fghAlgo.onTakeHit();
-    implFaiWait(0);
-    }
-
   hitResult = DamageCalculator::damageValue(other,*this,b,isSpell,dmg,bMask);
-  if(!isSpell && !isDown() && hitResult.hasHit)
-    owner.addWeaponHitEffect(other,b,*this).play();
-
-  if(isDown()) {
-    onNoHealth(dontKill,HS_NoSound);
-    return;
-    }
+  if(!isSpell && !isDown() && hitResult.hasHit && (b == nullptr || !b->isEffect()))
+    owner.addWeaponHitEffect(other,b,*this);
 
   if(hitResult.hasHit) {
     auto state = bodyStateMasked();
@@ -2113,7 +2087,7 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
 
   if(hitResult.value>0) {
     currentOther = &other;
-    changeAttribute(ATR_HITPOINTS,-hitResult.value,dontKill);
+    changeHitpoints(-hitResult.value,dontKill);
 
     if(bMask&(COLL_APPLYVICTIMSTATE|COLL_DOEVERYTHING)) {
       owner.sendPassivePerc(*this,other,*this,PERC_ASSESSOTHERSDAMAGE);
@@ -2129,6 +2103,13 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
           }
         }
       }
+    }
+
+  if(!isDown() && (!isSpell || splCat==SpellCategory::SPELL_BAD)) {
+    perceptionProcess(other,this,0,PERC_ASSESSDAMAGE);
+    fghAlgo.onTakeHit();
+    implFaiWait(0);
+    checkHealth(false,HS_NoSound);
     }
   }
 
@@ -2154,11 +2135,7 @@ void Npc::takeFallDamage(const Vec3& fallSpeed) {
     emitSoundSVM("SVM_%d_AARGH");
     clearState(true);
     }
-  changeAttribute(ATR_HITPOINTS,-dmg.value,false);
-  }
-
-void Npc::takeDrownDamage() {
-  changeAttribute(Attribute::ATR_HITPOINTS, -attribute(Attribute::ATR_HITPOINTSMAX), false);
+  changeHitpoints(-dmg.value,false);
   }
 
 Npc *Npc::updateNearestEnemy() {
@@ -2309,11 +2286,8 @@ void Npc::tickRegen(int32_t& v, const int32_t max, const int32_t chg, const uint
   int32_t val1 = (time1*chg)/1000;
 
   int32_t nextV = std::max(0,std::min(v+val1-val0,max));
-  if(v!=nextV) {
+  if(v!=nextV)
     v = nextV;
-    // check health, in case of negative chg
-    checkHealth(true,false);
-    }
   }
 
 void Npc::tickAnimationTags() {
@@ -2342,6 +2316,15 @@ void Npc::tick(uint64_t dt) {
 
   assert(go2.flag!=GoToHint::GT_Enemy && go2.flag!=GoToHint::GT_EnemyG);
 
+  if(!isDead()) {
+    tickRegen(hnpc->attribute[ATR_HITPOINTS],hnpc->attribute[ATR_HITPOINTSMAX],
+              hnpc->attribute[ATR_REGENERATEHP],dt);
+    tickRegen(hnpc->attribute[ATR_MANA],hnpc->attribute[ATR_MANAMAX],
+              hnpc->attribute[ATR_REGENERATEMANA],dt);
+    }
+  // npc could be killed by script e.g. swampdrone explosion
+  checkHealth(false,HS_NoSound);
+
   tickAnimationTags();
 
   if(!visual.pose().hasAnim())
@@ -2358,7 +2341,7 @@ void Npc::tick(uint64_t dt) {
         int dmg = t/tickSz - (t-int(dt))/tickSz;
         if(dmg>0) {
           lastHit = nullptr;
-          changeAttribute(ATR_HITPOINTS,-dmg,false);
+          changeHitpoints(-dmg,false);
           }
         }
       }
@@ -2368,13 +2351,6 @@ void Npc::tick(uint64_t dt) {
 
   if(tickCast(dt))
     return;
-
-  if(!isDead()) {
-    tickRegen(hnpc->attribute[ATR_HITPOINTS],hnpc->attribute[ATR_HITPOINTSMAX],
-              hnpc->attribute[ATR_REGENERATEHP],dt);
-    tickRegen(hnpc->attribute[ATR_MANA],hnpc->attribute[ATR_MANAMAX],
-              hnpc->attribute[ATR_REGENERATEMANA],dt);
-    }
 
   if(waitTime>=owner.tickCount() || aniWaitTime>=owner.tickCount() || outWaitTime>owner.tickCount()) {
     if(!isPlayer() && go2.flag!=GT_Flee && faiWaitTime<owner.tickCount() && currentTarget!=nullptr) {
@@ -2529,7 +2505,7 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
         }
       break;
     case AI_StartState:
-      // NOTE: a new state can be stater within a daly routiine, such as TA_Sleep, with: ZS_GotoBed -> ZS_Sleep.
+      // NOTE: a new state can be started within a daily routine, such as TA_Sleep, with: ZS_GotoBed -> ZS_Sleep.
       // In such cases it's important to preserve aiState.eTime.
       if(startState(act.func,act.s0,aiState.eTime,act.i0==0)) {
         setOther(act.target);
@@ -2740,16 +2716,6 @@ void Npc::nextAiAction(AiQueue& queue, uint64_t dt) {
     case AI_OutputSvm:
     case AI_OutputSvmOverlay:{
       if(performOutput(act)) {
-        if(aiPolicy!=NpcProcessPolicy::AiFar2) {
-          uint64_t msgTime = 0;
-          if(act.act==AI_Output) {
-            msgTime = owner.script().messageTime(act.s0);
-            } else {
-            auto svm  = owner.script().messageFromSvm(act.s0,hnpc->voice);
-            msgTime   = owner.script().messageTime(svm);
-            }
-          visual.startFaceAnim(*this,"VISEME",1,msgTime);
-          }
         if(act.act!=AI_OutputSvmOverlay) {
           visual.startAnimDialog(*this);
           visual.setAnimRotate(*this,0);
@@ -3051,8 +3017,8 @@ void Npc::tickRoutine() {
       }
 
     if(aiState.eTime<=owner.time()) {
-      // Avoid interruption of ZS_TALK/ZS_ATTACK
-      if(currentTarget==nullptr && outputPipe->isFinished())
+      // Avoid interruption of non-daily routine states
+      if(isInDailyRoutine())
         loop = LOOP_END;
       }
 
@@ -3063,6 +3029,16 @@ void Npc::tickRoutine() {
       }
     }
   }
+
+bool Npc::isInDailyRoutine() const {
+  // NOTE: a new state can be started within a daily routine, such as TA_Sleep, with: ZS_GotoBed -> ZS_Sleep.
+  // In vanilla ZS_Sleep is then treated as routine and takes over ZS_GotoBed's end time.
+  // Detect these cases with a heuristic.
+  ScriptFn fn = currentRoutine().callback;
+  if(fn.isValid() && aiState.funcIni==fn)
+    return true;
+  return (currentTarget==nullptr && outputPipe->isFinished());
+}
 
 void Npc::setTarget(Npc *t) {
   if(currentTarget==t)
@@ -3104,15 +3080,13 @@ void Npc::setAiOutputBarrier(uint64_t dt, bool overlay) {
   }
 
 void Npc::emitSoundEffect(std::string_view sound, float range, bool freeSlot) {
-  auto sfx = ::Sound(owner,::Sound::T_Regular,sound,centerPosition(),range,freeSlot);
-  sfx.play();
+  owner.addSound(WorldSound::T_Regular, sound, centerPosition(), range, freeSlot);
   }
 
 void Npc::emitSoundGround(std::string_view sound, float range, bool freeSlot) {
   auto mat = mvAlgo.groundMaterial();
-  string_frm buf(sound,"_",MaterialGroupNames[uint8_t(mat)]);
-  auto sfx = ::Sound(owner,::Sound::T_Regular,buf,{x,y,z},range,freeSlot);
-  sfx.play();
+  string_frm buf(sound, "_", Material::materialName(mat));
+  owner.addSound(WorldSound::T_Regular, buf, position(), range, freeSlot);
   }
 
 void Npc::emitSoundSVM(std::string_view svm) {
@@ -3187,7 +3161,7 @@ void Npc::commitSpell() {
         }
 
     auto& b = owner.shootSpell(*active, *this, currentTarget);
-    b.setDamage(dmg);
+    b.setDamage(dmg, spl.damage_type);
     b.setOrigin(this);
     b.setTarget(nullptr);
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
@@ -3837,7 +3811,7 @@ bool Npc::finishingMove() {
 
   if(doAttack(Anim::AttackFinish,BS_HIT)) {
     currentTarget->hnpc->attribute[ATR_HITPOINTS] = 0;
-    currentTarget->checkHealth(true,false);
+    currentTarget->onNoHealth();
     owner.sendPassivePerc(*this,*this,*currentTarget,PERC_ASSESSMURDER);
     return true;
     }
@@ -3988,7 +3962,7 @@ bool Npc::tickCast(uint64_t dt) {
   const SpellCode code = SpellCode(owner.script().invokeMana(*this,currentTarget,manaInvested));
 
   if(owner.version().game==1) {
-    changeAttribute(ATR_MANA,-1,false);
+    changeAttribute(ATR_MANA,-1);
     if(!isPlayer() && code!=SpellCode::SPL_SENDCAST)
       assert(attribute(ATR_MANA)>0);
     }
@@ -4095,7 +4069,7 @@ bool Npc::shootBow(Interactive* focOverride) {
 
   invent.delItem(size_t(munition),1,*this);
   b.setOrigin(this);
-  b.setDamage(DamageCalculator::rangeDamageValue(*this));
+  b.setDamage(DamageCalculator::rangeDamageValue(*this), DamageCalculator::damageTypeMask(*this));
 
   auto rgn = currentRangedWeapon();
   if(Gothic::inst().version().game==1) {
@@ -4359,7 +4333,9 @@ void Npc::addRoutine(gtime s, gtime e, uint32_t callback, std::string_view point
 void Npc::excRoutine(size_t callback) {
   routines.clear();
   owner.script().invokeState(this,currentOther,currentVictim,callback);
-  // aiState.eTime = gtime();
+  // update npc state immediately if it's a daily routine
+  if(isInDailyRoutine())
+    aiState.eTime = owner.time();
   }
 
 void Npc::multSpeed(float s) {
@@ -4633,7 +4609,7 @@ bool Npc::canSeeNpc(const Npc &oth, bool freeLos) const {
 
 bool Npc::canSeeSource() const {
   const auto head = visual.mapHeadBone();
-  const bool ret  = owner.sound()->canSeeSource(head);
+  const bool ret  = owner.canSeeSoundSource(head);
   if(ret)
     return ret;
   if(currentLookAtNpc!=nullptr)
@@ -4666,11 +4642,11 @@ bool Npc::canRayHitPoint(const Tempest::Vec3 self, const Tempest::Vec3 pos, floa
     return !w->ray(self, pos).hasCol;
     }
 
-  float dx  = self.x-pos.x, dz=self.z-pos.z;
+  float dx  = pos.x-self.x, dz=pos.z-self.z;
   float dir = angleDir(dx,dz);
   float da  = float(M_PI)*(visual.viewDirection()-dir)/180.f;
   auto  ca  = angOverride > 0 ? std::cos(angOverride*M_PI/180.0) : ref;
-  if(double(std::cos(da))<=ca) {
+  if(double(std::cos(da))>=ca) {
     if(!w->ray(self, pos).hasCol)
       return true;
     }
@@ -4720,7 +4696,7 @@ bool Npc::canSeeItem(const Item& it, bool freeLos) const {
     float dx  = dir.x, dz = dir.z;
     float dir = angleDir(dx,dz);
     float da  = float(M_PI)*(visual.viewDirection()-dir)/180.f;
-    if(double(std::cos(da))>ref)
+    if(double(std::cos(da))<ref)
       return false;
     }
 

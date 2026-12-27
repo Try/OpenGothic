@@ -143,7 +143,7 @@ uint64_t VisualFx::effectPrefferedTime() const {
   }
 
 PfxEmitter VisualFx::visual(World& owner) const {
-  return PfxEmitter(owner,visName_S);
+  return owner.addPfxView(visName_S);
   }
 
 const VisualFx::Key* VisualFx::key(SpellFxKey type, int32_t keyLvl) const {

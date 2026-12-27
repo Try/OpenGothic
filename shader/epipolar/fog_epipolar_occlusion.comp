@@ -84,7 +84,7 @@ void dbgEpipole(const vec2 inPos, float z) {
 
   float a     = (atan(dir.y, dir.x)/M_PI)*0.5 + 0.5;
   int   slice = int(a*NumSlices);
-  //imageStore(result, fragCoord, vec4(debugColors[slice % debugColors.length()], 1));
+  //imageStore(result, fragCoord, vec4(debugColor(uint(slice)), 1));
 
   if(length(sun-inPos)<0.01)
     ;//imageStore(result, fragCoord, vec4(1));

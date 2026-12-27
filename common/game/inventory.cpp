@@ -76,7 +76,7 @@ void Inventory::Iterator::skipHidden() {
       ++at;
     }
   if(type==T_Ransack) {
-    while(at<it.size() && it[at]->isEquipped()) {
+    while(at<it.size() && !it[at]->isLootable()) {
       ++at;
       }
     }

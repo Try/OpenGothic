@@ -8,20 +8,20 @@
 #include "world/triggers/abstracttrigger.h"
 #include "world/objects/npc.h"
 #include "world/objects/sound.h"
-#include "sound/soundfx.h"
 #include "utils/string_frm.h"
 #include "world.h"
 #include "gamemusic.h"
 #include "gothic.h"
-#include "resources.h"
 
 const float WorldSound::maxDist   = 7000; // 70 meters
 const float WorldSound::talkRange = 2000;
 
 struct WorldSound::WSound final {
   Sound          current;
-  const SoundFx* eff0 = nullptr;
-  const SoundFx* eff1 = nullptr;
+  std::string    eff0;
+  std::string    eff1;
+  bool           err0 = false;
+  bool           err1 = false;
 
   std::string    vobName;
   Tempest::Vec3  pos;
@@ -40,6 +40,7 @@ struct WorldSound::WSound final {
 struct WorldSound::Zone final {
   Tempest::Vec3 bbox[2]={};
   std::string   name;
+  int32_t       priority = 0;
   bool          checkPos(const Tempest::Vec3& v) const { return checkPos(v.x, v.y, v.z); }
   bool          checkPos(float x, float y, float z) const {
     return
@@ -77,11 +78,14 @@ void WorldSound::setDefaultZone(const zenkit::VZoneMusic &vob) {
 
 void WorldSound::addZone(const zenkit::VZoneMusic &vob) {
   Zone z;
-  z.bbox[0] = {vob.bbox.min.x, vob.bbox.min.y, vob.bbox.min.z};
-  z.bbox[1] = {vob.bbox.max.x, vob.bbox.max.y, vob.bbox.max.z};
-  z.name    = vob.vob_name;
+  z.bbox[0]  = {vob.bbox.min.x, vob.bbox.min.y, vob.bbox.min.z};
+  z.bbox[1]  = {vob.bbox.max.x, vob.bbox.max.y, vob.bbox.max.z};
+  z.name     = vob.vob_name;
+  z.priority = vob.priority;
 
-  zones.emplace_back(std::move(z));
+  auto at = std::upper_bound(zones.begin(), zones.end(), z.priority, [](int32_t prio, const Zone& z){ return prio > z.priority; });
+  zones.insert(at, std::move(z));
+  currentZone = nullptr; // just in case
   }
 
 void WorldSound::addSound(const zenkit::VSound &vob) {
@@ -91,7 +95,7 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
   s.active    = vob.initially_playing;
   s.delay     = uint64_t(vob.random_delay * 1000);
   s.delayVar  = uint64_t(vob.random_delay_var * 1000);
-  s.eff0      = Gothic::inst().loadSoundFx(vob.sound_name);
+  s.eff0      = vob.sound_name;
 
   s.pos       = {vob.position.x,vob.position.y,vob.position.z};
   s.sndRadius = vob.radius;
@@ -103,7 +107,7 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
 
     s.sndStart = gtime(int(b),int(b*60)%60);
     s.sndEnd   = gtime(int(e),int(e*60)%60);
-    s.eff1     = Gothic::inst().loadSoundFx(prDay.sound_name2);
+    s.eff1     = prDay.sound_name2;
     } else {
     s.sndStart = gtime(0,0);
     s.sndEnd   = gtime(24,0);
@@ -112,11 +116,8 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
   worldEff.emplace_back(std::move(s));
   }
 
-Sound WorldSound::addDlgSound(std::string_view s, const Tempest::Vec3& pos, float range, uint64_t& timeLen) {
-  if(!isInListenerRange(pos,range))
-    return Sound();
-  auto snd = Resources::loadSoundBuffer(s);
-  if(snd.isEmpty())
+Sound WorldSound::addDlgSound(const Tempest::Sound& snd, const Tempest::Vec3& pos, float range) {
+  if(snd.isEmpty() || !isInListenerRange(pos,range))
     return Sound();
 
   auto ret = implAddSound(game.loadSound(snd), pos, range);
@@ -126,18 +127,60 @@ Sound WorldSound::addDlgSound(std::string_view s, const Tempest::Vec3& pos, floa
   //WA for https://github.com/Try/OpenGothic/issues/922
   static float fixupMultiplyer = 2.f;
 
-  std::lock_guard<std::mutex> guard(sync);
+  std::lock_guard guard(sync);
   initSlot(*ret.val);
   ret.setVolume(fixupMultiplyer);
-  timeLen = snd.timeLength();
   effect.emplace_back(ret.val);
   return ret;
   }
 
-Sound WorldSound::implAddSound(const SoundFx& eff, const Tempest::Vec3& pos, float rangeMax) {
-  bool loop = false;
-  auto ret = implAddSound(game.loadSound(eff,loop), pos,rangeMax);
+bool WorldSound::hasFreeSoundSlot(const std::string& name) const {
+  std::lock_guard guard(sync);
+  auto slot = this->freeSlot.find(name);
+  if(slot != this->freeSlot.end() && !slot->second->eff.isFinished())
+    return false;
+  return true;
+  }
+
+Sound WorldSound::addSound(SoundType type, const Tempest::Sound& snd, const Tempest::Vec3& pos, float range,
+                           bool freeSlot, std::string_view slot, float volumeMul, bool loop) {
+  if(!isInListenerRange(pos, range))
+    return Sound();
+
+  auto name = freeSlot ? std::string(slot) : std::string();
+  if(freeSlot && !hasFreeSoundSlot(name))
+    return Sound();
+
+  auto ret = implAddSound(game.loadSound(snd), pos, range);
+  if(ret.isEmpty())
+    return ret;
+
+  std::lock_guard guard(sync);
+  initSlot(*ret.val);
+
+  switch(type) {
+    case SoundType::T_Ambient:
+    case SoundType::T_Vob:
+    case SoundType::T_Regular: {
+      if(freeSlot) {
+        this->freeSlot[std::move(name)] = ret.val;
+        } else {
+        effect.emplace_back(ret.val);
+        }
+      break;
+      }
+    case SoundType::T_3D: {
+      effect3d.emplace_back(ret.val);
+      break;
+      }
+    }
+
+  ret.setVolume(ret.volume() * volumeMul);
   ret.setLooping(loop);
+  if(type==T_Ambient) {
+    ret.setAmbient(true);
+    }
+  ret.play();
   return ret;
   }
 
@@ -158,7 +201,7 @@ Sound WorldSound::implAddSound(Tempest::SoundEffect&& eff, const Tempest::Vec3& 
   }
 
 void WorldSound::tick(Npc& player) {
-  std::lock_guard<std::mutex> guard(sync);
+  std::lock_guard lock(sync);
 
   auto cx = game.camera().listenerPosition();
   plPos = cx.pos;
@@ -168,8 +211,8 @@ void WorldSound::tick(Npc& player) {
   for(auto& i:worldEff) {
     if(!i.active || !i.current.isFinished())
       continue;
-    if(i.current.isFinished())
-      i.current = Sound();
+    i.current.setLooping(false);
+    i.current = Sound();
 
     if(i.restartTimeout>owner.tickCount() && !i.loop)
       continue;
@@ -180,28 +223,24 @@ void WorldSound::tick(Npc& player) {
     auto time = owner.time();
     time = gtime(0,time.hour(),time.minute());
 
-    const SoundFx* snd = nullptr;
-    if(i.sndStart<= time && time<i.sndEnd) {
-      snd = i.eff0;
-      } else {
-      snd = i.eff1;
-      }
-
-    if(snd==nullptr)
+    bool& err = i.sndStart <= time && time < i.sndEnd ? i.err0 : i.err1;
+    if(err)
       continue;
 
-    i.current = implAddSound(*snd,i.pos,i.sndRadius);
-    if(!i.current.isEmpty()) {
-      effect.emplace_back(i.current.val);
-      i.current.play();
-      }
+    std::string_view name = i.sndStart <= time && time < i.sndEnd ? i.eff0 : i.eff1;
+    if(name.empty())
+      continue;
 
+    i.current        = Gothic::inst().emitWorldSound(T_Vob, name, i.pos, i.sndRadius, false, 1.f, &owner);
     i.restartTimeout = owner.tickCount() + i.delay;
     if(i.delayVar>0)
       i.restartTimeout += uint64_t(std::rand())%i.delayVar;
 
     if(!i.loop)
       i.active = false;
+
+    if(i.current.isEmpty())
+      err = true;
     }
 
   tickSlot(effect);
@@ -233,6 +272,7 @@ void WorldSound::tickSoundZone(Npc& player) {
     for(auto& z:zones) {
       if(z.checkPos(plPos)) {
         zone = &z;
+        break;
         }
       }
     }
@@ -354,7 +394,7 @@ bool WorldSound::canSeeSource(const Tempest::Vec3& p) const {
 
 void WorldSound::aiOutput(const Tempest::Vec3& pos, std::string_view outputname) {
   if(isInListenerRange(pos,talkRange)){
-    std::lock_guard<std::mutex> guard(sync);
-    Gothic::inst().emitGlobalSound(Resources::loadSoundBuffer(string_frm(outputname,".wav")));
+    std::lock_guard guard(sync);
+    Gothic::inst().emitGlobalSoundWav(string_frm(outputname,".WAV"));
     }
   }

@@ -1,0 +1,35 @@
+#version 450
+
+#extension GL_EXT_control_flow_attributes : enable
+#extension GL_GOOGLE_include_directive    : enable
+
+#include "microrendering.glsl"
+
+#include "scene.glsl"
+#include "common.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(binding = 1, std430) readonly buffer Points { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 4, std430) buffer Votes { uint voteTable[]; };
+layout(binding = 7, std430) buffer Requests { uint count; ivec4 request[]; } queue;
+
+void main() {
+  const uint id = gl_GlobalInvocationID.x;
+  if(id >= voteTable.length())
+    return;
+  const uint vote = voteTable[id];
+  if(vote == 0u)
+    return;
+  voteTable[id] = 0u;
+
+  const uint idx = atomicAdd(queue.count, 1u);
+  if(idx >= queue.request.length())
+    return;
+
+  probeQuery cage;
+  const vec3 pos = vec3(points[requestPixel(vote)].pos) * probeGridStep;
+  probeQueryInitialize(cage, pos, requestLod(vote));
+  probeQueryProceed(cage, int(vote & 7u));
+  queue.request[idx] = ivec4(probeQueryGridPos(cage), 0);
+  }

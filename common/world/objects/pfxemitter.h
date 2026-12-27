@@ -15,15 +15,13 @@ class PfxEmitterMesh;
 
 class PfxEmitter {
   public:
-    PfxEmitter()=default;
-    PfxEmitter(World& world, std::string_view name);
-    PfxEmitter(World& world, const ParticleFx* decl);
+    PfxEmitter() = default;
     PfxEmitter(PfxObjects& obj, const ParticleFx* vob);
-    PfxEmitter(World& world, const zenkit::VirtualObject& vob);
-    ~PfxEmitter();
+    PfxEmitter(PfxObjects& obj, const zenkit::VirtualObject& vob);
     PfxEmitter(PfxEmitter&&);
+    ~PfxEmitter();
     PfxEmitter& operator=(PfxEmitter&& b);
-    PfxEmitter(const PfxEmitter&)=delete;
+    PfxEmitter(const PfxEmitter&) = delete;
 
     bool     isEmpty() const { return bucket==nullptr; }
     void     setPosition (float x,float y,float z);

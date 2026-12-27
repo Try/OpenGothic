@@ -16,14 +16,6 @@ PfxEmitter::PfxEmitter(PfxBucket& b, size_t id)
   :bucket(&b), id(id) {
   }
 
-PfxEmitter::PfxEmitter(World& world, std::string_view name)
-  :PfxEmitter(world,Gothic::inst().loadParticleFx(name)) {
-  }
-
-PfxEmitter::PfxEmitter(World& world, const ParticleFx* decl)
-  :PfxEmitter(world.view()->pfxGroup,decl) {
-  }
-
 PfxEmitter::PfxEmitter(PfxObjects& owner, const ParticleFx* decl) {
   if(decl==nullptr || (decl->visMaterial.tex==nullptr && !decl->hasTrails()))
     return;
@@ -34,8 +26,7 @@ PfxEmitter::PfxEmitter(PfxObjects& owner, const ParticleFx* decl) {
     shpMesh = owner.world.addView(decl->shpMesh_S,0,0,0);
   }
 
-PfxEmitter::PfxEmitter(World& world, const zenkit::VirtualObject& vob) {
-  auto& owner = world.view()->pfxGroup;
+PfxEmitter::PfxEmitter(PfxObjects& owner, const zenkit::VirtualObject& vob) {
   if(FileExt::hasExt(vob.visual->name,"PFX")) {
     auto decl = Gothic::inst().loadParticleFx(vob.visual->name);
     if(decl==nullptr || decl->visMaterial.tex==nullptr)
