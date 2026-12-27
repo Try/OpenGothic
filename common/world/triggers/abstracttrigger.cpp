@@ -81,6 +81,7 @@ void AbstractTrigger::processEvent(const TriggerEvent& evt) {
     }
   if(fireDelay>0) {
     TriggerEvent ex(evt.target, evt.emitter, world.tickCount() + fireDelay, evt.type);
+    ex.npc       = evt.npc;
     delayedEvent = std::move(ex);
     world.enableDefTrigger(*this);
     return;
@@ -194,7 +195,7 @@ void AbstractTrigger::load(Serialize& fin) {
   }
 
 bool AbstractTrigger::hasDelayedEvents() const {
-  return !delayedEvent.target.empty();
+  return delayedEvent.timeBarrier!=0;
   }
 
 void AbstractTrigger::enableTicks() {
@@ -228,10 +229,13 @@ void TriggerEvent::save(Serialize& fout) const {
   fout.write(target,emitter,uint8_t(type),timeBarrier);
   if(type==T_Move)
     fout.write(uint8_t(move.msg),move.key);
+  fout.write(npc);
   }
 
 void TriggerEvent::load(Serialize& fin) {
   fin.read(target,emitter,reinterpret_cast<uint8_t&>(type),timeBarrier);
   if(type==T_Move)
     fin.read(reinterpret_cast<uint8_t&>(move.msg),move.key);
+  if(fin.version()>55)
+    fin.read(npc);
   }
