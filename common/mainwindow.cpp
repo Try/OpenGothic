@@ -363,7 +363,7 @@ void MainWindow::tickMouse(uint64_t dt) {
   else if(uiPointer) {
     // The UI pointer moves freely, so mouse look restarts from the window center instead of where it was left.
     uiPointer = false;
-    dMouse      = Point();
+    dMouse    = Point();
     if(SystemApi::isFullscreen(hwnd()))
       setCursorPosition(Point(w()/2,h()/2));
     }

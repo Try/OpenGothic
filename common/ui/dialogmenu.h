@@ -50,6 +50,8 @@ class DialogMenu : public Tempest::Widget {
     void mouseWheelEvent(Tempest::MouseEvent& event) override;
 
     void onSelect();
+    Tempest::Rect choiceArea() const;
+    int choiceHeight(int areaW, size_t id) const;
     size_t choiceAt(Tempest::Point pos) const;
     bool hasPointer() const;
     void setupSettings();
@@ -148,5 +150,6 @@ class DialogMenu : public Tempest::Widget {
     bool                                dlgAnimation        = true;
     bool                                showSubtitles       = true;
     bool                                showSubtitlesPlayer = true;
+    bool                                mouseEnabled        = true;
     uint64_t                            choiceAnimTime      = 0;
   };

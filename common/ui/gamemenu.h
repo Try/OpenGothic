@@ -64,6 +64,12 @@ class GameMenu : public Tempest::Widget {
       bool                                visible = true;
       };
 
+    struct QuestRow {
+      const QuestLog::Quest*              quest = nullptr;
+      int32_t                             id    = 0;
+      Tempest::Rect                       rect;
+      };
+
     MenuRoot&                             owner;
     KeyCodec&                             keyCodec;
     zenkit::DaedalusVm*                   vm = nullptr;
@@ -89,8 +95,7 @@ class GameMenu : public Tempest::Widget {
 
     void                                  drawItem(Tempest::Painter& p, Item& it);
     void                                  drawSlider(Tempest::Painter& p, Item& it, int x, int y, int w, int h);
-    void                                  drawQuestList(Tempest::Painter& p, Item& it, int x, int y, int w, int h,
-                                                        const QuestLog& log, QuestStat st);
+    void                                  drawQuestList(Tempest::Painter& p, Item& it, const QuestLog& log);
 
     Item*                                 selectedItem();
     Tempest::Rect                         itemRect(const Item& item) const;
@@ -101,6 +106,8 @@ class GameMenu : public Tempest::Widget {
     void                                  getText(const Item &it, std::vector<char>& out);
     const GthFont&                        getTextFont(const Item &it);
     Tempest::Rect                         hitRect(const Item& it, bool textOnly);
+    Tempest::Rect                         questListRect(const Item& list) const;
+    auto                                  visibleQuests(const Item& list, const QuestLog& log) const -> std::vector<QuestRow>;
     int32_t                               questAt(const Item& list, Tempest::Point pos) const;
     Item*                                 touchHitTest(Item& p, Tempest::Point pos, bool textOnly);
     Item*                                 hitTest(Tempest::Point pos, uint32_t& index);

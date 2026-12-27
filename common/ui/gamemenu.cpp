@@ -79,7 +79,7 @@ struct GameMenu::ListContentDialog : Dialog {
 struct GameMenu::ListViewDialog : Dialog {
   ListViewDialog(GameMenu& owner, Item& list):owner(owner),list(list){
     setFocusPolicy(ClickFocus);
-    setCursorShape(MouseUtil::isPointerEnabled() ? CursorShape::Arrow : CursorShape::Hidden);
+    setCursorShape(mouseEnabled ? CursorShape::Arrow : CursorShape::Hidden);
     setFocus(true);
     status = toStatus(list.handle->user_string[0]);
     }
@@ -87,7 +87,7 @@ struct GameMenu::ListViewDialog : Dialog {
   void mouseDownEvent(MouseEvent& e) override {
     if(e.button==Event::ButtonLeft) {
       // With the pointer, a click opens the quest under it; clicking beside the list does nothing.
-      if(MouseUtil::isPointerEnabled() && !selectAt(e.pos()))
+      if(mouseEnabled && !selectAt(e.pos()))
         return;
       showQuest();
       }
@@ -97,7 +97,7 @@ struct GameMenu::ListViewDialog : Dialog {
     }
 
   void mouseMoveEvent(MouseEvent& e) override {
-    if(MouseUtil::isPointerEnabled())
+    if(mouseEnabled)
       selectAt(e.pos());
     }
 
@@ -207,9 +207,10 @@ struct GameMenu::ListViewDialog : Dialog {
     return nullptr;
     }
 
-  GameMenu& owner;
-  Item&     list;
-  QuestStat status = QuestStat::Log;
+  GameMenu&  owner;
+  Item&      list;
+  QuestStat  status       = QuestStat::Log;
+  const bool mouseEnabled = MouseUtil::isPointerEnabled();
   };
 
 struct GameMenu::KeyEditDialog : Dialog {
@@ -500,13 +501,8 @@ void GameMenu::drawItem(Painter& p, Item& hItem) {
     drawSlider(p,hItem,x,y,szX,szY);
     }
   else if(item->type==zenkit::MenuItemType::LISTBOX) {
-    if(auto ql = Gothic::inst().questLog()) {
-      const int px = int(float(w()*item->frame_sizex)/scriptDiv);
-      const int py = int(float(h()*item->frame_sizey)/scriptDiv);
-
-      auto st = toStatus(item->user_string[0]);
-      drawQuestList(p, hItem, x+px,y+py, szX-2*px,szY-2*py, *ql,st);
-      }
+    if(auto ql = Gothic::inst().questLog())
+      drawQuestList(p, hItem, *ql);
     }
   else if(item->type==zenkit::MenuItemType::INPUT) {
     string_frm textBuf;
@@ -550,70 +546,61 @@ void GameMenu::drawSlider(Painter& p, Item& it, int x, int y, int sw, int sh) {
              0,0,p.brush().w(),p.brush().h());
   }
 
-int32_t GameMenu::questAt(const Item& list, Point pos) const {
-  auto* log = Gothic::inst().questLog();
-  if(log==nullptr)
-    return -1;
-  // Same layout as drawItem and drawQuestList
-  const auto& item = *list.handle;
-  const auto  rect = itemRect(list);
-  const int   px   = int(float(w()*item.frame_sizex)/scriptDiv);
-  const int   py   = int(float(h()*item.frame_sizey)/scriptDiv);
-  const int   x    = rect.x+px, y = rect.y+py, lw = rect.w-2*px, lh = rect.h-2*py;
-  if(pos.x<x || pos.x>=x+lw || pos.y<y)
-    return -1;
+Rect GameMenu::questListRect(const Item& list) const {
+  const auto rect = itemRect(list);
+  const int  px   = int(float(w()*list.handle->frame_sizex)/scriptDiv);
+  const int  py   = int(float(h()*list.handle->frame_sizey)/scriptDiv);
+  return Rect(rect.x+px,rect.y+py,rect.w-2*px,rect.h-2*py);
+  }
 
-  const auto  st    = toStatus(item.user_string[0]);
+auto GameMenu::visibleQuests(const Item& list, const QuestLog& log) const -> std::vector<QuestRow> {
+  const auto  st    = toStatus(list.handle->user_string[0]);
+  const auto  area  = questListRect(list);
   const float scale = Gothic::interfaceScale(this);
-  auto&       fnt   = Resources::font(item.fontname,Resources::FontType::Normal,scale);
-  int32_t     id    = -1;
-  int         top   = y;
-  for(size_t i=0; i<log->questCount(); ++i) {
-    auto& quest = log->quest(log->questCount()-i-1);
+  const auto& fnt   = Resources::font(list.handle->fontname,Resources::FontType::Normal,scale);
+
+  std::vector<QuestRow> ret;
+  int32_t               id = -1;
+  int                   y  = area.y;
+  for(size_t i=0; i<log.questCount(); ++i) {
+    auto& quest = log.quest(log.questCount()-i-1);
     if(!isCompatible(quest,st))
       continue;
     if(++id<list.scroll)
       continue;
-    const int rowH = fnt.textSize(lw,quest.name).h;
-    if(top+rowH>y+lh)
+    const int rowH = fnt.textSize(area.w,quest.name).h;
+    if(y+rowH>area.y+area.h)
       break;
-    if(pos.y<top+rowH)
-      return id;
-    top += rowH;
+    ret.push_back({&quest,id,Rect(area.x,y,area.w,rowH)});
+    y += rowH;
+    }
+  return ret;
+  }
+
+int32_t GameMenu::questAt(const Item& list, Point pos) const {
+  if(auto* log = Gothic::inst().questLog()) {
+    for(auto& row:visibleQuests(list,*log))
+      if(row.rect.contains(pos))
+        return row.id;
     }
   return -1;
   }
 
-void GameMenu::drawQuestList(Painter& p, Item& it, int x, int y, int w, int h,
-                             const QuestLog& log, QuestStat st) {
-  int     itY       = y;
-  int32_t listId    = -1;
-  int32_t listLen   = numQuests(&log,st);
-  int32_t listBegin = it.scroll;
-  int32_t listEnd   = listLen;
+void GameMenu::drawQuestList(Painter& p, Item& it, const QuestLog& log) {
+  const auto  area      = questListRect(it);
+  const auto  rows      = visibleQuests(it,log);
+  const auto  listLen   = numQuests(&log,toStatus(it.handle->user_string[0]));
+  const auto  listBegin = it.scroll;
+  const auto  listEnd   = listBegin+int32_t(rows.size());
+  const float scale     = Gothic::interfaceScale(this);
 
-  const float scale = Gothic::interfaceScale(this);
-  for(size_t i=0; i<log.questCount(); i++) {
-    auto& quest = log.quest(log.questCount()-i-1);
-    if(!isCompatible(quest,st))
-      continue;
-    ++listId;
-    if(listId<listBegin)
-      continue;
-
+  for(auto& row:rows) {
     auto ft = Resources::FontType::Normal;
-    if(listId==it.value && selectedItem()==&it)
+    if(row.id==it.value && selectedItem()==&it)
       ft = Resources::FontType::Hi;
 
     auto& fnt = Resources::font(it.handle->fontname,ft,scale);
-    auto sz  = fnt.textSize(w,quest.name);
-    if(itY+sz.h>h+y) {
-      listEnd = listId;
-      break;
-      }
-
-    fnt.drawText(p,x,itY+int(fnt.pixelSize()),w,sz.h,quest.name,Tempest::AlignLeft);
-    itY+=sz.h;
+    fnt.drawText(p,row.rect.x,row.rect.y+int(fnt.pixelSize()),row.rect.w,row.rect.h,row.quest->name,Tempest::AlignLeft);
     }
 
   if(listBegin>it.value) {
@@ -627,12 +614,12 @@ void GameMenu::drawQuestList(Painter& p, Item& it, int x, int y, int w, int h,
 
   if(listEnd<listLen && down!=nullptr) {
     p.setBrush(*down);
-    p.drawRect(x+w-down->w(),y+h-down->h(),
+    p.drawRect(area.x+area.w-down->w(),area.y+area.h-down->h(),
                down->w(),down->h());
     }
   if(listBegin>0 && up!=nullptr) {
     p.setBrush(*up);
-    p.drawRect(x+w-up->w(),y,
+    p.drawRect(area.x+area.w-up->w(),area.y,
                up->w(),up->h());
     }
   }
