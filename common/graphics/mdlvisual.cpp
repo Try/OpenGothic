@@ -197,6 +197,11 @@ void MdlVisual::setMagicWeaponKey(World& owner, SpellFxKey key, int32_t keyLvl) 
   pfx.view.setKey(owner,key,keyLvl);
   }
 
+void MdlVisual::resetMagicWeapon(World& owner) {
+  pfx.view.setKey(owner,SpellFxKey::Init);
+  pfx.view.setTarget(nullptr);
+  }
+
 void MdlVisual::setMagicWeaponTarget(const Npc* tg) {
   pfx.view.setTarget(tg);
   }

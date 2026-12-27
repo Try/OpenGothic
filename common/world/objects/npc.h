@@ -397,7 +397,6 @@ class Npc final {
     void      setTarget(Npc* t);
     Npc*      target() const;
     void      setTargetItem(Item* it);
-    Item*     targetItem() const;
 
     void      clearNearestEnemy();
     int32_t   lastHitSpellId() const { return lastHitSpell; }

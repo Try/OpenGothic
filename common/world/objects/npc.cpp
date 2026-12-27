@@ -3063,10 +3063,6 @@ void Npc::setTargetItem(Item* it) {
   currentTargetItem = it;
   }
 
-Item* Npc::targetItem() const {
-  return currentTargetItem;
-  }
-
 Item* Npc::validatedTargetItem() {
   if(currentTargetItem==nullptr)
     return nullptr;
@@ -3199,8 +3195,7 @@ void Npc::commitSpell() {
     b.setDamage(dmg);
     b.setOrigin(this);
     b.setTarget(nullptr);
-    visual.setMagicWeaponKey(owner,SpellFxKey::Init);
-    visual.setMagicWeaponTarget(nullptr);
+    visual.resetMagicWeapon(owner);
     } else {
     // NOTE: use pfx_ppsIsLoopingChg ?
     const VisualFx* vfx = owner.script().spellVfx(splId);
@@ -3220,8 +3215,7 @@ void Npc::commitSpell() {
       e.setActive(true);
       visual.startEffect(owner,std::move(e),0,true);
       }
-    visual.setMagicWeaponKey(owner,SpellFxKey::Init);
-    visual.setMagicWeaponTarget(nullptr);
+    visual.resetMagicWeapon(owner);
     if(currentTarget!=nullptr) {
       currentTarget->lastHitSpell = splId;
       currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
@@ -3961,8 +3955,7 @@ bool Npc::tickCast(uint64_t dt) {
       castLevel        = CS_NoCast;
       currentSpellCast = size_t(-1);
       castNextTime     = 0;
-      visual.setMagicWeaponKey(owner,SpellFxKey::Init);
-      visual.setMagicWeaponTarget(nullptr);
+      visual.resetMagicWeapon(owner);
       return true;
       }
 
@@ -3992,8 +3985,7 @@ bool Npc::tickCast(uint64_t dt) {
     if(castLevel!=CS_Finalize) {
       commitSpell();
       } else {
-      visual.setMagicWeaponKey(owner,SpellFxKey::Init);
-      visual.setMagicWeaponTarget(nullptr);
+      visual.resetMagicWeapon(owner);
       }
     castLevel        = CS_NoCast;
     currentSpellCast = size_t(-1);

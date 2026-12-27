@@ -60,6 +60,7 @@ class MdlVisual final {
 
     void                           setMagicWeapon(Effect&& spell, World& owner);
     void                           setMagicWeaponKey(World& owner, SpellFxKey key, int32_t keyLvl=0);
+    void                           resetMagicWeapon(World& owner);
     void                           setMagicWeaponTarget(const Npc* tg);
     void                           setMagicWeaponTarget(const Tempest::Vec3& pos);
 

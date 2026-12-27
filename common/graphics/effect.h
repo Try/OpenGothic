@@ -58,6 +58,8 @@ class Effect final {
     void               setupPfx(World& owner);
     void               setupSfx(World& owner);
     void               setupCollision(World& owner);
+    template<class T>
+    void               copyTargetTo(T& dst) const;
     auto               createChild(const VisualFx& vfx, World& owner, SpellFxKey k) -> std::unique_ptr<Effect>;
 
     const VisualFx::Key*  key  = nullptr;

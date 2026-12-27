@@ -32,6 +32,14 @@ Effect::~Effect() {
   sfx.setLooping(false);
   }
 
+template<class T>
+void Effect::copyTargetTo(T& dst) const {
+  if(target!=nullptr)
+    dst.setTarget(target);
+  else if(hasTargetPos)
+    dst.setTarget(targetPos);
+  }
+
 void Effect::setupLight(World& owner) {
   auto* lightPresetName = &root->lightPresetName;
   if(key!=nullptr && !key->lightPresetName.empty())
@@ -72,10 +80,7 @@ void Effect::setupPfx(World& owner) {
   pfx = owner.addPfxView(pfxDecl);
   if(root->isMeshEmmiter())
     pfx.setMesh(meshEmitter,pose);
-  if(target!=nullptr)
-    pfx.setTarget(target);
-  else if(hasTargetPos)
-    pfx.setTarget(targetPos);
+  copyTargetTo(pfx);
   pfx.setActive(active);
   pfx.setLooped(looped);
   }
@@ -277,6 +282,8 @@ void Effect::setKey(World& owner, SpellFxKey k, int32_t keyLvl) {
                               : nullptr;
   if(invOrig!=nullptr && !(investOrigin!=nullptr && investOrigin->is(*invOrig))) {
     investOrigin = createChild(*invOrig,owner,SpellFxKey::Count);
+    if(noPhysics)
+      investOrigin->setPhysicsDisable();
     }
   else if(invOrig==nullptr) {
     investOrigin.reset(nullptr);
@@ -294,14 +301,9 @@ auto Effect::createChild(const VisualFx& vfx, World& owner, SpellFxKey k) -> std
   auto       ex   = std::make_unique<Effect>(vfx,owner,pos3,k);
   ex->setActive(active);
   ex->setLooped(looped);
-  if(noPhysics)
-    ex->setPhysicsDisable();
   if(origin!=nullptr)
     ex->setOrigin(origin);
-  if(target!=nullptr)
-    ex->setTarget(target);
-  else if(hasTargetPos)
-    ex->setTarget(targetPos);
+  copyTargetTo(*ex);
   if(pose!=nullptr && skeleton!=nullptr)
     ex->bindAttaches(*pose,*skeleton);
   return ex;
@@ -358,8 +360,6 @@ bool Effect::isAlive() const {
 
 void Effect::setPhysicsDisable() {
   noPhysics = true;
-  if(next!=nullptr)
-    next->setPhysicsDisable();
   if(investOrigin!=nullptr)
     investOrigin->setPhysicsDisable();
   pfx.setPhysicsDisable();
