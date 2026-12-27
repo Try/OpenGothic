@@ -114,7 +114,7 @@ void probeQueryInitialize(out probeQuery q, vec3 pos, int lod) {
   const vec3  gridPos = pos/step;
 
   q.pLow     = ivec3(floor(gridPos));
-  q.pHigh    = ivec3(ceil (gridPos));
+  q.pHigh    = q.pLow + ivec3(1);
   q.iterator = 0;
   q.step     = step;
   q.lod      = lod;

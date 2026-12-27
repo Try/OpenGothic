@@ -37,7 +37,7 @@ uint findProbe(ivec3 gridPos) {
   return NULL;
   }
 
-float visibility(uint id, vec3 origin, vec3 delta) {
+float visibility(uint id, vec3 origin, vec3 delta, float gridSize) {
   const float d = length(delta);
   if(d == 0.0)
     return 1.0;
@@ -47,6 +47,9 @@ float visibility(uint id, vec3 origin, vec3 delta) {
   const float hit   = texelFetch(gbufDepth, texel, 0).r * probeRayDistance;
   if(hit >= probeRayDistance || d >= hit)
     return 0.0;
+  if(hit > d + gridSize)
+    return 1.0;
+
   if(push.traceVisibility == 0u)
     return 1.0;
 
@@ -94,7 +97,7 @@ bool interpolateCage(vec3 pos, int lod, bool fine, inout CageResult result) {
       continue;
       }
     const vec3 origin = probeQueryWorldPos(cage);
-    const float w = tri * visibility(id, origin, pos - origin);
+    const float w = tri * visibility(id, origin, pos - origin, cage.step);
 #if defined(DBG_REPLAY)
     links |= (w > 0.0 ? 3u : 2u) << (2 * (cage.iterator - 1));
 #endif
