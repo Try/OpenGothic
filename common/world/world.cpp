@@ -86,16 +86,15 @@ World::World(GameSession& game, std::string_view file, bool startup, std::functi
 
     auto wdynamicFut = std::async(std::launch::async, [&]() {
       Workers::setThreadName("Loading: BVH thread");
-      if(land.physic!=nullptr)
-        return std::unique_ptr<DynamicWorld>(new DynamicWorld(this,std::move(land.physic)));
-      return std::unique_ptr<DynamicWorld>(new DynamicWorld(this,worldMesh));
+      if(land.physic==nullptr)
+        land.physic = std::make_unique<DynamicWorld::Land>(worldMesh);
+      return std::unique_ptr<DynamicWorld>(new DynamicWorld(this,std::move(land.physic)));
       });
     auto wviewFut = std::async(std::launch::async, [&]() {
       Workers::setThreadName("Loading: PackedMesh thread");
-      if(land.visual!=nullptr)
-        return std::unique_ptr<WorldView>(new WorldView(std::move(land.visual), wname));
-      PackedMesh vmesh(worldMesh,PackedMesh::PK_VisualLnd);
-      return std::unique_ptr<WorldView>(new WorldView(std::make_unique<Landscape::Mesh>(vmesh), wname));
+      if(land.visual==nullptr)
+        land.visual = std::make_unique<Landscape::Mesh>(PackedMesh(worldMesh,PackedMesh::PK_VisualLnd));
+      return std::unique_ptr<WorldView>(new WorldView(std::move(land.visual), wname));
       });
 
     loadProgress(30);

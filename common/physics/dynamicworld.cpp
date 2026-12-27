@@ -554,18 +554,7 @@ struct DynamicWorld::BBoxList final {
   DynamicWorld&          wrld;
   };
 
-DynamicWorld::Land::Land() {
-  }
-
-DynamicWorld::Land::~Land() {
-  }
-
-static std::unique_ptr<DynamicWorld::Land> mkLand(const zenkit::Mesh& worldMesh) {
-  auto  land      = std::make_unique<DynamicWorld::Land>();
-  auto& sectors   = land->sectors;
-  auto& landVbo   = land->vbo;
-  auto& landMesh  = land->landMesh;
-  auto& waterMesh = land->waterMesh;
+DynamicWorld::Land::Land(const zenkit::Mesh& worldMesh) {
   {
   PackedMesh pkg(worldMesh,PackedMesh::PK_Physic);
   sectors.resize(pkg.subMeshes.size());
@@ -594,14 +583,12 @@ static std::unique_ptr<DynamicWorld::Land> mkLand(const zenkit::Mesh& worldMesh)
   }
 
   if(!landMesh->isEmpty())
-    land->landShape.reset(new btMultimaterialTriangleMeshShape(landMesh.get(),landMesh->useQuantization(),true));
+    landShape.reset(new btMultimaterialTriangleMeshShape(landMesh.get(),landMesh->useQuantization(),true));
   if(!waterMesh->isEmpty())
-    land->waterShape.reset(new btMultimaterialTriangleMeshShape(waterMesh.get(),waterMesh->useQuantization(),true));
-  return land;
+    waterShape.reset(new btMultimaterialTriangleMeshShape(waterMesh.get(),waterMesh->useQuantization(),true));
   }
 
-DynamicWorld::DynamicWorld(World* owner, const zenkit::Mesh& worldMesh)
-  :DynamicWorld(owner,mkLand(worldMesh)) {
+DynamicWorld::Land::~Land() {
   }
 
 DynamicWorld::DynamicWorld(World* owner, std::unique_ptr<Land> l)

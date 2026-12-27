@@ -3,22 +3,11 @@
 #include <Tempest/Log>
 #include <cstddef>
 
-#include "graphics/shaders.h"
-
 using namespace Tempest;
 
-Landscape::Mesh::Mesh(const PackedMesh& packed)
-  :mesh(packed), meshletBounds(packed.meshletBounds), bvhData(packed.bvhData), bvhCLASRoot(packed.bvhCLASRoot) {
-  auto& device = Resources::device();
-
-  meshletDesc = Resources::ssbo(packed.meshletBounds.data(), packed.meshletBounds.size()*sizeof(packed.meshletBounds[0]));
-
-  for(auto& sub:mesh.sub) {
-    if(sub.material.alpha==Material::AdditiveLight || sub.iboLength==0)
-      continue;
-    if(Shaders::options().doRtScene)
-      sub.blas = device.blas(mesh.vbo,mesh.ibo,sub.iboOffset,sub.iboLength);
-    }
+Landscape::Mesh::Mesh(PackedMesh&& packed)
+  :mesh(packed), meshletBounds(std::move(packed.meshletBounds)), bvhData(std::move(packed.bvhData)),
+   bvhCLASRoot(std::move(packed.bvhCLASRoot)) {
   }
 
 Landscape::Landscape(VisualObjects& visual, std::unique_ptr<Mesh> m)

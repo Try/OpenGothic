@@ -43,20 +43,19 @@ class DynamicWorld final {
 
     // Immutable collision data of the level mesh, which can be moved into a reload of the same level
     struct Land final {
-      Land();
+      explicit Land(const zenkit::Mesh& worldMesh);
       Land(const Land&)=delete;
       ~Land();
 
       std::vector<std::string>          sectors;
       // PhysicVbo references this vector, so Land is moved only by pointer
-      std::vector<btVector3>            vbo;
+      std::vector<btVector3>            landVbo;
       std::unique_ptr<PhysicVbo>        landMesh;
       std::unique_ptr<btCollisionShape> landShape;
       std::unique_ptr<PhysicVbo>        waterMesh;
       std::unique_ptr<btCollisionShape> waterShape;
       };
 
-    DynamicWorld(World *world, const zenkit::Mesh& mesh);
     DynamicWorld(World *world, std::unique_ptr<Land> land);
     DynamicWorld(const DynamicWorld&)=delete;
     ~DynamicWorld();

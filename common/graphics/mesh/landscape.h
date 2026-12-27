@@ -10,15 +10,14 @@
 
 class Landscape final {
   public:
-    // Immutable GPU data of the level mesh, which can be moved into a reload of the same level
+    // Immutable data of the level mesh, which can be moved into a reload of the same level
     struct Mesh final {
-      explicit Mesh(const PackedMesh& wmesh);
+      explicit Mesh(PackedMesh&& packed);
 
       StaticMesh                        mesh;
       std::vector<PackedMesh::Cluster>  meshletBounds;
       std::vector<uint32_t>             bvhData;
       std::vector<PackedMesh::ClasRoot> bvhCLASRoot;
-      Tempest::StorageBuffer            meshletDesc;
       };
 
     Landscape(VisualObjects& visual, std::unique_ptr<Mesh> mesh);

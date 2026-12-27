@@ -284,12 +284,12 @@ WorldEdit::WorldEdit(std::string_view wname) {
 
   auto wdynamicFut = std::async(std::launch::async, [&]() {
     Workers::setThreadName("Loading: BVH thread");
-    return std::unique_ptr<DynamicWorld>(new DynamicWorld(nullptr, worldMesh));
+    return std::unique_ptr<DynamicWorld>(new DynamicWorld(nullptr, std::make_unique<DynamicWorld::Land>(worldMesh)));
     });
   auto wviewFut = std::async(std::launch::async, [&]() {
     Workers::setThreadName("Loading: PackedMesh thread");
-    PackedMesh vmesh(worldMesh,PackedMesh::PK_VisualLnd);
-    return std::unique_ptr<WorldView>(new WorldView(std::make_unique<Landscape::Mesh>(vmesh), wname));
+    auto land = std::make_unique<Landscape::Mesh>(PackedMesh(worldMesh,PackedMesh::PK_VisualLnd));
+    return std::unique_ptr<WorldView>(new WorldView(std::move(land), wname));
     });
 
   load(rootVob, world.world_vobs);
