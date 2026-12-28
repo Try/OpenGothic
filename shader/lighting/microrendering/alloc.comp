@@ -1,18 +1,14 @@
 #version 450
 
-#extension GL_EXT_control_flow_attributes : enable
-#extension GL_GOOGLE_include_directive    : enable
+#extension GL_GOOGLE_include_directive : enable
 
 #include "microrendering.glsl"
 
-#include "scene.glsl"
-#include "common.glsl"
-
 layout(local_size_x = 64) in;
 
-layout(binding = 1, std430) readonly buffer Points { PointArrayHeader pointHeader; point points[]; };
-layout(binding = 4, std430) buffer Votes { uint voteTable[]; };
-layout(binding = 7, std430) buffer Requests { uint count; ivec4 request[]; } queue;
+layout(binding = 1, std430) readonly buffer b1 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
+layout(binding = 4, std430) buffer b4 { uint voteTable[]; };
+layout(binding = 7, std430) buffer b7 { uint count; ivec4 request[]; } queue;
 
 void main() {
   const uint id = gl_GlobalInvocationID.x;
@@ -28,8 +24,10 @@ void main() {
     return;
 
   probeQuery cage;
-  const vec3 pos = vec3(points[requestPixel(vote)].pos) * probeGridStep;
-  probeQueryInitialize(cage, pos, requestLod(vote));
-  probeQueryProceed(cage, int(vote & 7u));
+  const uint surfelId = requestSurfel(vote);
+  const int  lod      = requestLod(vote);
+  const vec3 pos = receiverPosition(surfels[surfelId].pos, surfels[surfelId].normal, lod);
+  probeQueryInitialize(cage, pos, lod);
+  probeQueryProceed(cage, requestCorner(vote));
   queue.request[idx] = ivec4(probeQueryGridPos(cage), 0);
   }

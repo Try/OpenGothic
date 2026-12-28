@@ -241,9 +241,10 @@ void Renderer::togglePathtrace() {
   }
 
 void Renderer::onWorldChanged() {
-  Resources::recycle(std::move(microrendering.pointRq));
-  Resources::recycle(std::move(microrendering.points));
-  Resources::recycle(std::move(microrendering.pointHash));
+  microrendering.frame = 0;
+  Resources::recycle(std::move(microrendering.surfels));
+  Resources::recycle(std::move(microrendering.surfelBins));
+  Resources::recycle(std::move(microrendering.surfelHistory));
   Resources::recycle(std::move(microrendering.probes));
   Resources::recycle(std::move(microrendering.hashTable));
   Resources::recycle(std::move(microrendering.voteTable));
@@ -2403,7 +2404,9 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   const uint32_t maxAlloc    = 1024;
   const uint32_t maxProbes   = microrendering.maxProbes;
+  const uint32_t maxSurfels  = microrendering.maxSurfels;
   const uint32_t gbufferSize = microrendering.atlasDim * 16;
+  const Size     bins        = {(zbuffer.w() + 7) / 8, (zbuffer.h() + 3) / 4};
 
   const auto& scene   = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
   const auto& bvh     = wview.landscapeBvh();
@@ -2418,13 +2421,17 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   auto& reuseBit    = usesSsboInit(microrendering.reuseBit, (maxProbes + 31) / 32 * sizeof(uint32_t));
   auto& freeList    = usesSsbo(microrendering.freeList, shaders.microrendering.freeList.sizeofBuffer(9, maxProbes));
   auto& renderQueue = usesSsboInit(microrendering.renderQueue, shaders.microrendering.newProbes.sizeofBuffer(10, maxAlloc));
-  auto& pointRq     = usesSsbo(microrendering.pointRq, shaders.microrendering.requestPoints.sizeofBuffer(1, size_t(zbuffer.w()) * size_t(zbuffer.h())));
-  auto& pointHash   = usesSsbo(microrendering.pointHash, microrendering.hashTable.byteSize());
-  auto& points      = usesSsbo(microrendering.points, shaders.microrendering.allocPoints.sizeofBuffer(6, microrendering.maxPoints));
-  auto& lightTasks  = usesSsbo(microrendering.lightTasks, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes - 1));
+  auto& lightTasks  = usesSsbo(microrendering.lightTasks, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes));
   auto& gbufDiff    = usesImage2d(microrendering.gbufDiff, TextureFormat::RGBA8, gbufferSize, gbufferSize);
   auto& gbufNorm    = usesImage2d(microrendering.gbufNorm, TextureFormat::RGBA8, gbufferSize, gbufferSize);
   auto& gbufDepth   = usesImage2d(microrendering.gbufDepth, TextureFormat::R16, gbufferSize, gbufferSize);
+
+  const uint32_t frame     = ++microrendering.frame;
+  const auto&    reproject = shaders.microrendering.reprojectSurfels;
+
+  auto& surfelBins    = usesSsbo(microrendering.surfelBins, size_t(bins.w) * size_t(bins.h) * sizeof(uint32_t));
+  auto& surfels       = usesSsboInit(microrendering.surfels, reproject.sizeofBuffer(6, maxSurfels));
+  auto& surfelHistory = usesSsboInit(microrendering.surfelHistory, reproject.sizeofBuffer(7, maxSurfels));
 
   cmd.setFramebuffer({});
   cmd.setDebugMarker("GI-Init");
@@ -2433,37 +2440,33 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(1, allocQueue);
     cmd.setBinding(2, freeList);
     cmd.setBinding(3, lightTasks);
-    cmd.setBinding(4, points);
-    cmd.setBinding(5, pointRq);
+    cmd.setBinding(4, surfels);
+    cmd.setBinding(5, surfelBins);
     cmd.setPipeline(shaders.microrendering.init);
-    cmd.dispatchThreads(reuseBit.byteSize() / sizeof(uint32_t));
+    cmd.dispatchThreads(std::max(surfelBins.byteSize(), reuseBit.byteSize()) / sizeof(uint32_t));
   }
 
-  cmd.setDebugMarker("GI-Points");
+  cmd.setDebugMarker("GI-Surfels");
   {
-    cmd.setBinding(5, pointHash);
-    cmd.setPipeline(shaders.microrendering.clearHash);
-    cmd.dispatchThreads(pointHash.byteSize() / sizeof(uint32_t));
-
     cmd.setBinding(0, scene);
-    cmd.setBinding(1, pointRq);
     cmd.setBinding(2, gbufNormal, Sampler::nearest());
     cmd.setBinding(3, zbuffer,    Sampler::nearest());
-    cmd.setBinding(4, voteTable);
-    cmd.setBinding(6, points);
-    cmd.setPipeline(shaders.microrendering.requestPoints);
+    cmd.setBinding(5, surfelBins);
+    cmd.setBinding(6, surfels);
+    cmd.setBinding(7, surfelHistory);
+    cmd.setPipeline(reproject);
+    cmd.dispatchThreads(maxSurfels);
+    cmd.setPushData(frame);
+    cmd.setPipeline(shaders.microrendering.allocSurfels);
     cmd.dispatchThreads(zbuffer.size());
-
-    cmd.setPipeline(shaders.microrendering.votePoints);
-    cmd.dispatchIndirect(pointRq, 0);
-
-    cmd.setPipeline(shaders.microrendering.allocPoints);
-    cmd.dispatchThreads(voteTable.byteSize() / sizeof(uint32_t));
+    cmd.setPipeline(shaders.microrendering.binSurfels);
+    cmd.dispatchThreads(maxSurfels);
   }
 
   cmd.setDebugMarker("GI-Alloc");
   {
-    cmd.setBinding(1, points);
+    cmd.setBinding(1, surfels);
+    cmd.setBinding(4, voteTable);
     cmd.setBinding(5, hashTable);
     cmd.setBinding(6, probes);
     cmd.setBinding(7, allocQueue);
@@ -2472,7 +2475,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(10, renderQueue);
 
     cmd.setPipeline(shaders.microrendering.request);
-    cmd.dispatchThreads(microrendering.maxPoints);
+    cmd.dispatchThreads(maxSurfels);
 
     cmd.setPipeline(shaders.microrendering.alloc);
     cmd.dispatchThreads(voteTable.byteSize() / sizeof(uint32_t));
@@ -2533,23 +2536,24 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   cmd.setDebugMarker("GI-Interpolate");
   {
-    bindInterpolation(cmd, wview);
+    cmd.setBinding(1, microrendering.surfels);
+    cmd.setBinding(2, microrendering.gbufDepth, Sampler::nearest());
+    cmd.setBinding(5, microrendering.hashTable);
+    cmd.setBinding(6, microrendering.probes);
     cmd.setPipeline(shaders.microrendering.interpolate);
-    cmd.dispatchThreads(microrendering.maxPoints);
-  }
+    cmd.dispatchThreads(maxSurfels);
   }
 
-void Renderer::bindInterpolation(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
-  static bool traceVisibility = true;
-  cmd.setPushData(uint32_t(traceVisibility));
-  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
-  cmd.setBinding(1, microrendering.points);
-  cmd.setBinding(2, wview.landscapeBvh());
-  cmd.setBinding(3, microrendering.gbufDepth, Sampler::nearest());
-  cmd.setBinding(5, microrendering.hashTable);
-  cmd.setBinding(6, microrendering.probes);
-  cmd.setBinding(7, wview.drawBuckets().textures());
-  cmd.setBinding(8, Sampler::trillinear());
+  cmd.setDebugMarker("GI-SurfelGC");
+  {
+    cmd.setBinding(0, scene);
+    cmd.setBinding(5, surfelBins);
+    cmd.setBinding(6, surfels);
+    cmd.setBinding(7, surfelHistory);
+    cmd.setPushData(frame);
+    cmd.setPipeline(shaders.microrendering.gcSurfels);
+    cmd.dispatchThreads(maxSurfels);
+  }
   }
 
 void Renderer::prepareGi(Encoder<CommandBuffer>& cmd, WorldView& wview) {
@@ -2879,22 +2883,25 @@ void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldVie
   if(!enable)
     return;
 
-  static int viewMode = 1; // 0: probe G-buffer, 1: point SH2, 2: probe SH2
+  static int viewMode = 2; // 0: probe G-buffer, 1: surfel points, 2: probe SH2
 
-  const bool drawLinks = viewMode == 1 && !microrendering.points.isEmpty() && !wview.landscapeBvh().isEmpty();
+  const bool drawLinks = viewMode != 0 && !microrendering.surfels.isEmpty() && !wview.landscapeBvh().isEmpty();
 
   if(drawLinks) {
-    cmd.setDebugMarker("GI-PickPoint");
+    cmd.setDebugMarker("GI-PickSurfel");
     cmd.setFramebuffer({});
     cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
-    cmd.setBinding(1, microrendering.points);
+    cmd.setBinding(1, microrendering.surfels);
     cmd.setBinding(2, zbuffer, Sampler::nearest());
     cmd.setPushData(microrendering.cursor);
-    cmd.setPipeline(shaders.microrendering.pickPoint);
+    cmd.setPipeline(shaders.microrendering.pickSurfel);
     cmd.dispatch(1);
 
     cmd.setDebugMarker("GI-InterpolateReplay");
-    bindInterpolation(cmd, wview);
+    cmd.setBinding(1, microrendering.surfels);
+    cmd.setBinding(2, microrendering.gbufDepth, Sampler::nearest());
+    cmd.setBinding(5, microrendering.hashTable);
+    cmd.setBinding(6, microrendering.probes);
     cmd.setPipeline(shaders.microrendering.interpolateDbg);
     cmd.dispatch(1);
     }
@@ -2904,16 +2911,16 @@ void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldVie
   cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
   cmd.setBinding(3, microrendering.gbufDiff, Sampler::nearest());
   cmd.setBinding(4, sky.viewCldLut, sky.sampler);
-  cmd.setBinding(5, microrendering.points);
+  cmd.setBinding(5, microrendering.surfels);
   cmd.setBinding(6, microrendering.probes);
   cmd.setPushData(int32_t(viewMode));
   cmd.setPipeline(shaders.microrendering.probeDbg);
-  const auto count = viewMode == 1 ? microrendering.maxPoints : microrendering.maxProbes;
-  cmd.draw(nullptr, 0, 36, 0, count - 1);
+  const auto count = viewMode == 1 ? microrendering.maxSurfels : microrendering.maxProbes;
+  cmd.draw(nullptr, 0, viewMode == 1 ? 6 : 36, 0, count - 1);
 
   if(drawLinks) {
     cmd.setBinding(2, sceneDepth, Sampler::nearest());
-    cmd.setPipeline(shaders.microrendering.pointDbgLinks);
+    cmd.setPipeline(shaders.microrendering.surfelDbgLinks);
     cmd.draw(nullptr, 0, 6, 0, 17);
     }
   }
@@ -2959,13 +2966,13 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
     cmd.setPipeline(shaders.probeAmbient);
     }
   else if(settings.giMethod == GiMethod::Microrendering && !microrendering.probes.isEmpty()) {
-    cmd.setBinding(3, sky.irradianceLut);
+    cmd.setBinding(3, microrendering.probes);
     if(settings.zCloudShadowScale)
       cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge));
     else
       cmd.setBinding(4, Resources::fallbackTexture(), Sampler::nearest(ClampMode::ClampToEdge));
-    cmd.setBinding(5, microrendering.pointHash);
-    cmd.setBinding(6, microrendering.points);
+    cmd.setBinding(5, microrendering.surfelBins);
+    cmd.setBinding(6, microrendering.surfels);
     cmd.setBinding(7, zbuffer, Sampler::nearest());
     cmd.setPipeline(shaders.microrendering.finalGather);
     }

@@ -10,8 +10,8 @@
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
 layout(binding = 3) uniform sampler2D gbufDiff;
 layout(binding = 4) uniform sampler2D skyLut;
-layout(binding = 5, std430) readonly buffer Points { PointArrayHeader pointHeader; point points[]; };
-layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
+layout(binding = 5, std430) readonly buffer b5 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
+layout(binding = 6, std430) readonly buffer b6 { uint numProbes; probe probes[]; };
 layout(push_constant, std140) uniform Push { int viewMode; };
 
 layout(location = 0) in vec3 proxy;
@@ -20,10 +20,22 @@ layout(location = 2) flat in uint surfaceIndex;
 layout(location = 0) out vec4 outColor;
 
 void main() {
+  if(viewMode == 1) {
+    const float r2 = dot(proxy.xy, proxy.xy);
+    if(r2 > 1.0)
+      discard;
+    vec3 color = (surfels[surfaceIndex].flags & SurfelFresh) != 0u ? vec3(0.1, 1.0, 0.05) : vec3(0.05, 0.65, 1.0);
+    if(surfels[surfaceIndex].weight <= 0.0)
+      color = vec3(1.0, 0.0, 0.6);
+    gl_FragDepth = gl_FragCoord.z;
+    outColor = vec4(color * (1.0 - 0.8 * smoothstep(0.45, 1.0, r2)), 1.0);
+    return;
+    }
+
   const vec3 view = normalize(proxy * sphere.w + (sphere.xyz - scene.camPos));
   // Trace in local coordinates from before the proxy on both cube faces.
   const vec3 origin = proxy - view * 3.0;
-  const float t     = rayIntersect(origin, view, 1.0);
+  const float t = rayIntersect(origin, view, 1.0);
   if(t < 0.0)
     discard;
 
@@ -49,17 +61,6 @@ void main() {
 
   const vec4 disabled = vec4(0.6, 0.0, 1.0, 1.0);
   const vec4 basis = probeSh2Basis(direction);
-  if(viewMode == 1) {
-    const point p = points[surfaceIndex];
-    if(p.weight <= 0.0) {
-      outColor = disabled;
-      return;
-      }
-    const vec3 sh = vec3(dot(p.sh2R, basis), dot(p.sh2G, basis), dot(p.sh2B, basis));
-    const vec3 color = max(sh / p.weight, vec3(0));
-    outColor = vec4(color * scene.exposure, 1.0);
-    return;
-    }
   if((probes[surfaceIndex].bits & BAD_BIT) != 0u) {
     outColor = disabled;
     return;

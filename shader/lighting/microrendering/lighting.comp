@@ -15,16 +15,16 @@
 layout(local_size_x = 64) in;
 
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
-layout(binding = 1, std430) buffer Probes { uint numProbes; probe probes[]; };
+layout(binding = 1, std430) buffer b1 { uint numProbes; probe probes[]; };
 layout(binding = 2) uniform sampler2D skyLut;
 layout(binding = 3) uniform sampler2D gbufDiff;
 #if defined(HQ)
 layout(binding = 4, rgba8) uniform image2D gbufNorm;
 layout(binding = 5) uniform sampler2D gbufDepth;
 layout(binding = 6) uniform sampler2D shadowMap;
-layout(binding = 7, std430) readonly buffer LightsBvh { BVHNode node[]; } bvhData;
+layout(binding = 7, std430) readonly buffer b7 { BVHNode node[]; } bvhData;
 #endif
-layout(binding = 9, std430) readonly buffer LightTasks { uint count, one1, one2, padd; uint tiles[]; } lightTasks;
+layout(binding = 9, std430) readonly buffer b9 { uint count, one1, one2, padd; uint tiles[]; } lightTasks;
 
 #if defined(HQ)
 #include "lighting/lightstree/light_lookup.glsl"

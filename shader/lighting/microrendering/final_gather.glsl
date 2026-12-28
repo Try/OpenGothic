@@ -1,16 +1,7 @@
 #ifndef MICRORENDERING_FINAL_GATHER_GLSL
 #define MICRORENDERING_FINAL_GATHER_GLSL
 
-uint findPoint(ivec3 gridPos) {
-  const uint h = probeGridPosHash(gridPos) % uint(hashTable.length());
-  uint id = hashTable[h];
-  for(int i = 0; i < 8 && id != NULL && id <= pointHeader.count && id < points.length(); ++i) {
-    if(points[id].pos == gridPos)
-      return id;
-    id = points[id].pNext;
-    }
-  return NULL;
-  }
+#include "surfel_query.glsl"
 
 // Geomerics nonlinear L1 reconstruction, evaluated per color channel.
 // Precomputed Global Illumination in Frostbite (GDC 2018)
@@ -28,37 +19,33 @@ float irradianceL1(vec4 sh, vec3 normal) {
   return mean * ((1.0 - k) / (1.0 + k) + 4.0 * k * pow(q, 1.0 + 2.0 * k));
   }
 
-vec3 finalGather(ivec2 pixel, vec3 normal) {
-  const float z    = texelFetch(depth, pixel, 0).r;
-  if(z >= SKY_DEPTH)
-    return skyIrradiance(normal);
-  if(pointHeader.count == 0u)
-    return scene.ambient;
-
-  vec3 basePos;
-  const vec3 pos = probeWorldPos(scene, pixel, z, normal, basePos);
-  const int  lod = pointGridLod(scene, pos);
-
-  probeQuery cage;
-  probeQueryInitialize(cage, pos, lod);
-
-  mat3x4 sh = mat3x4(0.0);
+float gatherSurfels(vec2 pixel, vec3 pos, vec3 normal, out mat3x4 sh) {
+  sh = mat3x4(0.0);
   float weight = 0.0;
-  while(probeQueryProceed(cage)) {
-    const vec3 dir = probeQueryWorldPos(cage) - basePos;
-    if(dot(dir, normal) <= 0.0)
+  uint link = firstSurfelLink(pixel);
+  while(link != NULL) {
+    const uint id = nextSurfel(link);
+    const float w = surfelWeight(pixel, pos, normal, id);
+    if(w <= 0.0)
       continue;
-
-    const uint id = findPoint(probeQueryGridPos(cage));
-    if(id == NULL)
-      continue;
-
-    const float w = max(0.01, dot(normalize(dir), normal)) / (dot(dir, dir) + 0.00001);
-    sh += mat3x4(points[id].sh2R, points[id].sh2G, points[id].sh2B) * w;
-    weight += w * points[id].weight;
+    sh += mat3x4(surfels[id].sh2R, surfels[id].sh2G, surfels[id].sh2B) * w;
+    weight += w * surfels[id].weight;
     }
-  if(weight <= 0.0)
-    return scene.ambient;
+  return weight;
+  }
+
+vec3 finalGather(ivec2 pixel, vec3 normal) {
+  const float z = texelFetch(depth, pixel, 0).r;
+  mat3x4 sh;
+  float weight = 1.0;
+  if(z >= SKY_DEPTH) {
+    sh = mat3x4(probes[0].sh2R, probes[0].sh2G, probes[0].sh2B);
+    } else {
+    const vec3 pos = surfacePosition(scene, pixel, z);
+    weight = gatherSurfels(pixel + 0.5, pos, normal, sh);
+    if(weight <= 0.0)
+      return scene.ambient;
+    }
   return vec3(irradianceL1(sh[0], normal), irradianceL1(sh[1], normal), irradianceL1(sh[2], normal)) / weight;
   }
 

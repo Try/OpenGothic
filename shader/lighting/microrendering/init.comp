@@ -8,26 +8,27 @@ layout(local_size_x = 256) in;
 
 layout(binding = 0, std430) buffer b0 { uint reuseBit[]; };
 layout(binding = 1, std430) buffer b1 { uint count; ivec4 request[]; } queue;
-layout(binding = 2, std430) buffer b2 { uint count; uint  indices[]; } freeList;
-layout(binding = 3, std430) buffer LightTasks { uint count, one1, one2, padd; uint tiles[]; } lightTasks;
+layout(binding = 2, std430) buffer b2 { FreeListHeader freeList; };
+layout(binding = 3, std430) buffer b3 { uint count, one1, one2, padd; uint tiles[]; } lightTasks;
 
-layout(binding = 4, std430) buffer Points { PointArrayHeader pointHeader; };
-layout(binding = 5, std430) buffer PointRq { uvec3 dispatchSize; uint count; } pointRq;
+layout(binding = 4, std430) buffer b4 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
+layout(binding = 5, std430) buffer b5 { uint surfelBins[]; };
 
 void main() {
   const uint id = gl_GlobalInvocationID.x;
-  if(id==0) {
-    pointRq.dispatchSize = uvec3(0, 1, 1);
-    pointRq.count     = 0u;
-    pointHeader.count = 0u;
-    queue.count       = 0u;
-    freeList.count    = 0u;
+  if(id == 0u) {
+    surfelHeader.count = 0u;
+    queue.count         = 0u;
+    freeList.probeCount = 0u;
 
-    lightTasks.count = 0u;
+    lightTasks.tiles[0] = 0u;
+    lightTasks.count = 1u;
     lightTasks.one1  = 1u;
     lightTasks.one2  = 1u;
     }
 
+  if(id < surfelBins.length())
+    surfelBins[id] = NULL;
   if(id < reuseBit.length())
     reuseBit[id] = 0u;
   }

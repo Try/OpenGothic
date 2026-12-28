@@ -1,11 +1,7 @@
 #version 450
 
-#define SWRT
-
 #extension GL_GOOGLE_include_directive : enable
-#extension GL_EXT_nonuniform_qualifier : require
 
-#include "swrt/bvh_common.glsl"
 #include "samples.glsl"
 
 #if defined(DBG_REPLAY)
@@ -14,138 +10,40 @@ layout(local_size_x = 1) in;
 layout(local_size_x = 64) in;
 #endif
 
-layout(push_constant) uniform Push { uint traceVisibility; } push;
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
-layout(binding = 1, std430) buffer Points { PointArrayHeader pointHeader; point points[]; };
-layout(binding = 2, std430) readonly buffer BVH { uvec4 data[]; } topLevelAS;
-layout(binding = 3) uniform sampler2D gbufDepth;
-layout(binding = 5, std430) readonly buffer HashTable { uint hashTable[]; };
-layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
-layout(binding = 7) uniform texture2D textures[];
-layout(binding = 8) uniform sampler smp;
+layout(binding = 1, std430) buffer b1 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
+layout(binding = 2) uniform sampler2D probeDepth;
+layout(binding = 5, std430) readonly buffer b5 { uint hashTable[]; };
+layout(binding = 6, std430) readonly buffer b6 { uint numProbes; probe probes[]; };
 
-#include "lighting/rt/rt_common.glsl"
-
-uint findProbe(ivec3 gridPos) {
-  const uint h = probeGridPosHash(gridPos) % uint(hashTable.length());
-  uint id = hashTable[h];
-  for(int i = 0; i < 8 && id != NULL && id <= numProbes && id < probes.length(); ++i) {
-    if(probes[id].pos == gridPos)
-      return id;
-    id = probes[id].pNext;
-    }
-  return NULL;
-  }
-
-float visibility(uint id, vec3 origin, vec3 delta) {
-  const float d = length(delta);
-  if(d == 0.0)
-    return 1.0;
-
-  const vec3  dir   = delta / d;
-  const ivec2 texel = probeTilePixel(id, samplePixel(dir), uint(textureSize(gbufDepth, 0).x));
-  const float hit   = texelFetch(gbufDepth, texel, 0).r * probeRayDistance;
-  if(hit >= probeRayDistance || d >= hit)
-    return 0.0;
-  if(push.traceVisibility == 0u)
-    return 1.0;
-
-  rayQuerySw rq;
-  rayQueryInitializeSw(rq, origin, 0.0, dir, d);
-  rayQueryProceedAlphaTest(rq);
-  return rayQueryHasHit(rq) ? 0.0 : 1.0;
-  }
-
-struct CageResult {
-  float  weight;
-  mat3x4 sh;
-  uint   links;
-  };
-
-#if defined(DBG_REPLAY)
-uint discardedLinks(uint links) {
-  // Collapse every nonzero two-bit code to blue.
-  return (links | (links >> 1)) & 0x5555u;
-  }
-#endif
-
-bool interpolateCage(vec3 pos, int lod, bool fine, inout CageResult result) {
-  probeQuery cage;
-  probeQueryInitialize(cage, pos, lod);
-  const vec3 f = fract(pos / cage.step);
-  bool refine = false;
-  bool used = false;
-#if defined(DBG_REPLAY)
-  uint links = 0u;
-#endif
-
-  while(probeQueryProceed(cage)) {
-    const float tri = probeCornerWeight(cage, f);
-    if(tri <= 0.0)
-      continue;
-    const uint id = findProbe(probeQueryGridPos(cage));
-    if(id == NULL)
-      continue;
-    if((probes[id].bits & BAD_BIT) != 0u) {
-#if defined(DBG_REPLAY)
-      links |= 1u << (2 * (cage.iterator - 1));
-#endif
-      refine = true;
-      continue;
-      }
-    const vec3 origin = probeQueryWorldPos(cage);
-    const float w = tri * visibility(id, origin, pos - origin);
-#if defined(DBG_REPLAY)
-    links |= (w > 0.0 ? 3u : 2u) << (2 * (cage.iterator - 1));
-#endif
-    if(w <= 0.0)
-      continue;
-    // Keep the coarse result until the first visible fine corner.
-    if(fine && !used) {
-      result.weight = 0.0;
-      result.sh = mat3x4(0.0);
-      }
-    used = true;
-    result.sh += mat3x4(probes[id].sh2R, probes[id].sh2G, probes[id].sh2B) * w;
-    result.weight += w;
-    }
-#if defined(DBG_REPLAY)
-  if(!fine)
-    result.links = links;
-  else if(used)
-    result.links = discardedLinks(result.links) | (links << 16);
-  else
-    result.links |= discardedLinks(links) << 16;
-#endif
-  return refine;
-  }
+#include "probe_interpolation.glsl"
 
 void main() {
 #if defined(DBG_REPLAY)
-  const uint idx = pointHeader.selected;
+  const uint idx = surfelHeader.selected;
   if(idx == NULL)
     return;
 #else
   const uint idx = gl_GlobalInvocationID.x + 1u;
 #endif
-  if(idx > pointHeader.count || idx >= points.length())
+  if(idx > surfelHeader.count || idx >= surfels.length())
     return;
 
-  const vec3 pos = vec3(points[idx].pos) * probeGridStep;
-  const int  lod = probeGridComputeLodOpt(distance(pos, scene.camPos));
-  CageResult result = CageResult(0.0, mat3x4(0.0), 0u);
-  if(interpolateCage(pos, lod, false, result) && lod > coreLod) {
-    interpolateCage(pos, lod - 1, true, result);
-    }
+  const vec3 pos = surfels[idx].pos;
+  const int lod = probeGridComputeLodOpt(distance(pos, scene.camPos));
+  const CageResult result = interpolateProbes(pos, surfels[idx].normal, lod, surfels[idx].refineLod);
 
 #if defined(DBG_REPLAY)
-  pointHeader.dbgLinks = result.links;
-  pointHeader.dbgLod   = uint(lod);
+  surfelHeader.dbgLinks = result.links;
+  surfelHeader.dbgLod   = uint(min(lod, result.lod + 1));
 #else
   // Keep SH premultiplied by confidence until final gather.
-  points[idx].sh2R   = result.sh[0];
-  points[idx].sh2G   = result.sh[1];
-  points[idx].sh2B   = result.sh[2];
-  points[idx].weight = result.weight;
+  surfels[idx].sh2R      = result.sh[0];
+  surfels[idx].sh2G      = result.sh[1];
+  surfels[idx].sh2B      = result.sh[2];
+  surfels[idx].weight    = result.weight;
+  surfels[idx].refineLod = result.lod;
+  if(result.refine)
+    surfels[idx].flags |= SurfelRefine;
 #endif
   }

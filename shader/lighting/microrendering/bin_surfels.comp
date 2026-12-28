@@ -1,0 +1,72 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "microrendering.glsl"
+#include "common.glsl"
+
+layout(local_size_x = 256) in;
+
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+#if defined(REPROJECT)
+layout(binding = 2) uniform usampler2D gbufNormal;
+layout(binding = 3) uniform sampler2D depth;
+layout(binding = 7, std430) readonly buffer b7 { uint count; SurfelHistory history[]; } prev;
+#endif
+layout(binding = 5, std430) buffer b5 { uint surfelBins[]; };
+layout(binding = 6, std430) buffer b6 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
+
+#include "surfel_query.glsl"
+
+void main() {
+  const uint idx = gl_GlobalInvocationID.x + 1u;
+#if defined(REPROJECT)
+  if(idx > prev.count || idx >= prev.history.length() || prev.history[idx].alive == 0u)
+    return;
+  const SurfelHistory s = prev.history[idx];
+  const vec4 clip = scene.viewProject * vec4(s.pos, 1.0);
+  if(clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w)
+    return;
+  const vec2 pixel = (clip.xy / clip.w * 0.5 + 0.5) * scene.screenRes;
+  if(any(lessThan(pixel, vec2(0))) || any(greaterThanEqual(pixel, vec2(scene.screenRes))))
+    return;
+  const ivec2 frag = ivec2(pixel);
+  const float z = texelFetch(depth, frag, 0).r;
+  if(z >= SKY_DEPTH)
+    return;
+  const vec3 pos = surfacePosition(scene, frag, z);
+  const vec3 normal = normalFetch(gbufNormal, frag);
+  const float radius = surfelRadius(scene, s.pos);
+  if(surfelWeight(frag + 0.5, pos, normal, pixel, s.pos, s.normal, radius) < 0.5)
+    return;
+
+  const uint id = atomicAdd(surfelHeader.count, 1u) + 1u;
+  if(id >= surfels.length())
+    return;
+  surfels[id].pos = s.pos;
+  surfels[id].normal = s.normal;
+  surfels[id].refineLod = s.refineLod;
+  surfels[id].pixel = pixel;
+  surfels[id].radius = radius;
+  surfels[id].flags = 0u;
+#else
+  // Reprojection already linked survivors before hole filling.
+  if(idx > surfelHeader.count || idx >= surfels.length() || (surfels[idx].flags & SurfelFresh) == 0u)
+    return;
+  const uint id = idx;
+  const vec2 pixel = surfels[id].pixel;
+#endif
+  const ivec2 bins = surfelBinCount(scene.screenRes);
+  const ivec2 base = ivec2(pixel) / SurfelBinSize;
+  for(int i = 0; i < 15; ++i) {
+    const ivec2 tile = base + ivec2(i % 3, i / 3) - ivec2(1, 2);
+    if(any(lessThan(tile, ivec2(0))) || any(greaterThanEqual(tile, bins)))
+      continue;
+    const vec2 center = vec2(tile * SurfelBinSize) + 0.5 * SurfelBinSize;
+    const vec2 delta = max(abs(pixel - center) - 0.5 * SurfelBinSize, vec2(0.0));
+    if(dot(delta, delta) >= SurfelRadius * SurfelRadius)
+      continue;
+    const uint bin = surfelBin(tile, bins.x);
+    surfels[id].next[i] = atomicExchange(surfelBins[bin], (id << 4u) | uint(i));
+    }
+  }

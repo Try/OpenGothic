@@ -3,7 +3,6 @@
 
 #include "scene.glsl"
 
-const uint  PointVoteThreads = 256u;
 const uint  NULL             = 0;
 const float probeGridStep    = 25;
 const int   coreLod          = 0; // Trace down to 25 cm.
@@ -11,7 +10,11 @@ const int   lastCoreLod      = 8; // 64 m
 const float coreRadius       = 1024.0 * 100.0;
 const float SKY_DEPTH        = 0.999995;
 const float probeRayDistance = 200*100; // Lumen rt-probe uses 200-meters range
+const float minCageWeight    = 0.05;
 const uint  BAD_BIT          = 0x8u;
+const int   SurfelTile       = 16;
+const ivec2 SurfelBinSize    = ivec2(8, 4);
+const float SurfelRadius     = 0.5 * SurfelTile;
 
 struct probe {
   uint  pNext;   // linked list
@@ -23,20 +26,39 @@ struct probe {
   vec4 sh2B;
   };
 
-struct PointArrayHeader {
+struct FreeListHeader {
+  uint probeCount;
+  };
+
+struct SurfelArrayHeader {
   uint count;
   uint selected;
-  uint dbgLod;
+  uint dbgLod; // Coarse level of the last pair visited.
   uint dbgLinks; // Two bits per corner, coarse cage first, then fine.
   };
 
-struct point {
-  uint  pNext;
+struct SurfelHistory {
+  vec3 pos;
+  uint alive;
+  vec3 normal;
+  int  refineLod;
+  };
+
+const uint SurfelFresh  = 1u;
+const uint SurfelRefine = 2u;
+
+struct surfel {
+  vec3  pos;
   float weight;
-  ivec3 pos;
-  vec4 sh2R;
-  vec4 sh2G;
-  vec4 sh2B;
+  vec3  normal;
+  int   refineLod;
+  vec4  sh2R;
+  vec4  sh2G;
+  vec4  sh2B;
+  vec2  pixel;
+  float radius;
+  uint  flags;
+  uint  next[15]; // Links pack the surfel ID and a four-bit index in its 3x5 neighborhood.
   };
 
 vec4 probeSh2Basis(vec3 direction) {
@@ -47,31 +69,24 @@ uint probeGridPosHash(ivec3 gridPos) {
   return (gridPos.x * 18397) + (gridPos.y * 20483) + (gridPos.z * 29303);
   }
 
-uint packRequest(uint pixel, uint dirID, uint lod) {
-  //FIXME: on large resolution engine will run out of bits
-  // 4k+ in future will skip sime pixels completly - effectively make this shader half/quater res
-  lod++; // non-zero bit pattern
-  return (lod << 28) | (pixel << 3) | dirID;
+vec3 surfacePosition(const SceneDesc scene, ivec2 frag, float depth) {
+  const vec2 ndc = (frag + 0.5) * scene.screenResInv * 2.0 - 1.0;
+  const vec4 pos = scene.viewProjectLwcInv * vec4(ndc, depth, 1.0);
+  const vec3 rel = pos.xyz / pos.w;
+  return scene.camPos + rel * (coreRadius / max(length(rel), coreRadius));
   }
 
-vec3 probeWorldPos(const SceneDesc scene, ivec2 frag, float depth, vec3 normal, out vec3 basePos) {
-  const vec2 ndc  = ((frag.xy + 0.5) * scene.screenResInv) * 2.0 - vec2(1.0);
-  const vec4 pos4 = scene.viewProjectLwcInv * vec4(ndc, depth, 1.0);
-
-  // same as in direct lighting for now
-  vec4  wpos4 = pos4 + vec4(normal * (0.0015 + 5.0*pos4.w), 0);
-  vec3  wpos  = wpos4.xyz/wpos4.w;
-
-  const float dist  = length(wpos);
-  const float scale = coreRadius / max(dist, coreRadius);
-  wpos *= scale;
-  basePos = pos4.xyz / pos4.w * scale + scene.camPos;
-  return wpos + scene.camPos;
+ivec2 surfelBinCount(ivec2 size) {
+  return (size + SurfelBinSize - 1) / SurfelBinSize;
   }
 
-vec3 probeWorldPos(const SceneDesc scene, ivec2 frag, float depth, vec3 normal) {
-  vec3 basePos;
-  return probeWorldPos(scene, frag, depth, normal, basePos);
+uint surfelBin(ivec2 tile, int width) {
+  return uint(tile.y * width + tile.x);
+  }
+
+float surfelRadius(const SceneDesc scene, vec3 pos) {
+  const float depth = abs((scene.viewProject * vec4(pos, 1.0)).w);
+  return SurfelRadius * depth / (0.5 * scene.screenRes.y * abs(scene.project[1][1]));
   }
 
 int probeGridComputeLodOpt(float d) {
@@ -81,22 +96,26 @@ int probeGridComputeLodOpt(float d) {
   return clamp(1 + int(floor(level)), coreLod, lastCoreLod);
   }
 
-int probeGridComputeLodSharc(vec3 pos, mat4 viewProject, float focalPx) {
-  const float depth   = abs((viewProject * vec4(pos, 1.0)).w);
-  const float stepMin = 8.0 * depth / focalPx;
-  const float level   = log2(max(1.0, stepMin / probeGridStep));
-  return clamp(int(ceil(level)), coreLod, lastCoreLod);
+vec3 receiverPosition(vec3 pos, vec3 normal, int lod) {
+  // A surface on a grid plane needs nonzero weights on its front side.
+  return pos + normal * (0.1 * probeGridStep * (1 << lod));
   }
 
-int pointGridLod(const SceneDesc scene, vec3 pos) {
-  return probeGridComputeLodSharc(pos, scene.viewProject, 0.5 * scene.screenRes.y * abs(scene.project[1][1]));
+// A vote packs 4 bits of LOD, 25 bits of surfel ID and 3 bits of cage corner.
+// Offset the LOD so an empty slot always loses the atomicMax vote.
+uint packRequest(uint surfelId, uint corner, int lod) {
+  return (uint(lod + 1) << 28) | (surfelId << 3) | corner;
+  }
+
+int requestCorner(uint vote) {
+  return int(vote & 7u);
   }
 
 int requestLod(uint vote) {
   return int(vote >> 28) - 1;
   }
 
-uint requestPixel(uint vote) {
+uint requestSurfel(uint vote) {
   return (vote >> 3) & 0x1FFFFFFu;
   }
 
@@ -114,7 +133,7 @@ void probeQueryInitialize(out probeQuery q, vec3 pos, int lod) {
   const vec3  gridPos = pos/step;
 
   q.pLow     = ivec3(floor(gridPos));
-  q.pHigh    = ivec3(ceil (gridPos));
+  q.pHigh    = q.pLow + ivec3(1);
   q.iterator = 0;
   q.step     = step;
   q.lod      = lod;

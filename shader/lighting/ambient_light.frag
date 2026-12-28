@@ -16,7 +16,7 @@ layout(binding  = 1) uniform texture2D  gbufDiffuse;
 layout(binding  = 2) uniform usampler2D gbufNormal;
 #if defined(SURFEL_GI)
 layout(binding  = 3) uniform sampler2D  surfGi;
-#else
+#elif !defined(MICRORENDERING)
 layout(binding  = 3) uniform texture2D  irradiance;
 #endif
 #if defined(SSAO)
@@ -26,11 +26,11 @@ layout(binding  = 4) uniform sampler2D  ssao;
 #if defined(MICRORENDERING)
 #include "lighting/microrendering/microrendering.glsl"
 
-layout(binding = 5, std430) readonly buffer HashTable { uint hashTable[]; };
-layout(binding = 6, std430) readonly buffer Points { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 3, std430) readonly buffer b3 { uint numProbes; probe probes[]; };
+layout(binding = 5, std430) readonly buffer b5 { uint surfelBins[]; };
+layout(binding = 6, std430) readonly buffer b6 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
 layout(binding = 7) uniform sampler2D depth;
 
-vec3 skyIrradiance(vec3 n);
 #include "lighting/microrendering/final_gather.glsl"
 #endif
 
@@ -44,7 +44,7 @@ float textureSsao() { return textureLod(ssao, uv, 0).r; }
 float textureSsao() { return 1; }
 #endif
 
-#if !defined(SURFEL_GI)
+#if !defined(SURFEL_GI) && !defined(MICRORENDERING)
 vec3 skyIrradiance(vec3 n) {
   ivec3 d;
   d.x = n.x>=0 ? 1 : 0;

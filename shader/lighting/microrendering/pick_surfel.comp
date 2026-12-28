@@ -10,7 +10,7 @@ const uint NumThreads = gl_WorkGroupSize.x*gl_WorkGroupSize.y*gl_WorkGroupSize.z
 
 layout(push_constant) uniform Push { vec2 cursor; };
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
-layout(binding = 1, std430) buffer Points { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 1, std430) buffer b1 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
 layout(binding = 2) uniform sampler2D depth;
 
 shared float scores[NumThreads];
@@ -18,11 +18,11 @@ shared uint  ids[NumThreads];
 
 void main() {
   const uint lane = gl_LocalInvocationIndex;
-  const uint count = min(pointHeader.count, uint(points.length()) - 1u);
+  const uint count = min(surfelHeader.count, uint(surfels.length()) - 1u);
   float best = 1e30;
   uint id = NULL;
   for(uint i = lane + 1u; i <= count; i += NumThreads) {
-    const vec3 pos = vec3(points[i].pos) * probeGridStep;
+    const vec3 pos = surfels[i].pos;
     const vec4 clip = scene.viewProject * vec4(pos, 1.0);
     if(clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w || any(greaterThan(abs(clip.xy), vec2(clip.w))))
       continue;
@@ -33,9 +33,7 @@ void main() {
     if(score >= best)
       continue;
 
-    // Allow the visible cap of a point sphere whose center is just inside a wall.
-    const float radius = 0.15 * probeGridStep * (1 << pointGridLod(scene, pos));
-    const vec3 front = pos - normalize(pos - scene.camPos) * radius;
+    const vec3 front = pos + surfels[i].normal * 0.5;
     const vec4 nearClip = scene.viewProject * vec4(front, 1.0);
     if(nearClip.z > textureLod(depth, uv, 0.0).r * nearClip.w)
       continue;
@@ -54,5 +52,5 @@ void main() {
     barrier();
     }
   if(lane == 0u)
-    pointHeader.selected = ids[0];
+    surfelHeader.selected = ids[0];
   }
