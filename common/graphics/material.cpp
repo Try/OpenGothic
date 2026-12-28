@@ -161,7 +161,8 @@ Material::AlphaFunc Material::loadAlphaFunc(zenkit::AlphaFunction zenAlpha,
     }
 
   if(alpha==Material::AlphaFunc::AlphaTest || alpha==Material::AlphaFunc::Transparent) {
-    if(tex!=nullptr && tex->format()==Tempest::TextureFormat::DXT1 && clrAlpha==255) {
+    // GPUs without BC support get such textures decoded to RGBA8, so check the source format
+    if(tex!=nullptr && Resources::isDxt1Texture(*tex) && clrAlpha==255) {
       alpha = Material::AlphaFunc::Solid;
       }
     }
