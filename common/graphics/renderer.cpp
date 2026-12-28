@@ -2884,7 +2884,7 @@ void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldVie
   if(!enable)
     return;
 
-  static int viewMode = 1; // 0: probe G-buffer, 1: surfel points, 2: probe SH2
+  static int viewMode = 2; // 0: probe G-buffer, 1: surfel points, 2: probe SH2
 
   const bool drawLinks = viewMode != 0 && !microrendering.surfels.isEmpty() && !wview.landscapeBvh().isEmpty();
 
