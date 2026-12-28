@@ -23,7 +23,8 @@ void main() {
     freeList.probeCount = 0u;
     freeList.pointCount = 0;
 
-    lightTasks.count = 0u;
+    lightTasks.tiles[0] = 0u;
+    lightTasks.count = 1u;
     lightTasks.one1  = 1u;
     lightTasks.one2  = 1u;
     }

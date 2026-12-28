@@ -2422,7 +2422,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   auto& pointRq     = usesSsbo(microrendering.pointRq, shaders.microrendering.requestPoints.sizeofBuffer(1, size_t(zbuffer.w()) * size_t(zbuffer.h())));
   auto& pointHash   = usesSsboInit(microrendering.pointHash, microrendering.hashTable.byteSize());
   auto& points      = usesSsboInit(microrendering.points, shaders.microrendering.allocPoints.sizeofBuffer(6, microrendering.maxPoints));
-  auto& lightTasks  = usesSsbo(microrendering.lightTasks, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes - 1));
+  auto& lightTasks  = usesSsbo(microrendering.lightTasks, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes));
   auto& gbufDiff    = usesImage2d(microrendering.gbufDiff, TextureFormat::RGBA8, gbufferSize, gbufferSize);
   auto& gbufNorm    = usesImage2d(microrendering.gbufNorm, TextureFormat::RGBA8, gbufferSize, gbufferSize);
   auto& gbufDepth   = usesImage2d(microrendering.gbufDepth, TextureFormat::R16, gbufferSize, gbufferSize);
@@ -2961,7 +2961,7 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
     cmd.setPipeline(shaders.probeAmbient);
     }
   else if(settings.giMethod == GiMethod::Microrendering && !microrendering.probes.isEmpty()) {
-    cmd.setBinding(3, sky.irradianceLut);
+    cmd.setBinding(3, microrendering.probes);
     if(settings.zCloudShadowScale)
       cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge));
     else

@@ -26,13 +26,7 @@ float irradianceL1(vec4 sh, vec3 normal) {
   return mean * ((1.0 - k) / (1.0 + k) + 4.0 * k * pow(q, 1.0 + 2.0 * k));
   }
 
-vec3 finalGather(ivec2 pixel, vec3 normal) {
-  const float z    = texelFetch(depth, pixel, 0).r;
-  if(z >= SKY_DEPTH)
-    return skyIrradiance(normal);
-  if(pointHeader.count == 0u)
-    return scene.ambient;
-
+float gatherPoints(ivec2 pixel, float z, vec3 normal, out mat3x4 sh) {
   vec3 basePos;
   const vec3 pos = probeWorldPos(scene, pixel, z, normal, basePos);
   const int  lod = pointGridLod(scene, pos);
@@ -40,7 +34,7 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
   const int stepSize = 1 << lod;
   const ivec3 low = ivec3(floor(pos / (probeGridStep * stepSize))) * stepSize;
 
-  mat3x4 sh = mat3x4(0.0);
+  sh = mat3x4(0.0);
   float weight = 0.0;
   for(int i = 7; i >= 0; --i) {
     const ivec3 gridPos = low + ivec3(notEqual(ivec3(i) & ivec3(1, 2, 4), ivec3(0))) * stepSize;
@@ -58,8 +52,19 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
     sh += mat3x4(points[id].sh2R, points[id].sh2G, points[id].sh2B) * w;
     weight += w * points[id].weight;
     }
-  if(weight <= 0.0)
-    return scene.ambient;
+  return weight;
+  }
+
+vec3 finalGather(ivec2 pixel, vec3 normal) {
+  const float z = texelFetch(depth, pixel, 0).r;
+  mat3x4 sh;
+  float weight = 0.0;
+  if(z < SKY_DEPTH && pointHeader.count != 0u)
+    weight = gatherPoints(pixel, z, normal, sh);
+  if(weight <= 0.0) {
+    sh = mat3x4(probes[0].sh2R, probes[0].sh2G, probes[0].sh2B);
+    weight = 1.0;
+    }
   return vec3(irradianceL1(sh[0], normal), irradianceL1(sh[1], normal), irradianceL1(sh[2], normal)) / weight;
   }
 
