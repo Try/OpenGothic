@@ -2,14 +2,12 @@
 #define MICRORENDERING_FINAL_GATHER_GLSL
 
 uint findPoint(ivec3 gridPos) {
-  const uint h = probeGridPosHash(gridPos) % uint(hashTable.length());
+  // The point hash table has a power-of-two entry count.
+  const uint h = probeGridPosHash(gridPos) & (uint(hashTable.length()) - 1u);
   uint id = hashTable[h];
-  while(id != NULL) {
-    if(points[id].pos == gridPos)
-      return points[id].payload != 0u ? id : NULL;
+  while(id != NULL && points[id].pos != gridPos)
     id = points[id].pNext;
-    }
-  return NULL;
+  return id;
   }
 
 // Geomerics nonlinear L1 reconstruction, evaluated per color channel.
@@ -39,21 +37,24 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
   const vec3 pos = probeWorldPos(scene, pixel, z, normal, basePos);
   const int  lod = pointGridLod(scene, pos);
 
-  probeQuery cage;
-  probeQueryInitialize(cage, pos, lod);
+  const int stepSize = 1 << lod;
+  const ivec3 low = ivec3(floor(pos / (probeGridStep * stepSize))) * stepSize;
 
   mat3x4 sh = mat3x4(0.0);
   float weight = 0.0;
-  while(probeQueryProceed(cage)) {
-    const vec3 dir = probeQueryWorldPos(cage) - basePos;
-    if(dot(dir, normal) <= 0.0)
+  for(int i = 7; i >= 0; --i) {
+    const ivec3 gridPos = low + ivec3(notEqual(ivec3(i) & ivec3(1, 2, 4), ivec3(0))) * stepSize;
+    const vec3 dir = vec3(gridPos) * probeGridStep - basePos;
+    const float facing = dot(dir, normal);
+    if(facing <= 0.0)
       continue;
 
-    const uint id = findPoint(probeQueryGridPos(cage));
-    if(id == NULL)
+    const float d2 = dot(dir, dir);
+    const float w  = max(0.01, facing * inversesqrt(d2)) / (d2 + 0.00001);
+    const uint id = findPoint(gridPos);
+    if(id == NULL || points[id].payload == 0u)
       continue;
 
-    const float w = max(0.01, dot(normalize(dir), normal)) / (dot(dir, dir) + 0.00001);
     sh += mat3x4(points[id].sh2R, points[id].sh2G, points[id].sh2B) * w;
     weight += w * points[id].weight;
     }
