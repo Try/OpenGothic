@@ -8,6 +8,7 @@
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
+    <string name="save_log">Save log</string>
     <string name="no_games">No games yet. Tap Add game and choose the folder of a Gothic installation. It must contain Data, _work and System.\n\nThe files are copied into the app, and your folder is not changed. Add another copy for each mod or version you want to start separately.</string>
     <string name="original_game">Original game</string>
     <string name="missing_files">The game files are missing. Delete this entry and add the game again.</string>
@@ -23,4 +24,6 @@
     <string name="no_picker">This device has no file picker.</string>
     <string name="copy_failed">Copying the game files failed: %1$s</string>
     <string name="save_failed">Saving the changes failed.</string>
+    <string name="log_saved">Log saved.</string>
+    <string name="log_failed">Saving the log failed.</string>
 </resources>

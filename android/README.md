@@ -31,6 +31,6 @@ adb logcat -s app AndroidRuntime DEBUG
 
 Game files use app-specific external storage, without storage permissions. Logs, saves and writable settings are kept per game in the app's internal files directory. Uninstalling removes both directories. Ray tracing and mesh shading are disabled for this initial Android build.
 
-The game runs in its own process, so the start screen survives a crash.
+The game runs in its own process, so the start screen survives a crash. `Save log` in the menu writes a report to a file of your choice: device and Android version, how the last processes ended, `crash.log`, `log.txt` and the app's logcat.
 
 With a debug APK, read the file log using `adb shell run-as org.opengothic.app cat files/games/<id>/log.txt`, where `<id>` is the folder of the game.

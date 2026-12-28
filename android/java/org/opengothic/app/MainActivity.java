@@ -19,6 +19,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.snackbar.Snackbar;
@@ -26,6 +27,8 @@ import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputEditText;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +37,8 @@ import java.util.Map;
 public final class MainActivity extends AppCompatActivity implements GameImport.Listener {
   private final ActivityResultLauncher<Uri>    pickFolder =
       registerForActivityResult(new ActivityResultContracts.OpenDocumentTree(), this::onFolderPicked);
+  private final ActivityResultLauncher<String> pickLogFile =
+      registerForActivityResult(new ActivityResultContracts.CreateDocument("text/plain"), this::onLogFilePicked);
 
   private GameStore store;
 
@@ -44,6 +49,11 @@ public final class MainActivity extends AppCompatActivity implements GameImport.
     setContentView(R.layout.activity_main);
     store = new GameStore(this);
 
+    final MaterialToolbar toolbar = findViewById(R.id.toolbar);
+    toolbar.setOnMenuItemClickListener(item -> {
+      launch(pickLogFile, "opengothic-log.txt");
+      return true;
+      });
     findViewById(R.id.add).setOnClickListener(v -> launch(pickFolder, null));
     findViewById(R.id.import_cancel).setOnClickListener(v -> {
       if(GameImport.current()!=null)
@@ -248,4 +258,26 @@ public final class MainActivity extends AppCompatActivity implements GameImport.
         showEditDialog(game);
     }
 
+  private void onLogFilePicked(Uri uri) {
+    if(uri!=null)
+      new Thread(() -> saveLog(uri), "Log export").start();
+    }
+
+  private void saveLog(Uri uri) {
+    boolean saved = false;
+    try(OutputStream file = getContentResolver().openOutputStream(uri, "wt")) {
+      if(file!=null) {
+        final PrintStream out = new PrintStream(file, false, "UTF-8");
+        LogReport.write(this, out);
+        saved = !out.checkError();
+        }
+      }
+    catch(Exception e) {
+      // Document providers may throw any runtime exception
+      Log.e(GameStore.TAG, "Unable to save the log", e);
+      saved = false;
+      }
+    final int message = saved ? R.string.log_saved : R.string.log_failed;
+    runOnUiThread(() -> showMessage(getString(message)));
+    }
   }
