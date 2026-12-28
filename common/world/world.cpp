@@ -569,7 +569,7 @@ void World::disableCollizionZone(CollisionZone& z) {
   }
 
 void World::triggerChangeWorld(std::string_view world, std::string_view wayPoint) {
-  game.changeWorld(world,wayPoint);
+  Gothic::inst().changeWorld(world,wayPoint);
   }
 
 void World::setMobRoutine(gtime time, std::string_view scheme, int32_t state) {

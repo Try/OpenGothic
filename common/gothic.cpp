@@ -341,6 +341,7 @@ World *Gothic::world() {
 
 void Gothic::setGame(std::unique_ptr<GameSession> &&w) {
   clearGame();
+  pendingCmd.clear();
   game = std::move(w);
   }
 
@@ -589,43 +590,62 @@ void Gothic::implStartLoadSave(std::string_view banner,
   }
 
 void Gothic::cancelLoading() {
-  if(loadingFlag.load()!=LoadState::Idle){
+  if(loadingFlag.load()!=LoadState::Idle) {
     loaderTh.join();
     loadingFlag.store(LoadState::Idle);
     }
   }
 
-void Gothic::tick(uint64_t dt) {
-  if(!pendingCmd.empty())
-    tickPendingCmd();
+auto Gothic::takePendingCmd() -> std::optional<PendingCmd> {
+  if(game == nullptr || pendingCmd.empty()) [[likely]]
+    return std::nullopt;
+  if(pendingCmd.front().type == PendingCmd::IntroChapter && isInDialog())
+    return std::nullopt;
 
+  // World loading can enqueue commands from the loader thread.
+  auto cmd = std::move(pendingCmd.front());
+  pendingCmd.pop_front();
+  return cmd;
+  }
+
+void Gothic::tick(uint64_t dt) {
   if(game)
     game->tick(dt);
   if(game && game->world())
     sndFx->tick(game->world());
   }
 
-void Gothic::tickPendingCmd() {
-  // not called while a video plays: ExitGame after PlayVideo waits for the video
-  while(!pendingCmd.empty()) {
-    auto& cmd = pendingCmd.front();
-    switch(cmd.type) {
-      case PendingCmd::IntroChapter:
-        if(isInDialog())
-          return;
-        onIntroChapter(cmd.chapter);
-        break;
-      case PendingCmd::ExitGame:
-        pendingCmd.clear();
-        Tempest::SystemApi::exit();
-        return;
-      }
-    pendingCmd.pop_front();
-    }
-  }
-
 void Gothic::tickGlobalSounds() {
   sndFx->tick(nullptr);
+  }
+
+void Gothic::changeWorld(std::string_view world, std::string_view wayPoint) {
+  const auto cut = world.rfind('\\');
+  if(cut != std::string_view::npos)
+    world.remove_prefix(cut + 1);
+  if(world.empty())
+    return;
+
+  auto zen = std::string(world);
+  for(auto& c : zen)
+    c = char(std::tolower(static_cast<unsigned char>(c)));
+  if(!Resources::hasFile(zen)) {
+    Log::i("World not found[", world, "]");
+    return;
+    }
+
+  std::erase_if(pendingCmd, [](const PendingCmd& cmd) {
+    return cmd.type == PendingCmd::ChangeWorld;
+    });
+  auto& cmd    = pendingCmd.emplace_back();
+  cmd.type     = PendingCmd::ChangeWorld;
+  cmd.world    = std::move(zen);
+  cmd.wayPoint = wayPoint;
+  }
+
+void Gothic::exitSession() {
+  auto& cmd = pendingCmd.emplace_back();
+  cmd.type  = PendingCmd::ExitSession;
   }
 
 void Gothic::updateAnimation(uint64_t dt) {

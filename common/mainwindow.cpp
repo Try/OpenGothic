@@ -68,7 +68,6 @@ MainWindow::MainWindow(Device& device)
 
   Gothic::inst().onStartLoading.bind(this,&MainWindow::onStartLoading);
   Gothic::inst().onWorldLoaded .bind(this,&MainWindow::onWorldLoaded);
-  Gothic::inst().onSessionExit .bind(this,&MainWindow::onSessionExit);
 
   Gothic::inst().onVideo       .bind(this,&MainWindow::onVideo);
 
@@ -112,6 +111,8 @@ MainWindow::MainWindow(Device& device)
 
   displayPos = Shortcut(*this,Event::M_Alt,Event::K_P);
   displayPos.onActivated.bind(this, &MainWindow::onMarvinKey<Event::K_P>);
+
+  Gothic::inst().emitGlobalSoundWav("GAMESTART.WAV");
   }
 
 MainWindow::~MainWindow() {
@@ -156,7 +157,6 @@ void MainWindow::setupUi() {
   Gothic::inst().onPrintScreen .bind(&dialogs,&DialogMenu::printScreen);
   Gothic::inst().onPrint       .bind(&dialogs,&DialogMenu::print);
 
-  Gothic::inst().onIntroChapter.bind(&chapter, &ChapterScreen::show);
   Gothic::inst().onShowDocument.bind(&document,&DocumentMenu::show);
   }
 
@@ -943,6 +943,32 @@ uint64_t MainWindow::tick() {
     return 0;
     }
 
+  if(auto cmd = Gothic::inst().takePendingCmd()) {
+    switch(cmd->type) {
+      case Gothic::PendingCmd::IntroChapter:
+        chapter.show(cmd->chapter);
+        break;
+      case Gothic::PendingCmd::ExitGame:
+        Tempest::SystemApi::exit();
+        break;
+      case Gothic::PendingCmd::ExitSession:
+        clearInput();
+        player.clearFocus();
+        setGameImpl(nullptr);
+        rootMenu.setMainMenu();
+        break;
+      case Gothic::PendingCmd::ChangeWorld: {
+        const std::string_view file = cmd->world;
+        string_frm name("LOADING_", file.substr(0, file.rfind('.')), ".TGA");
+        Gothic::inst().startLoad(name, [world = std::move(cmd->world), wayPoint = std::move(cmd->wayPoint)](std::unique_ptr<GameSession>&& game) {
+          return game->changeWorld(std::move(game), world, wayPoint);
+          });
+        break;
+        }
+      }
+    return 0;
+    }
+
   dialogs.tick(dt);
   inventory.tick(dt);
   Gothic::inst().tick(dt);
@@ -1191,10 +1217,6 @@ void MainWindow::onWorldLoaded() {
   player.clearFocus();
   }
 
-void MainWindow::onSessionExit() {
-  rootMenu.setMainMenu();
-  }
-
 void MainWindow::onBenchmarkFinished() {
   if(benchmark.numFrames==0)
     return;
@@ -1246,12 +1268,6 @@ void MainWindow::setFullscreen(bool fs) {
 void MainWindow::render(){
   try {
     static uint64_t time=Application::tickCount();
-
-    static bool once=true;
-    if(once) {
-      Gothic::inst().emitGlobalSoundWav("GAMESTART.WAV");
-      once=false;
-      }
 
     if(Gothic::inst().isBenchmarkModeCi()) [[unlikely]] {
       const auto st = Gothic::inst().checkLoading();

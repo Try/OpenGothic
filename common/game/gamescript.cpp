@@ -3430,7 +3430,7 @@ void GameScript::snd_play3d(std::shared_ptr<zenkit::INpc> npcRef, std::string_vi
   }
 
 void GameScript::exitsession() {
-  owner.exitSession();
+  Gothic::inst().exitSession();
   }
 
 void GameScript::sort(std::vector<GameScript::DlgChoice> &dlg) {
