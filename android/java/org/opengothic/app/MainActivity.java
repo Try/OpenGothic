@@ -3,6 +3,7 @@ package org.opengothic.app;
 import android.content.ActivityNotFoundException;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -20,6 +21,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.snackbar.Snackbar;
@@ -29,8 +31,11 @@ import com.google.android.material.textfield.TextInputEditText;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Start screen: lists the installed games. */
@@ -39,8 +44,15 @@ public final class MainActivity extends AppCompatActivity implements GameImport.
       registerForActivityResult(new ActivityResultContracts.OpenDocumentTree(), this::onFolderPicked);
   private final ActivityResultLauncher<String> pickLogFile =
       registerForActivityResult(new ActivityResultContracts.CreateDocument("text/plain"), this::onLogFilePicked);
+  private final ActivityResultLauncher<String> pickExportFile =
+      registerForActivityResult(new ActivityResultContracts.CreateDocument("application/zip"), this::onExportFilePicked);
+  private final ActivityResultLauncher<String[]> pickSaves =
+      registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(), this::onSavesPicked);
+
+  private static final String KEY_GAME = "game";
 
   private GameStore store;
+  private String    pickedGame; // the game that an open file picker belongs to
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -48,6 +60,8 @@ public final class MainActivity extends AppCompatActivity implements GameImport.
     super.onCreate(savedInstanceState);
     setContentView(R.layout.activity_main);
     store = new GameStore(this);
+    if(savedInstanceState!=null)
+      pickedGame = savedInstanceState.getString(KEY_GAME);
 
     final MaterialToolbar toolbar = findViewById(R.id.toolbar);
     toolbar.setOnMenuItemClickListener(item -> {
@@ -81,6 +95,12 @@ public final class MainActivity extends AppCompatActivity implements GameImport.
     if(GameImport.current()!=null)
       GameImport.current().setListener(null);
     super.onStop();
+    }
+
+  @Override
+  protected void onSaveInstanceState(Bundle state) {
+    super.onSaveInstanceState(state);
+    state.putString(KEY_GAME, pickedGame);
     }
 
   // Content scrolls behind the navigation bar, the button stays above it
@@ -156,6 +176,10 @@ public final class MainActivity extends AppCompatActivity implements GameImport.
         final int id = item.getItemId();
         if(id==R.id.edit)
           showEditDialog(game);
+        else if(id==R.id.export_saves)
+          pickExport(game);
+        else if(id==R.id.import_saves)
+          pickImport(game);
         else
           showDeleteDialog(game);
         return true;
@@ -256,6 +280,120 @@ public final class MainActivity extends AppCompatActivity implements GameImport.
     for(Game game : store.list())
       if(game.id.equals(id))
         showEditDialog(game);
+    }
+
+  private void pickExport(Game game) {
+    if(new SaveArchive(game).saves().isEmpty()) {
+      showMessage(getString(R.string.no_saves));
+      return;
+      }
+    pickedGame = game.id;
+    final String name = game.name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "");
+    final String date = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
+    launch(pickExportFile, name + " saves " + date + ".zip");
+    }
+
+  private void pickImport(Game game) {
+    pickedGame = game.id;
+    // Savegames have no MIME type of their own
+    launch(pickSaves, new String[]{"*/*"});
+    }
+
+  private Game findPickedGame() {
+    for(Game game : store.list())
+      if(game.id.equals(pickedGame))
+        return game;
+    return null;
+    }
+
+  private void onExportFilePicked(Uri uri) {
+    final Game game = findPickedGame();
+    if(uri!=null && game!=null)
+      new Thread(() -> exportSaves(game, uri), "Save export").start();
+    }
+
+  private void exportSaves(Game game, Uri uri) {
+    int message = R.string.export_failed;
+    try(OutputStream file = getContentResolver().openOutputStream(uri, "wt")) {
+      if(file!=null) {
+        new SaveArchive(game).write(file);
+        message = R.string.export_done;
+        }
+      }
+    catch(Exception e) {
+      // Document providers may throw any runtime exception
+      Log.e(GameStore.TAG, "Unable to export the saves", e);
+      message = R.string.export_failed;
+      }
+    final int result = message;
+    runOnUiThread(() -> showMessage(getString(result)));
+    }
+
+  private void onSavesPicked(List<Uri> files) {
+    final Game game = findPickedGame();
+    if(!files.isEmpty() && game!=null)
+      new Thread(() -> readSaves(game, files), "Save import").start();
+    }
+
+  private void readSaves(Game game, List<Uri> files) {
+    final SaveArchive archive = new SaveArchive(game);
+    boolean           read    = false;
+    try {
+      archive.read(getContentResolver(), files);
+      read = true;
+      }
+    catch(Exception e) {
+      // Document providers may throw any runtime exception
+      Log.e(GameStore.TAG, "Unable to read the saves", e);
+      }
+    final boolean success = read;
+    runOnUiThread(() -> {
+      if(success && !archive.importedSaves().isEmpty() && !isFinishing() && !isDestroyed()) {
+        showImportDialog(game, archive);
+        return;
+        }
+      discard(archive);
+      showMessage(getString(success ? R.string.import_empty : R.string.import_failed));
+      });
+    }
+
+  private void showImportDialog(Game game, SaveArchive archive) {
+    final List<String>     saves    = archive.importedSaves();
+    final List<String>     existing = archive.saves();
+    final List<String>     replaced = new ArrayList<>(saves);
+    final View             view     = LayoutInflater.from(this).inflate(R.layout.dialog_import, null);
+    final MaterialCheckBox settings = view.findViewById(R.id.settings);
+    replaced.retainAll(existing);
+    settings.setVisibility(archive.hasImportedSettings() ? View.VISIBLE : View.GONE);
+    settings.setChecked(existing.isEmpty());
+
+    final String count = getResources().getQuantityString(R.plurals.import_count, saves.size(), saves.size(), game.name);
+    new MaterialAlertDialogBuilder(this)
+        .setTitle(R.string.import_saves)
+        .setMessage(replaced.isEmpty() ? count : count + "\n\n" + getString(R.string.import_replace, TextUtils.join("\n", replaced)))
+        .setView(view)
+        .setNegativeButton(R.string.cancel, (dialog, which) -> dialog.cancel())
+        .setOnCancelListener(dialog -> discard(archive))
+        .setPositiveButton(replaced.isEmpty() ? R.string.import_action : R.string.replace, (dialog, which) -> {
+          try {
+            archive.install(settings.isChecked());
+            showMessage(getString(R.string.import_done));
+            }
+          catch(IOException e) {
+            Log.e(GameStore.TAG, "Unable to import the saves", e);
+            showMessage(getString(R.string.import_failed));
+            }
+          })
+        .show();
+    }
+
+  private static void discard(SaveArchive archive) {
+    try {
+      archive.discard();
+      }
+    catch(IOException e) {
+      Log.e(GameStore.TAG, "Unable to clean up", e);
+      }
     }
 
   private void onLogFilePicked(Uri uri) {

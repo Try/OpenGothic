@@ -23,6 +23,8 @@ Use a legally owned Gothic II: Night of the Raven installation. No game files ar
 
 Several games can be added, for example the original game and a modded copy. Each entry has its own files, saves and settings. `Edit` in the menu of an entry changes its name and selects the mod `.ini` from `System` to start with. `Delete` removes the entry with its files and saves.
 
+`Export saves` writes the savegames and settings of an entry to a zip file. `Import saves` reads such a zip file or single `save_slot_*.sav` files, also from OpenGothic on a computer. It lists the savegames that would be replaced before it changes anything.
+
 ```sh
 adb install -r build/android/OpenGothic-apk/build/outputs/apk/release/OpenGothic-apk-release.apk
 adb shell am start -n org.opengothic.app/.MainActivity
