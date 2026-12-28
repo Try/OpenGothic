@@ -91,6 +91,10 @@ class MainWindow : public Tempest::Window {
 
     void processMouse(Tempest::MouseEvent& event, bool enable);
     void tickMouse(uint64_t dt);
+    void openMenu(KeyCodec::Action act);
+#if defined(__MOBILE_PLATFORM__)
+    void onTouchLook(Tempest::Point delta);
+#endif
     void onSettings();
 
     void setupUi();

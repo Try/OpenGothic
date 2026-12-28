@@ -319,6 +319,10 @@ void Camera::setDialogDistance(float d) {
   dlgRange = d;
   }
 
+void Camera::setElevationLock(bool lock) {
+  elevationLock = lock;
+  }
+
 void Camera::onRotateMouse(const PointF& dpos) {
   state.spin.x += dpos.x;
   state.spin.y += dpos.y;
@@ -864,6 +868,10 @@ void Camera::tickThirdPerson(float dtF) {
     }
 
   angles = calcLookAtAngles(origin, inter.target, inter.rotOffset, state.spin);
+  if(elevationLock && camMod!=Dialog) {
+    // The camera lags behind its target, which would tilt the view while the player runs or turns
+    angles.x = calcLookAtAngles(inter.target + dir*range, inter.target, inter.rotOffset, state.spin).x;
+    }
 
   static bool dbg = false;
   if(dbg) {

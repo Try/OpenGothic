@@ -91,6 +91,7 @@ class Camera final {
     float              azimuth() const;
 
     void               setSpin(const Tempest::PointF& p);
+    void               setElevationLock(bool lock);
     void               setTarget(const Tempest::Vec3& pos);
 
     void               setAngles(const Tempest::PointF& pos);
@@ -157,6 +158,7 @@ class Camera final {
     bool                  tgEnable      = true;
     bool                  fpEnable      = false;
     bool                  lbEnable      = false;
+    bool                  elevationLock = false;
     bool                  inertiaTarget = true;
     Mode                  camMod        = Normal;
     MarvinMode            camMarvinMod  = M_Normal;

@@ -1,13 +1,21 @@
 # Android
 
-An ARM64 NativeActivity APK using Tempest's Android backend and generated Gradle project. Gameplay touch controls and controller input are not included yet.
+An ARM64 NativeActivity APK using Tempest's Android backend and generated Gradle project. Controller input is not included yet.
 
 Menus support direct touch input: tap entries to select them, tap choices to step through them, and drag sliders to adjust them. The UI scales to the device density and fits within the screen. Journal dialogs and text entry are not included yet.
 
 ## Touch controls
 
+- Left side: movement stick. Pushing it up or to a side runs forward and steers, pulling it down walks back. In lock picking, push it left and right, or back to stop.
+- Right side: drag to turn and look around.
+- Tap on the right side: talk, take, open and use. With a drawn weapon it attacks; hold still to aim a bow or charge a spell.
+- Sword: draw or put away the weapon. Hold it to choose between the equipped weapons and spells.
+- Arrows left and right: side attacks, or the next target while aiming. Shield: parade.
+- Jump and sneak are at the bottom right. Game menu and inventory are at the top right.
 - Inventory: tap an item to select it, tap it again to use or move it. Hold a selected item to move more of it when trading or looting. Drag to scroll.
 - Savegames get a name with a number and the time in the game, for example `001-Day 3 14:20`. Tapping a used slot shows the new name, a second tap replaces the savegame.
+
+The Back button works like Escape. The Gothic 2 control scheme is always used, also for Gothic 1.
 
 ## Build
 
