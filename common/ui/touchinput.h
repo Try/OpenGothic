@@ -38,6 +38,7 @@ class TouchInput : public Tempest::Widget {
       Dialog,
       Inventory,
       Document,
+      Menu,
       Video,
       };
 
@@ -57,6 +58,11 @@ class TouchInput : public Tempest::Widget {
       Menu,
       Inventory,
       Close,
+
+      Skip,
+      Up,
+      Down,
+      Select,
 
       Last
       };
@@ -102,6 +108,7 @@ class TouchInput : public Tempest::Widget {
     void               setMove(KeyCodec::Action next);
 
     static auto        keyAction(Control c) -> KeyCodec::Action;
+    void               sendMenuKey(Tempest::Event::KeyType key);
     void               onPressed(Control c);
     void               onReleased(const Touch& t);
 

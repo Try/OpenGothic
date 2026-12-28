@@ -143,12 +143,12 @@ void MainWindow::setupUi() {
   addWidget(&inventory);
   addWidget(&chapter);
   addWidget(&video);
+  addWidget(&rootMenu);
 #if defined(__MOBILE_PLATFORM__)
   addWidget(&mobileUi);
   mobileUi.onMenu.bind(this,&MainWindow::openMenu);
   mobileUi.onLook.bind(this,&MainWindow::onTouchLook);
 #endif
-  addWidget(&rootMenu);
 
   rootMenu.setMainMenu();
 

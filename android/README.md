@@ -13,7 +13,9 @@ Menus support direct touch input: tap entries to select them, tap choices to ste
 - Arrows left and right: side attacks, or the next target while aiming. Shield: parade.
 - Jump and sneak are at the bottom right. Game menu and inventory are at the top right.
 - Inventory: tap an item to select it, tap it again to use or move it. Hold a selected item to move more of it when trading or looting. Drag to scroll.
+- Menus: buttons move the selection up and down and select, tapping an entry works as well.
 - Savegames get a name with a number and the time in the game, for example `001-Day 3 14:20`. Tapping a used slot shows the new name, a second tap replaces the savegame.
+- Conversations: buttons skip the current line or move the selection up and down. Tapping elsewhere confirms the selected choice.
 
 The Back button works like Escape. The Gothic 2 control scheme is always used, also for Gothic 1.
 

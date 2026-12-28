@@ -71,7 +71,7 @@ TouchInput::Mode TouchInput::mode() const {
   if(video.isActive())
     return Mode::Video;
   if(rootMenu.isActive())
-    return Mode::None;
+    return Mode::Menu;
   const auto world = Gothic::inst().world();
   if(world==nullptr || world->player()==nullptr || Gothic::inst().isPause())
     return Mode::None;
@@ -100,7 +100,13 @@ bool TouchInput::isVisible(Control c, Mode m) const {
     case Control::Parade:
       return m==Mode::Game && isMelee(ws);
     case Control::Close:
-      return m==Mode::Inventory || m==Mode::Document;
+      return m==Mode::Inventory || m==Mode::Document || (m==Mode::Menu && Gothic::inst().isInGame());
+    case Control::Skip:
+      return m==Mode::Dialog && !dialogs.isChoiceMenuActive() && dialogs.hasPhrase();
+    case Control::Up:
+    case Control::Down:
+    case Control::Select:
+      return m==Mode::Menu || (m==Mode::Dialog && dialogs.isChoiceMenuActive());
     case Control::None:
     case Control::Action:
     case Control::Stick:
@@ -136,11 +142,16 @@ Rect TouchInput::controlRect(Control c) const {
     };
 
   switch(c) {
+    case Control::Skip:
+    case Control::Down:
+      return cell(0,0);
     case Control::Jump:
+    case Control::Select:
       return cell(1,0);
     case Control::Sneak:
       return cell(2,0);
     case Control::SwingR:
+    case Control::Up:
       return cell(0,1);
     case Control::Parade:
       return cell(1,1);
@@ -284,6 +295,12 @@ KeyCodec::Action TouchInput::keyAction(Control c) {
     }
   }
 
+void TouchInput::sendMenuKey(Event::KeyType key) {
+  if(rootMenu.isActive())
+    sendKey(rootMenu,key); else
+    sendKey(dialogs,key);
+  }
+
 void TouchInput::onPressed(Control c) {
   const auto key = keyAction(c);
   if(key!=KeyCodec::Idle) {
@@ -301,8 +318,22 @@ void TouchInput::onPressed(Control c) {
     case Control::Close:
       if(inventory.isActive())
         sendKey(inventory,Event::K_ESCAPE);
+      else if(rootMenu.isActive())
+        sendKey(rootMenu,Event::K_ESCAPE);
       else
         sendKey(document,Event::K_ESCAPE);
+      break;
+    case Control::Skip:
+      sendKey(dialogs,Event::K_ESCAPE);
+      break;
+    case Control::Up:
+      sendMenuKey(Event::K_Up);
+      break;
+    case Control::Down:
+      sendMenuKey(Event::K_Down);
+      break;
+    case Control::Select:
+      sendMenuKey(Event::K_Return);
       break;
     default:
       break;
@@ -387,7 +418,7 @@ void TouchInput::mouseDownEvent(MouseEvent& e) {
 
   t.control = controlAt(e.pos(),m);
   if(t.control==Control::None) {
-    if(m==Mode::Dialog || m==Mode::Inventory || m==Mode::Video)
+    if(m==Mode::Dialog || m==Mode::Inventory || m==Mode::Menu || m==Mode::Video)
       e.ignore();
     return;
     }
@@ -517,9 +548,23 @@ void TouchInput::paintControl(Painter& p, Control c) const {
       drawPolygon(p,center,s,{{-0.5f,-0.7f},{-0.3f,-0.7f},{-0.3f,-0.3f},{-0.5f,-0.3f}});
       drawPolygon(p,center,s,{{0.3f,-0.7f},{0.5f,-0.7f},{0.5f,-0.3f},{0.3f,-0.3f}});
       break;
+    case Control::Select:
+      drawPolygon(p,center,s,{{-1.f,0.1f},{-0.7f,-0.2f},{-0.2f,0.3f},{-0.2f,0.9f}});
+      drawPolygon(p,center,s,{{-0.2f,0.9f},{-0.2f,0.3f},{0.8f,-0.7f},{1.1f,-0.4f}});
+      break;
     case Control::Close:
       drawPolygon(p,center,s,{{-0.9f,-0.7f},{-0.7f,-0.9f},{0.9f,0.7f},{0.7f,0.9f}});
       drawPolygon(p,center,s,{{0.7f,-0.9f},{0.9f,-0.7f},{-0.7f,0.9f},{-0.9f,0.7f}});
+      break;
+    case Control::Skip:
+      drawPolygon(p,center,s,{{-0.9f,-0.8f},{0.f,0.f},{-0.9f,0.8f}});
+      drawPolygon(p,center,s,{{0.f,-0.8f},{0.9f,0.f},{0.f,0.8f}});
+      break;
+    case Control::Up:
+      drawPolygon(p,center,s,{{-1.f,0.5f},{0.f,-0.6f},{1.f,0.5f}});
+      break;
+    case Control::Down:
+      drawPolygon(p,center,s,{{-1.f,-0.5f},{1.f,-0.5f},{0.f,0.6f}});
       break;
     default:
       break;

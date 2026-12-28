@@ -277,6 +277,10 @@ bool DialogMenu::hasContent() const {
   return (current.time>0 || choice.size()>0);
   }
 
+bool DialogMenu::hasPhrase() const {
+  return current.time>0 && trade.isOpen()==InventoryMenu::State::Closed;
+  }
+
 bool DialogMenu::onStart(Npc &p, Npc &ot) {
   choice         = ot.dialogChoices(p,except,state==State::PreStart);
   state          = State::Active;
