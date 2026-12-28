@@ -891,10 +891,18 @@ void GameMenu::execSingle(Item &it, int slideDx, KeyCodec::Action hint) {
     ctrlInput = &it;
     if(item->on_chg_set_option.empty()) {
       SavNameDialog dlg{item->text[0]};
+#if defined(__MOBILE_PLATFORM__)
+      // No keyboard: the name is generated, and the dialog only confirms that a save is replaced
+      dlg.text     = nextSaveName();
+      dlg.accepted = it.savHdr.version==0;
+#else
       if(it.savHdr.version==0)
         dlg.text = "";
-      dlg.resize(owner.size());
-      dlg.exec();
+#endif
+      if(!dlg.accepted) {
+        dlg.resize(owner.size());
+        dlg.exec();
+        }
       ctrlInput = nullptr;
       if(!dlg.accepted)
         return;
@@ -1010,6 +1018,23 @@ void GameMenu::execChgOption(Item &item, int slideDx) {
     Gothic::settingsSetI(sec, opt, item.value);
     }
   }
+
+#if defined(__MOBILE_PLATFORM__)
+std::string GameMenu::nextSaveName() {
+  int last = 0;
+  for(auto& i:hItems) {
+    if(i.handle!=nullptr && i.savHdr.version!=0 && saveSlotId(i)!=size_t(-1))
+      last = std::max(last,std::atoi(i.savHdr.name.c_str()));
+    }
+
+  const auto world = Gothic::inst().world();
+  const auto time  = world!=nullptr ? world->time() : gtime();
+  const int  id    = last<999 ? last+1 : 1;
+  const int  min   = int(time.minute());
+  const auto name  = string_frm(id<100 ? "0" : "",id<10 ? "0" : "",id,"-Day ",int(time.day())," ",int(time.hour()),min<10 ? ":0" : ":",min);
+  return std::string(std::string_view(name));
+  }
+#endif
 
 void GameMenu::execSaveGame(const GameMenu::Item& item) {
   const size_t id = saveSlotId(item);

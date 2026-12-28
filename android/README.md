@@ -7,6 +7,7 @@ Menus support direct touch input: tap entries to select them, tap choices to ste
 ## Touch controls
 
 - Inventory: tap an item to select it, tap it again to use or move it. Hold a selected item to move more of it when trading or looting. Drag to scroll.
+- Savegames get a name with a number and the time in the game, for example `001-Day 3 14:20`. Tapping a used slot shows the new name, a second tap replaces the savegame.
 
 ## Build
 
