@@ -247,15 +247,6 @@ std::unique_ptr<World> GameSession::clearWorld() {
   return std::move(wrld);
   }
 
-void GameSession::changeWorld(std::string_view world, std::string_view wayPoint) {
-  chWorld.zen = world;
-  chWorld.wp  = wayPoint;
-  }
-
-void GameSession::exitSession() {
-  exitSessionFlg=true;
-  }
-
 const VersionInfo& GameSession::version() const {
   return Gothic::inst().version();
   }
@@ -308,57 +299,14 @@ void GameSession::tick(uint64_t dt) {
   vm->tick(dt);
   wrld->tick(dt);
   // std::this_thread::sleep_for(std::chrono::milliseconds(60));
-
-  if(exitSessionFlg) {
-    exitSessionFlg = false;
-    Gothic::inst().clearGame();
-    Gothic::inst().onSessionExit();
-    return;
-    }
-
-  if(!chWorld.zen.empty()) {
-    for(auto& c:chWorld.zen)
-      c = char(std::tolower(c));
-    size_t beg = chWorld.zen.rfind('\\');
-    size_t end = chWorld.zen.rfind('.');
-
-    std::string wname;
-    if(beg!=std::string::npos && end!=std::string::npos)
-      wname = chWorld.zen.substr(beg+1,end-beg-1);
-    else if(end!=std::string::npos)
-      wname = chWorld.zen.substr(0,end); else
-      wname = chWorld.zen;
-
-    const char *w = (beg!=std::string::npos) ? (chWorld.zen.c_str()+beg+1) : chWorld.zen.c_str();
-
-    if(Resources::hasFile(w)) {
-      string_frm name("LOADING_",wname,".TGA"); // format load-screen name, like "LOADING_OLDWORLD.TGA"
-
-      Gothic::inst().startLoad(name,[this](std::unique_ptr<GameSession>&& game){
-        auto ret = implChangeWorld(std::move(game),chWorld.zen,chWorld.wp);
-        chWorld.zen.clear();
-        return ret;
-        });
-      }
-    }
   }
 
 void GameSession::setTimeMultiplyer(float t) {
   timeMul = uint64_t(t*1000);
   }
 
-auto GameSession::implChangeWorld(std::unique_ptr<GameSession>&& game,
-                                  std::string_view world, std::string_view wayPoint) -> std::unique_ptr<GameSession> {
-  size_t           cut = world.rfind('\\');
-  std::string_view w   = world;
-  if(cut!=std::string::npos)
-    w = world.substr(cut+1);
-
-  if(!Resources::hasFile(w)) {
-    Log::i("World not found[",world,"]");
-    return std::move(game);
-    }
-
+auto GameSession::changeWorld(std::unique_ptr<GameSession>&& game,
+                              std::string_view world, std::string_view wayPoint) -> std::unique_ptr<GameSession> {
   HeroStorage hdata;
   if(auto hero = wrld->player())
     hdata.save(*hero);
@@ -366,6 +314,7 @@ auto GameSession::implChangeWorld(std::unique_ptr<GameSession>&& game,
 
   vm->resetVarPointers();
 
+  std::string_view         w   = world;
   const WorldStateStorage& wss = findStorage(w);
   // Update world name for non-empty wss in case we have a mixed-case world name - otherwise wss is empty for already visited world
   if(!wss.isEmpty())
