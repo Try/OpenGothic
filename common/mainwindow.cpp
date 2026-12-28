@@ -431,6 +431,15 @@ void MainWindow::keyDownEvent(KeyEvent &event) {
       }
     }
 
+#if defined(__MOBILE_PLATFORM__)
+  if(mobileUi.isModal()) {
+    event.accept();
+    mobileUi.keyDownEvent(event);
+    uiKeyUp=&mobileUi;
+    return;
+    }
+#endif
+
   if(rootMenu.isActive()) {
     event.accept();
     rootMenu.keyDownEvent(event);
@@ -528,6 +537,10 @@ void MainWindow::keyUpEvent(KeyEvent &event) {
     if(event.isAccepted())
       return;
     }
+#if defined(__MOBILE_PLATFORM__)
+  if(uiKeyUp==&mobileUi)
+    return;
+#endif
   if(uiKeyUp==&chapter){
     chapter.keyUpEvent(event);
     if(event.isAccepted())

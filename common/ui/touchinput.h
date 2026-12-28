@@ -24,6 +24,8 @@ class TouchInput : public Tempest::Widget {
     Tempest::Signal<void(Tempest::Point)>   onLook;
 
     void tick(uint64_t dt);
+    bool isModal() const { return confirmLoad; }
+    void keyDownEvent(Tempest::KeyEvent& e) override;
 
   protected:
     void paintEvent(Tempest::PaintEvent& e) override;
@@ -40,6 +42,7 @@ class TouchInput : public Tempest::Widget {
       Document,
       Menu,
       Video,
+      ConfirmLoad,
       };
 
     enum class Control : uint8_t {
@@ -57,6 +60,8 @@ class TouchInput : public Tempest::Widget {
 
       Menu,
       Inventory,
+      QuickSave,
+      QuickLoad,
       Close,
 
       Skip,
@@ -95,6 +100,8 @@ class TouchInput : public Tempest::Widget {
     bool               weaponMenu = false;
     Tempest::PointF    lookRest;
 
+    bool               confirmLoad = false;
+
     auto               mode() const -> Mode;
     bool               isVisible(Control c, Mode m) const;
     auto               controlAt(const Tempest::Point& pos, Mode m) const -> Control;
@@ -116,6 +123,14 @@ class TouchInput : public Tempest::Widget {
     auto               weaponChoiceRect(size_t id, const std::vector<WeaponChoice>& choices) const -> Tempest::Rect;
     auto               weaponAt(const Tempest::Point& pos) const -> KeyCodec::Action;
     void               selectWeapon(KeyCodec::Action a);
+
+    void               openConfirm();
+    void               closeConfirm();
+    auto               confirmRect() const -> Tempest::Rect;
+    auto               confirmButton(bool load) const -> Tempest::Rect;
+    void               paintConfirm(Tempest::Painter& p) const;
+    void               paintButton(Tempest::Painter& p, const Tempest::Rect& r, std::string_view text) const;
+    void               paintText(Tempest::Painter& p, const Tempest::Rect& r, std::string_view text) const;
 
     void               paintStick(Tempest::Painter& p) const;
     void               paintControl(Tempest::Painter& p, Control c) const;

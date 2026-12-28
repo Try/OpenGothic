@@ -12,6 +12,7 @@
 #include "ui/inventorymenu.h"
 #include "ui/menuroot.h"
 #include "ui/videowidget.h"
+#include "utils/fileutil.h"
 #include "utils/gthfont.h"
 #include "world/objects/item.h"
 #include "world/objects/npc.h"
@@ -57,6 +58,10 @@ static bool isMelee(WeaponState ws) {
   return ws==WeaponState::Fist || ws==WeaponState::W1H || ws==WeaponState::W2H;
   }
 
+static bool hasQuickSave() {
+  return FileUtil::exists(u"save_slot_0.sav");
+  }
+
 static WeaponState weaponState() {
   const auto pl = Gothic::inst().player();
   return pl!=nullptr ? pl->weaponState() : WeaponState::NoWeapon;
@@ -68,6 +73,8 @@ TouchInput::TouchInput(PlayerControl& ctrl, DialogMenu& dialogs, InventoryMenu& 
   }
 
 TouchInput::Mode TouchInput::mode() const {
+  if(confirmLoad)
+    return Mode::ConfirmLoad;
   if(video.isActive())
     return Mode::Video;
   if(rootMenu.isActive())
@@ -87,10 +94,13 @@ TouchInput::Mode TouchInput::mode() const {
 bool TouchInput::isVisible(Control c, Mode m) const {
   const auto ws = weaponState();
   switch(c) {
+    case Control::QuickLoad:
+      return (m==Mode::Game || m==Mode::Menu) && hasQuickSave();
     case Control::Jump:
     case Control::Weapon:
     case Control::Menu:
     case Control::Inventory:
+    case Control::QuickSave:
       return m==Mode::Game;
     case Control::Sneak:
       return m==Mode::Game && ws==WeaponState::NoWeapon;
@@ -163,6 +173,10 @@ Rect TouchInput::controlRect(Control c) const {
       return Rect(right-small,top,small,small);
     case Control::Inventory:
       return Rect(right-2*small-padd,top,small,small);
+    case Control::QuickSave:
+      return Rect(right-3*small-2*padd,top,small,small);
+    case Control::QuickLoad:
+      return Rect(right-4*small-3*padd,top,small,small);
     case Control::Close:
       return Rect(inventory.isActive() ? (w()-small)/2 : right-small,top,small,small);
     case Control::None:
@@ -315,6 +329,13 @@ void TouchInput::onPressed(Control c) {
     case Control::Inventory:
       onMenu(KeyCodec::Inventory);
       break;
+    case Control::QuickSave:
+      if(Gothic::inst().isInGameAndAlive())
+        Gothic::inst().quickSave();
+      break;
+    case Control::QuickLoad:
+      openConfirm();
+      break;
     case Control::Close:
       if(inventory.isActive())
         sendKey(inventory,Event::K_ESCAPE);
@@ -403,6 +424,18 @@ KeyCodec::Action TouchInput::weaponAt(const Point& pos) const {
 
 void TouchInput::mouseDownEvent(MouseEvent& e) {
   const auto m = mode();
+  if(m==Mode::ConfirmLoad) {
+    if(confirmButton(true).contains(e.pos())) {
+      closeConfirm();
+      Gothic::inst().quickLoad();
+      rootMenu.closeAll();
+      }
+    else if(confirmButton(false).contains(e.pos())) {
+      closeConfirm();
+      }
+    return;
+    }
+
   Touch      t;
   t.id     = e.mouseID;
   t.origin = e.pos();
@@ -474,6 +507,10 @@ void TouchInput::paintEvent(PaintEvent& e) {
     return;
 
   Painter p(e);
+  if(m==Mode::ConfirmLoad) {
+    paintConfirm(p);
+    return;
+    }
   if(m==Mode::Game)
     paintStick(p);
   for(uint8_t i=0; i<uint8_t(Control::Last); ++i) {
@@ -548,6 +585,17 @@ void TouchInput::paintControl(Painter& p, Control c) const {
       drawPolygon(p,center,s,{{-0.5f,-0.7f},{-0.3f,-0.7f},{-0.3f,-0.3f},{-0.5f,-0.3f}});
       drawPolygon(p,center,s,{{0.3f,-0.7f},{0.5f,-0.7f},{0.5f,-0.3f},{0.3f,-0.3f}});
       break;
+    case Control::QuickSave:
+      drawPolygon(p,center,s,{{-0.9f,-0.9f},{0.5f,-0.9f},{0.9f,-0.5f},{0.9f,0.9f},{-0.9f,0.9f}});
+      p.setBrush(Color(0,0,0, 0.8f));
+      drawPolygon(p,center,s,{{-0.5f,-0.9f},{0.3f,-0.9f},{0.3f,-0.3f},{-0.5f,-0.3f}});
+      drawPolygon(p,center,s,{{-0.6f,0.1f},{0.6f,0.1f},{0.6f,0.7f},{-0.6f,0.7f}});
+      break;
+    case Control::QuickLoad:
+      drawPolygon(p,center,s,{{-0.9f,-0.9f},{0.5f,-0.9f},{0.9f,-0.5f},{0.9f,0.9f},{-0.9f,0.9f}});
+      p.setBrush(Color(0,0,0, 0.8f));
+      drawPolygon(p,center,s,{{-0.4f,-0.6f},{0.6f,0.f},{-0.4f,0.6f}});
+      break;
     case Control::Select:
       drawPolygon(p,center,s,{{-1.f,0.1f},{-0.7f,-0.2f},{-0.2f,0.3f},{-0.2f,0.9f}});
       drawPolygon(p,center,s,{{-0.2f,0.9f},{-0.2f,0.3f},{0.8f,-0.7f},{1.1f,-0.4f}});
@@ -581,4 +629,63 @@ void TouchInput::paintWeaponMenu(Painter& p) const {
     p.drawRect(r.x,r.y,r.w,r.h-int(2*scale));
     fnt.drawText(p,r.x+int(12*scale),r.y+(r.h+fnt.pixelSize())/2,choices[i].name);
     }
+  }
+
+void TouchInput::openConfirm() {
+  Gothic::inst().pushPause();
+  ctrl.clearInput();
+  touches.clear();
+  move        = KeyCodec::Idle;
+  weaponMenu  = false;
+  confirmLoad = true;
+  update();
+  }
+
+void TouchInput::closeConfirm() {
+  confirmLoad = false;
+  Gothic::inst().popPause();
+  update();
+  }
+
+void TouchInput::keyDownEvent(KeyEvent& e) {
+  if(!isModal()) {
+    e.ignore();
+    return;
+    }
+  if(e.key==Event::K_ESCAPE)
+    closeConfirm();
+  }
+
+void TouchInput::paintText(Painter& p, const Rect& r, std::string_view text) const {
+  const auto& fnt = Resources::font(Gothic::interfaceScale(this));
+  fnt.drawText(p,r.x+(r.w-fnt.textSize(text).w)/2,r.y+(r.h+fnt.pixelSize())/2,text);
+  }
+
+void TouchInput::paintButton(Painter& p, const Rect& r, std::string_view text) const {
+  p.setBrush(Color(1,1,1, 0.2f));
+  p.drawRect(r);
+  paintText(p,r,text);
+  }
+
+Rect TouchInput::confirmRect() const {
+  const float scale = Gothic::interfaceScale(this);
+  const int   cw    = int(480*scale);
+  const int   ch    = int(200*scale);
+  return Rect((w()-cw)/2,(h()-ch)/2,cw,ch);
+  }
+
+Rect TouchInput::confirmButton(bool load) const {
+  const Rect r    = confirmRect();
+  const int  padd = r.h/20;
+  return Rect(r.x+(load ? r.w/2 : 0)+padd,r.y+r.h*2/3+padd,r.w/2-2*padd,r.h/3-2*padd);
+  }
+
+void TouchInput::paintConfirm(Painter& p) const {
+  const Rect r = confirmRect();
+  p.setBrush(Color(0,0,0, 0.85f));
+  p.drawRect(r);
+  paintText(p,Rect(r.x,r.y,        r.w,r.h/3),"Load the quick save?");
+  paintText(p,Rect(r.x,r.y+r.h/4,r.w,r.h/3),"Unsaved progress is lost.");
+  paintButton(p,confirmButton(false),"Cancel");
+  paintButton(p,confirmButton(true), "Load");
   }
