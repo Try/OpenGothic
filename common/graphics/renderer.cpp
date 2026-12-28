@@ -2403,6 +2403,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   const uint32_t maxAlloc    = 1024;
   const uint32_t maxProbes   = microrendering.maxProbes;
+  const uint32_t maxSlots    = std::max(maxProbes, microrendering.maxPoints);
   const uint32_t gbufferSize = microrendering.atlasDim * 16;
 
   const auto& scene   = wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main];
@@ -2416,11 +2417,11 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   auto& probes      = usesSsboInit(microrendering.probes, shaders.microrendering.request.sizeofBuffer(6, maxProbes));
   auto& allocQueue  = usesSsboInit(microrendering.allocQueue, shaders.microrendering.alloc.sizeofBuffer(7, maxAlloc));
   auto& reuseBit    = usesSsboInit(microrendering.reuseBit, (maxProbes + 31) / 32 * sizeof(uint32_t));
-  auto& freeList    = usesSsbo(microrendering.freeList, shaders.microrendering.freeList.sizeofBuffer(9, maxProbes));
+  auto& freeList    = usesSsbo(microrendering.freeList, shaders.microrendering.allocPoints.sizeofBuffer(9, maxSlots));
   auto& renderQueue = usesSsboInit(microrendering.renderQueue, shaders.microrendering.newProbes.sizeofBuffer(10, maxAlloc));
   auto& pointRq     = usesSsbo(microrendering.pointRq, shaders.microrendering.requestPoints.sizeofBuffer(1, size_t(zbuffer.w()) * size_t(zbuffer.h())));
-  auto& pointHash   = usesSsbo(microrendering.pointHash, microrendering.hashTable.byteSize());
-  auto& points      = usesSsbo(microrendering.points, shaders.microrendering.allocPoints.sizeofBuffer(6, microrendering.maxPoints));
+  auto& pointHash   = usesSsboInit(microrendering.pointHash, microrendering.hashTable.byteSize());
+  auto& points      = usesSsboInit(microrendering.points, shaders.microrendering.allocPoints.sizeofBuffer(6, microrendering.maxPoints));
   auto& lightTasks  = usesSsbo(microrendering.lightTasks, shaders.microrendering.lightingTask.sizeofBuffer(9, maxProbes - 1));
   auto& gbufDiff    = usesImage2d(microrendering.gbufDiff, TextureFormat::RGBA8, gbufferSize, gbufferSize);
   auto& gbufNorm    = usesImage2d(microrendering.gbufNorm, TextureFormat::RGBA8, gbufferSize, gbufferSize);
@@ -2436,20 +2437,17 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(4, points);
     cmd.setBinding(5, pointRq);
     cmd.setPipeline(shaders.microrendering.init);
-    cmd.dispatchThreads(reuseBit.byteSize() / sizeof(uint32_t));
+    cmd.dispatchThreads(microrendering.maxPoints);
   }
 
   cmd.setDebugMarker("GI-Points");
   {
-    cmd.setBinding(5, pointHash);
-    cmd.setPipeline(shaders.microrendering.clearHash);
-    cmd.dispatchThreads(pointHash.byteSize() / sizeof(uint32_t));
-
     cmd.setBinding(0, scene);
     cmd.setBinding(1, pointRq);
     cmd.setBinding(2, gbufNormal, Sampler::nearest());
     cmd.setBinding(3, zbuffer,    Sampler::nearest());
     cmd.setBinding(4, voteTable);
+    cmd.setBinding(5, pointHash);
     cmd.setBinding(6, points);
     cmd.setPipeline(shaders.microrendering.requestPoints);
     cmd.dispatchThreads(zbuffer.size());
@@ -2457,13 +2455,24 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setPipeline(shaders.microrendering.votePoints);
     cmd.dispatchIndirect(pointRq, 0);
 
+    cmd.setPipeline(shaders.microrendering.clearHash);
+    cmd.dispatchThreads(pointHash.byteSize() / sizeof(uint32_t));
+
+    cmd.setBinding(5, bvh);
+    cmd.setBinding(7, buckets.textures());
+    cmd.setBinding(8, Sampler::trillinear());
+    cmd.setBinding(9, freeList);
     cmd.setPipeline(shaders.microrendering.allocPoints);
+    cmd.setPushData(1u);
+    cmd.dispatchThreads(microrendering.maxPoints);
+    cmd.setPushData(0u);
     cmd.dispatchThreads(voteTable.byteSize() / sizeof(uint32_t));
   }
 
   cmd.setDebugMarker("GI-Alloc");
   {
     cmd.setBinding(1, points);
+    cmd.setBinding(2, pointHash);
     cmd.setBinding(5, hashTable);
     cmd.setBinding(6, probes);
     cmd.setBinding(7, allocQueue);
@@ -2533,23 +2542,16 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   cmd.setDebugMarker("GI-Interpolate");
   {
-    bindInterpolation(cmd, wview);
+    bindInterpolation(cmd);
     cmd.setPipeline(shaders.microrendering.interpolate);
     cmd.dispatchThreads(microrendering.maxPoints);
   }
   }
 
-void Renderer::bindInterpolation(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
-  static bool traceVisibility = true;
-  cmd.setPushData(uint32_t(traceVisibility));
-  cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+void Renderer::bindInterpolation(Encoder<CommandBuffer>& cmd) {
   cmd.setBinding(1, microrendering.points);
-  cmd.setBinding(2, wview.landscapeBvh());
-  cmd.setBinding(3, microrendering.gbufDepth, Sampler::nearest());
   cmd.setBinding(5, microrendering.hashTable);
   cmd.setBinding(6, microrendering.probes);
-  cmd.setBinding(7, wview.drawBuckets().textures());
-  cmd.setBinding(8, Sampler::trillinear());
   }
 
 void Renderer::prepareGi(Encoder<CommandBuffer>& cmd, WorldView& wview) {
@@ -2881,7 +2883,7 @@ void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldVie
 
   static int viewMode = 1; // 0: probe G-buffer, 1: point SH2, 2: probe SH2
 
-  const bool drawLinks = viewMode == 1 && !microrendering.points.isEmpty() && !wview.landscapeBvh().isEmpty();
+  const bool drawLinks = viewMode != 0 && !microrendering.points.isEmpty() && !wview.landscapeBvh().isEmpty();
 
   if(drawLinks) {
     cmd.setDebugMarker("GI-PickPoint");
@@ -2894,7 +2896,7 @@ void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.dispatch(1);
 
     cmd.setDebugMarker("GI-InterpolateReplay");
-    bindInterpolation(cmd, wview);
+    bindInterpolation(cmd);
     cmd.setPipeline(shaders.microrendering.interpolateDbg);
     cmd.dispatch(1);
     }

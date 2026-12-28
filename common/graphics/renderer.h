@@ -89,7 +89,7 @@ class Renderer final {
     void prepareIrradiance(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareGi        (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareMicrorendering(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
-    void bindInterpolation(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview);
+    void bindInterpolation(Tempest::Encoder<Tempest::CommandBuffer>& cmd);
     void prepareExposure  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
     void prepareEpipolar  (Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldView& wview);
 

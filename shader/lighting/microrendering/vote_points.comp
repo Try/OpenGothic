@@ -13,6 +13,19 @@ layout(binding = 1, std430) readonly buffer PointRq { uvec3 dispatchSize; uint c
 layout(binding = 2) uniform usampler2D gbufNormal;
 layout(binding = 3) uniform sampler2D  depth;
 layout(binding = 4, std430) buffer Votes { uint voteTable[]; };
+layout(binding = 5, std430) readonly buffer PointHash { uint pointHash[]; };
+layout(binding = 6, std430) buffer Points { PointArrayHeader pointHeader; point points[]; };
+
+bool reusePoint(ivec3 pos) {
+  const uint h = probeGridPosHash(pos) % pointHash.length();
+  for(uint id = pointHash[h]; id != NULL; id = points[id].pNext) {
+    if(points[id].pos != pos)
+      continue;
+    atomicExchange(points[id].payload, Interpolated);
+    return true;
+    }
+  return false;
+  }
 
 void main() {
   const uint width = uint(textureSize(depth, 0).x);
@@ -29,7 +42,10 @@ void main() {
     [[unroll]]
     for(int corner = 0; corner < 8; ++corner) {
       probeQueryProceed(q, corner);
-      const uint h = pcg3d(uvec3(probeQueryGridPos(q))).x % uint(voteTable.length());
+      const ivec3 gridPos = probeQueryGridPos(q);
+      if(reusePoint(gridPos))
+        continue;
+      const uint h = pcg3d(uvec3(gridPos)).x % uint(voteTable.length());
       atomicMax(voteTable[h], rq | uint(corner));
       }
     }

@@ -12,6 +12,7 @@ const float coreRadius       = 1024.0 * 100.0;
 const float SKY_DEPTH        = 0.999995;
 const float probeRayDistance = 200*100; // Lumen rt-probe uses 200-meters range
 const uint  BAD_BIT          = 0x8u;
+const uint  Interpolated     = 0xFFFFFFFFu;
 
 struct probe {
   uint  pNext;   // linked list
@@ -21,6 +22,11 @@ struct probe {
   vec4 sh2R;
   vec4 sh2G;
   vec4 sh2B;
+  };
+
+struct FreeListHeader {
+  uint probeCount;
+  int  pointCount;
   };
 
 struct PointArrayHeader {
@@ -33,6 +39,8 @@ struct PointArrayHeader {
 struct point {
   uint  pNext;
   float weight;
+  uint  payload;      // Zero when dormant, Interpolated or an atlas ID when active.
+  uint  connectivity; // Coarse and fine visibility masks, then core LOD at bit 16.
   ivec3 pos;
   vec4 sh2R;
   vec4 sh2G;

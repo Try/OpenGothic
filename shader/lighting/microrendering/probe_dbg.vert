@@ -33,7 +33,7 @@ void main() {
   const uint id = uint(gl_InstanceIndex) + 1u;
   const uint count = viewMode == 1 ? min(pointHeader.count, uint(points.length()) - 1u)
                                    : min(numProbes, uint(probes.length()) - 1u);
-  if(id > count) {
+  if(id > count || (viewMode == 1 && points[id].payload == 0u)) {
     gl_Position = vec4(0.0, 0.0, -1.0, 1.0);
     return;
     }

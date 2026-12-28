@@ -4,9 +4,9 @@
 uint findPoint(ivec3 gridPos) {
   const uint h = probeGridPosHash(gridPos) % uint(hashTable.length());
   uint id = hashTable[h];
-  for(int i = 0; i < 8 && id != NULL && id <= pointHeader.count && id < points.length(); ++i) {
+  while(id != NULL) {
     if(points[id].pos == gridPos)
-      return id;
+      return points[id].payload != 0u ? id : NULL;
     id = points[id].pNext;
     }
   return NULL;

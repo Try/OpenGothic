@@ -10,8 +10,8 @@
 
 layout(local_size_x = 64) in;
 
-layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
-layout(binding = 1, std430) readonly buffer Points { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 1, std430) buffer Points { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 2, std430) buffer PointHash { uint pointHash[]; };
 layout(binding = 4, std430) buffer Votes { uint voteTable[]; };
 layout(binding = 5, std430) readonly buffer ProbeHash { uint hashTable[]; };
 layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
@@ -63,8 +63,14 @@ void main() {
   if(id > pointHeader.count || id >= points.length())
     return;
 
+  // Dormant points remain searchable until recycled.
+  const uint h = probeGridPosHash(points[id].pos) % pointHash.length();
+  points[id].pNext = atomicExchange(pointHash[h], id);
+  if(points[id].payload == 0u)
+    return;
+
   const vec3 pos = vec3(points[id].pos) * probeGridStep;
-  const int lod = probeGridComputeLodOpt(distance(pos, scene.camPos));
+  const int lod = int(points[id].connectivity >> 16u);
   if(requestCage(id, pos, lod) && lod > coreLod)
     requestCage(id, pos, lod - 1);
   }

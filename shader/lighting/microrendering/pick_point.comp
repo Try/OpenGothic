@@ -22,6 +22,8 @@ void main() {
   float best = 1e30;
   uint id = NULL;
   for(uint i = lane + 1u; i <= count; i += NumThreads) {
+    if(points[i].payload == 0u)
+      continue;
     const vec3 pos = vec3(points[i].pos) * probeGridStep;
     const vec4 clip = scene.viewProject * vec4(pos, 1.0);
     if(clip.w <= 0.0 || clip.z < 0.0 || clip.z > clip.w || any(greaterThan(abs(clip.xy), vec2(clip.w))))
