@@ -1,0 +1,56 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "microrendering.glsl"
+#include "common.glsl"
+
+layout(local_size_x = 256) in;
+
+const float RedundantCoverage = 0.95;
+
+layout(push_constant) uniform Push { uint frame; };
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 5, std430) readonly buffer b5 { uint surfelBins[]; };
+layout(binding = 6, std430) readonly buffer b6 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
+layout(binding = 7, std430) writeonly buffer b7 { uint count; SurfelHistory history[]; } prev;
+
+#include "surfel_query.glsl"
+
+bool candidate(uint id) {
+  uint seed = id ^ (frame * 0x9e3779b9u);
+  return (wangHash(seed) & 3u) == 0u;
+  }
+
+bool redundant(uint id) {
+  const vec2 pixel = surfels[id].pixel;
+  float coverage = 0.0;
+  uint link = firstSurfelLink(pixel);
+  while(link != NULL) {
+    const uint other = nextSurfel(link);
+    // Only guaranteed survivors can cover a candidate, excluding the candidate itself.
+    if(candidate(other))
+      continue;
+    coverage += surfelWeight(pixel, surfels[id].pos, surfels[id].normal, other);
+    if(coverage >= RedundantCoverage)
+      return true;
+    }
+  return false;
+  }
+
+void main() {
+  const uint id = gl_GlobalInvocationID.x + 1u;
+  if(id == 1u)
+    prev.count = min(surfelHeader.count, uint(surfels.length()) - 1u);
+  if(id > surfelHeader.count || id >= surfels.length())
+    return;
+
+  if(candidate(id) && redundant(id)) {
+    prev.history[id].alive = 0u;
+    return;
+    }
+  int lod = surfels[id].refineLod;
+  if((surfels[id].flags & SurfelRefine) != 0u)
+    --lod;
+  prev.history[id] = SurfelHistory(surfels[id].pos, 1u, surfels[id].normal, lod);
+  }

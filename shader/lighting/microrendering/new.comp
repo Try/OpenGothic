@@ -11,7 +11,7 @@ layout(push_constant, std140) uniform Push { uint dbgRendering; };
 layout(binding = 6,  std430)          buffer b6  { uint numProbes; probe probes[]; };
 layout(binding = 7,  std430) readonly buffer b7  { uint count; ivec4 request[]; } queue;
 layout(binding = 8,  std430)          buffer b8  { uint reuseBit[]; };
-layout(binding = 9,  std430)          buffer b9  { uint count; uint indices[]; } freeList;
+layout(binding = 9,  std430)          buffer b9  { FreeListHeader freeList; uint freeIndices[]; };
 layout(binding = 10, std430)          buffer b10 { uint renderCount; ivec4 renderRequests[]; };
 
 shared uint firstFresh;
@@ -31,21 +31,22 @@ void main() {
 
   if(lane == 0u) {
     const uint requested = min(queue.count, uint(queue.request.length()));
-    const uint capacity  = uint(probes.length());
+    // Including the sky, an indirect lighting dispatch must fit in 65535 groups on Vulkan.
+    const uint capacity  = min(uint(probes.length()), 65535u);
     firstFresh = numProbes + 1u;
     freshCount = min(requested, capacity - min(firstFresh, capacity));
 
-    const uint reuseCount = min(requested - freshCount, freeList.count);
-    firstReuse      = freeList.count - reuseCount;
+    const uint reuseCount = min(requested - freshCount, freeList.probeCount);
+    firstReuse      = freeList.probeCount - reuseCount;
     allocationCount = freshCount + reuseCount;
     renderCount     = allocationCount;
     numProbes       += freshCount;
-    freeList.count  = firstReuse;
+    freeList.probeCount  = firstReuse;
     }
   barrier();
 
   for(uint i = lane; i < allocationCount; i += gl_WorkGroupSize.x) {
-    const uint  id  = i < freshCount ? firstFresh + i : freeList.indices[firstReuse + i - freshCount];
+    const uint  id  = i < freshCount ? firstFresh + i : freeIndices[firstReuse + i - freshCount];
     const ivec3 pos = queue.request[i].xyz;
     probes[id]        = probe(NULL, pos, 0, vec4(0), vec4(0), vec4(0));
     renderRequests[i] = ivec4(pos, int(id));

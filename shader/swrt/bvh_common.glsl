@@ -13,7 +13,7 @@ const uint BVH_BoxNode       = 0x10000000;
 const uint BVH_ObjNode       = 0x20000000;
 const uint BVH_Tri1Node      = 0x30000000;
 const uint BVH_Tri2Node      = 0x40000000;
-const uint BVH_Tri2SidedNode = 0x60000000;
+const uint BVH_CullBackface  = 1u << 24;
 
 struct BVHNode {
   vec4 lmin; // unsigned left in w
@@ -38,7 +38,7 @@ float bvhMin3(float a, float b, float c) {
   return min(a, min(b, c));
   }
 
-vec3 rayTriangleTest(const Ray ray, const vec3 v0, const vec3 e1, const vec3 e2) {
+vec3 rayTriangleTest(const Ray ray, const vec3 v0, const vec3 e1, const vec3 e2, bool cullBackface) {
 #if defined(DEBUG)
   numTri++;
 #endif
@@ -46,7 +46,8 @@ vec3 rayTriangleTest(const Ray ray, const vec3 v0, const vec3 e1, const vec3 e2)
   const vec3  s1    = cross(ray.dir, e2);
   const float denom = dot(s1, e1);
 
-  if(abs(denom) < 1e-6)
+  // denom is dot(ray.dir, cross(e2, e1)), negative for front faces.
+  if((cullBackface ? -denom : abs(denom)) < 1e-6)
     return vec3(TMax);
 
   const float invDenom = 1.0 / denom;
@@ -99,14 +100,14 @@ void bvhIntersectTri(const Ray ray, const BVHNode n, const uint type, inout vec3
   const vec3 e2 = n.rmin.xyz;
   const vec3 e3 = n.rmax.xyz;
 
-  const vec3 ti0 = rayTriangleTest(ray, a, e1, e2);
+  const vec3 ti0 = rayTriangleTest(ray, a, e1, e2, false);
   if(ti0.x < hit.x)
     hit = ti0;
 
   if(type!=BVH_Tri2Node)
     return;
 
-  const vec3 ti1 = rayTriangleTest(ray, a, e2, e3);
+  const vec3 ti1 = rayTriangleTest(ray, a, e2, e3, false);
   if(ti1.x < hit.x)
     hit = ti1;
   }

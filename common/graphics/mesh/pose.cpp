@@ -646,6 +646,9 @@ bool Pose::isJumpAnim() const {
   for(auto& i:lay) {
     if(i.bs!=BS_JUMP || i.seq->animCls!=Animation::Transition)
       continue;
+    // A landing transition keeps BS_JUMP too, but only a lift-off leads into the flying loop
+    if(i.seq->nextPtr==nullptr || !i.seq->nextPtr->isFly())
+      continue;
     return true;
     }
   return false;

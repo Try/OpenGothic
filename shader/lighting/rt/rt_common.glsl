@@ -63,7 +63,7 @@ bool rayQueryHasHit(in rayQuerySw rq) {
 ResolvedHit resolveCommittedHit(in rayQuerySw rq) {
   vec3 normal;
   vec2 uv;
-  hitAttributes(rq.closest, rq.ray.dir, normal, uv);
+  hitAttributes(rq.closest, normal, uv);
   return ResolvedHit(rq.closest.t, hitBucketId(rq.closest), uv, normal, dot(normal, rq.ray.dir) < 0.0);
   }
 #elif defined(RAY_QUERY)

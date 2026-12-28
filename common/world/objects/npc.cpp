@@ -749,21 +749,16 @@ float Npc::qDistTo(const Item& p) const {
   }
 
 Tempest::Vec3 Npc::fightDistanceTo(const Npc& tg) const {
-  //NOTE: game script decribe comabt distance as distance between BIP01
-  // however, in practice, it's easier and more relieble to use rootTr
-  Vec3 cen, tgCen;
-  if(auto sk = visual.visualSkeleton()) {
-    cen = sk->rootTr;
-    transform().project(cen);
-    }
-  cen += position();
-
-  if(auto sk = tg.visual.visualSkeleton()) {
-    tgCen = sk->rootTr;
-    transform().project(tgCen);
-    }
-  tgCen += tg.position();
-  return (cen-tgCen);
+  // Game scripts describe combat distance as the distance between BIP01 bones. Animations keep BIP01 over the model's
+  // origin, while the skeleton's bind root can sit far off it (Scavenger 78 cm, Giant bug 76 cm, Waran 110 cm),
+  // so measure from the origin at the root's height
+  auto center = [](const Npc& npc) {
+    Vec3 cen = npc.position();
+    if(auto sk = npc.visual.visualSkeleton())
+      cen.y += sk->rootTr.y;
+    return cen;
+    };
+  return center(*this)-center(tg);
   }
 
 uint8_t Npc::calcAniComb() const {
@@ -2054,7 +2049,7 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
   SpellCategory            splCat     = SpellCategory::SPELL_BAD;
   const bool               dontKill   = ((b==nullptr && splId==0) || (bMask & COLL_DONTKILL)) && !isSwim() &&
                                          owner.script().canNpcDropUnconscious(*this,other);
-  int32_t                  damageType = DamageCalculator::damageTypeMask(other);
+  int32_t                  damageType = b!=nullptr ? b->damageType() : DamageCalculator::damageTypeMask(other);
 
   if(isSpell) {
     auto& spl  = owner.script().spellDesc(splId);
@@ -2066,7 +2061,7 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
     }
 
   hitResult = DamageCalculator::damageValue(other,*this,b,isSpell,dmg,bMask);
-  if(!isSpell && !isDown() && hitResult.hasHit)
+  if(!isSpell && !isDown() && hitResult.hasHit && (b == nullptr || !b->isEffect()))
     owner.addWeaponHitEffect(other,b,*this);
 
   if(hitResult.hasHit) {
@@ -3166,7 +3161,7 @@ void Npc::commitSpell() {
         }
 
     auto& b = owner.shootSpell(*active, *this, currentTarget);
-    b.setDamage(dmg);
+    b.setDamage(dmg, spl.damage_type);
     b.setOrigin(this);
     b.setTarget(nullptr);
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
@@ -4074,7 +4069,7 @@ bool Npc::shootBow(Interactive* focOverride) {
 
   invent.delItem(size_t(munition),1,*this);
   b.setOrigin(this);
-  b.setDamage(DamageCalculator::rangeDamageValue(*this));
+  b.setDamage(DamageCalculator::rangeDamageValue(*this), DamageCalculator::damageTypeMask(*this));
 
   auto rgn = currentRangedWeapon();
   if(Gothic::inst().version().game==1) {

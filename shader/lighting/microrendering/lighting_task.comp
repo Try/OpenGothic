@@ -6,9 +6,9 @@
 
 layout(local_size_x = 64) in;
 
-layout(binding = 1, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
-layout(binding = 8, std430) readonly buffer Reuse { uint reuseBit[]; };
-layout(binding = 9, std430) buffer LightTasks { uint count, one1, one2, padd; uint tiles[]; } lightTasks;
+layout(binding = 1, std430) readonly buffer b1 { uint numProbes; probe probes[]; };
+layout(binding = 8, std430) readonly buffer b8 { uint reuseBit[]; };
+layout(binding = 9, std430) buffer b9 { uint count, one1, one2, padd; uint tiles[]; } lightTasks;
 
 void main() {
   const uint word = gl_GlobalInvocationID.x;
