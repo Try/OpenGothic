@@ -2537,7 +2537,10 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   cmd.setDebugMarker("GI-Interpolate");
   {
-    bindInterpolation(cmd);
+    cmd.setBinding(1, microrendering.surfels);
+    cmd.setBinding(2, microrendering.gbufDepth, Sampler::nearest());
+    cmd.setBinding(5, microrendering.hashTable);
+    cmd.setBinding(6, microrendering.probes);
     cmd.setPipeline(shaders.microrendering.interpolate);
     cmd.dispatchThreads(maxSurfels);
   }
@@ -2552,13 +2555,6 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setPipeline(shaders.microrendering.gcSurfels);
     cmd.dispatchThreads(maxSurfels);
   }
-  }
-
-void Renderer::bindInterpolation(Encoder<CommandBuffer>& cmd) {
-  cmd.setBinding(1, microrendering.surfels);
-  cmd.setBinding(2, microrendering.gbufDepth, Sampler::nearest());
-  cmd.setBinding(5, microrendering.hashTable);
-  cmd.setBinding(6, microrendering.probes);
   }
 
 void Renderer::prepareGi(Encoder<CommandBuffer>& cmd, WorldView& wview) {
@@ -2903,7 +2899,10 @@ void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.dispatch(1);
 
     cmd.setDebugMarker("GI-InterpolateReplay");
-    bindInterpolation(cmd);
+    cmd.setBinding(1, microrendering.surfels);
+    cmd.setBinding(2, microrendering.gbufDepth, Sampler::nearest());
+    cmd.setBinding(5, microrendering.hashTable);
+    cmd.setBinding(6, microrendering.probes);
     cmd.setPipeline(shaders.microrendering.interpolateDbg);
     cmd.dispatch(1);
     }

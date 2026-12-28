@@ -9,10 +9,7 @@ bool facesProbe(vec3 delta, vec3 normal) {
   return dot(normal, -delta) > MinProbeFacing * length(delta);
   }
 
-float visibility(uint id, vec3 pos, vec3 normal) {
-  const vec3 delta = pos - vec3(probes[id].pos) * probeGridStep;
-  if(!facesProbe(delta, normal))
-    return 0.0;
+float visibility(uint id, vec3 delta, vec3 normal) {
   const float d = length(delta);
   const float facing = dot(normal, -delta);
   const ivec2 texel = probeTilePixel(id, samplePixel(delta / d), uint(textureSize(probeDepth, 0).x));
@@ -25,7 +22,9 @@ struct CageResult {
   float  weight;
   mat3x4 sh;
   uint   links;
-  int    refineLod;
+  int    lod;
+  bool   refine;
+  bool   ambientFallback;
   };
 
 #if defined(DBG_REPLAY)
@@ -35,17 +34,15 @@ uint discardedLinks(uint links) {
   }
 #endif
 
-bool interpolateCage(vec3 surface, int lod, vec3 normal, bool fine, inout CageResult result) {
+CageResult interpolateCage(vec3 surface, vec3 normal, int lod) {
+  CageResult result = CageResult(0.0, mat3x4(0.0), 0u, lod, false, false);
   const vec3 pos = receiverPosition(surface, normal, lod);
   probeQuery cage;
   probeQueryInitialize(cage, pos, lod);
   const vec3 f = fract(pos / cage.step);
-  bool refine = false;
   bool complete = true;
-  bool used = false;
-#if defined(DBG_REPLAY)
-  uint links = 0u;
-#endif
+  bool bad = false;
+  bool occluded = false;
 
   while(probeQueryProceed(cage)) {
     const float tri = probeCornerWeight(cage, f);
@@ -56,46 +53,49 @@ bool interpolateCage(vec3 surface, int lod, vec3 normal, bool fine, inout CageRe
       complete = false;
       continue;
       }
+    const vec3 delta = surface - probeQueryWorldPos(cage);
+    const bool facing = facesProbe(delta, normal);
     if((probes[id].bits & BAD_BIT) != 0u) {
+      bad = bad || facing;
 #if defined(DBG_REPLAY)
-      links |= 1u << (2 * (cage.iterator - 1));
+      result.links |= 1u << (2 * (cage.iterator - 1));
 #endif
-      refine = true;
       continue;
       }
-    const float w = tri * visibility(id, surface, normal);
+    const float w = facing ? tri * visibility(id, delta, normal) : 0.0;
+    occluded = occluded || (facing && w <= 0.0);
 #if defined(DBG_REPLAY)
-    links |= (w > 0.0 ? 3u : 2u) << (2 * (cage.iterator - 1));
+    result.links |= (w > 0.0 ? 3u : 2u) << (2 * (cage.iterator - 1));
 #endif
     if(w <= 0.0)
       continue;
-    // Keep the coarse result until the first visible fine corner.
-    if(fine && !used) {
-      result.weight = 0.0;
-      result.sh = mat3x4(0.0);
-      }
-    used = true;
     result.sh += mat3x4(probes[id].sh2R, probes[id].sh2G, probes[id].sh2B) * w;
     result.weight += w;
     }
-#if defined(DBG_REPLAY)
-  if(!fine)
-    result.links = links;
-  else if(used)
-    result.links = discardedLinks(result.links) | (links << 16);
-  else
-    result.links |= discardedLinks(links) << 16;
-#endif
-  // Remember coarse coverage even when fine probes supply the final lighting.
-  if(!fine && complete && result.weight < minCageWeight)
-    result.refineLod = lod;
-  return refine || result.weight < minCageWeight;
+  result.ambientFallback = bad && !occluded;
+  result.refine = complete && lod > coreLod && result.weight < minCageWeight;
+  return result;
   }
 
-CageResult interpolateProbes(vec3 pos, vec3 normal, int lod) {
-  CageResult result = CageResult(0.0, mat3x4(0.0), 0u, coreLod);
-  if(interpolateCage(pos, lod, normal, false, result) && lod > coreLod)
-    interpolateCage(pos, lod - 1, normal, true, result);
+CageResult interpolateProbes(vec3 pos, vec3 normal, int lod, int finest) {
+  CageResult result = interpolateCage(pos, normal, lod);
+  while(result.refine && result.lod > finest) {
+    const CageResult fine = interpolateCage(pos, normal, result.lod - 1);
+    const bool useFine = fine.weight > result.weight;
+#if defined(DBG_REPLAY)
+    // The link overlay has room for the last two cages.
+    const uint prev = result.lod == lod ? result.links : result.links >> 16;
+    result.links = useFine ? discardedLinks(prev) | (fine.links << 16)
+                           : prev | (discardedLinks(fine.links) << 16);
+#endif
+    if(useFine) {
+      result.weight = fine.weight;
+      result.sh = fine.sh;
+      }
+    result.ambientFallback = fine.ambientFallback;
+    result.lod = fine.lod;
+    result.refine = fine.refine;
+    }
   return result;
   }
 

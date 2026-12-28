@@ -49,5 +49,8 @@ void main() {
     prev.history[id].alive = 0u;
     return;
     }
-  prev.history[id] = SurfelHistory(surfels[id].pos, 1u, surfels[id].normal, surfels[id].refineLod);
+  int lod = surfels[id].refineLod;
+  if((surfels[id].flags & SurfelRefine) != 0u)
+    --lod;
+  prev.history[id] = SurfelHistory(surfels[id].pos, 1u, surfels[id].normal, lod);
   }

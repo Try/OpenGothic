@@ -24,7 +24,7 @@ void main() {
     const float r2 = dot(proxy.xy, proxy.xy);
     if(r2 > 1.0)
       discard;
-    vec3 color = surfels[surfaceIndex].fresh != 0u ? vec3(0.1, 1.0, 0.05) : vec3(0.05, 0.65, 1.0);
+    vec3 color = (surfels[surfaceIndex].flags & SurfelFresh) != 0u ? vec3(0.1, 1.0, 0.05) : vec3(0.05, 0.65, 1.0);
     if(surfels[surfaceIndex].weight <= 0.0)
       color = vec3(1.0, 0.0, 0.6);
     gl_FragDepth = gl_FragCoord.z;

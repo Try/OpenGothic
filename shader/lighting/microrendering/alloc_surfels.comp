@@ -64,8 +64,8 @@ void main() {
   const vec3 pos = surfacePosition(scene, frag, texelFetch(depth, frag, 0).r);
   surfels[id].pos = pos;
   surfels[id].normal = normalFetch(gbufNormal, frag);
-  surfels[id].refineLod = coreLod;
+  surfels[id].refineLod = lastCoreLod;
   surfels[id].pixel = frag + 0.5;
   surfels[id].radius = surfelRadius(scene, pos);
-  surfels[id].fresh = 1u;
+  surfels[id].flags = SurfelFresh;
   }

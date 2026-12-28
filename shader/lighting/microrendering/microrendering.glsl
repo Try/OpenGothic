@@ -32,7 +32,7 @@ struct FreeListHeader {
 struct SurfelArrayHeader {
   uint count;
   uint selected;
-  uint dbgLod;
+  uint dbgLod; // Coarse level of the last pair visited.
   uint dbgLinks; // Two bits per corner, coarse cage first, then fine.
   };
 
@@ -42,6 +42,9 @@ struct SurfelHistory {
   vec3 normal;
   int  refineLod;
   };
+
+const uint SurfelFresh  = 1u;
+const uint SurfelRefine = 2u;
 
 struct surfel {
   vec3  pos;
@@ -53,7 +56,7 @@ struct surfel {
   vec4  sh2B;
   vec2  pixel;
   float radius;
-  uint  fresh;
+  uint  flags;
   uvec4 next; // Links pack the surfel ID and the two-bit corner index.
   };
 

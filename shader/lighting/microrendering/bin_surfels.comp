@@ -48,10 +48,10 @@ void main() {
   surfels[id].refineLod = s.refineLod;
   surfels[id].pixel = pixel;
   surfels[id].radius = radius;
-  surfels[id].fresh = 0u;
+  surfels[id].flags = 0u;
 #else
   // Reprojection already linked survivors before hole filling.
-  if(idx > surfelHeader.count || idx >= surfels.length() || surfels[idx].fresh == 0u)
+  if(idx > surfelHeader.count || idx >= surfels.length() || (surfels[idx].flags & SurfelFresh) == 0u)
     return;
   const uint id = idx;
   const vec2 pixel = surfels[id].pixel;

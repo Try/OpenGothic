@@ -16,12 +16,10 @@ layout(binding = 8, std430) buffer b8 { uint reuseBit[]; };
 
 #include "probe_lookup.glsl"
 
-void processProbe(ivec3 gridPos, uint surfelId, int lod, uint corner, inout bool refine) {
+void processProbe(ivec3 gridPos, uint surfelId, int lod, uint corner) {
   const uint id = findProbe(gridPos);
   if(id != NULL) {
     atomicOr(reuseBit[id / 32u], 1u << (id % 32u));
-    if((probes[id].bits & BAD_BIT) != 0u)
-      refine = true;
     return;
     }
 
@@ -31,16 +29,14 @@ void processProbe(ivec3 gridPos, uint surfelId, int lod, uint corner, inout bool
   atomicMax(voteTable[bucket], value);
   }
 
-bool requestCage(uint id, vec3 pos, int lod) {
-  bool refine = false;
+void requestCage(uint id, vec3 pos, int lod) {
   probeQuery cage;
   probeQueryInitialize(cage, pos, lod);
   const vec3 f = fract(pos / cage.step);
   while(probeQueryProceed(cage)) {
     if(probeCornerWeight(cage, f) > 0.0)
-      processProbe(probeQueryGridPos(cage), id, lod, uint(cage.iterator - 1), refine);
+      processProbe(probeQueryGridPos(cage), id, lod, uint(cage.iterator - 1));
     }
-  return refine;
   }
 
 void main() {
@@ -48,9 +44,10 @@ void main() {
   if(id > surfelHeader.count || id >= surfels.length())
     return;
 
-  const int lod = probeGridComputeLodOpt(distance(surfels[id].pos, scene.camPos));
-  const vec3 pos = receiverPosition(surfels[id].pos, surfels[id].normal, lod);
-  const bool bad = requestCage(id, pos, lod);
-  if(lod > coreLod && (bad || surfels[id].refineLod == lod))
-    requestCage(id, receiverPosition(surfels[id].pos, surfels[id].normal, lod - 1), lod - 1);
+  const vec3 pos = surfels[id].pos;
+  const int lod = probeGridComputeLodOpt(distance(pos, scene.camPos));
+  // Keep the fallback cages alive while the finer probes are being allocated.
+  const int finest = min(lod, surfels[id].refineLod);
+  for(int level = lod; level >= finest; --level)
+    requestCage(id, receiverPosition(pos, surfels[id].normal, level), level);
   }

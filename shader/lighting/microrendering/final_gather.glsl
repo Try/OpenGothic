@@ -34,27 +34,6 @@ float gatherSurfels(vec2 pixel, vec3 pos, vec3 normal, out mat3x4 sh) {
   return weight;
   }
 
-// Inspect only the finest cage attempted by the failed direct gather.
-vec3 failedGatherColor(vec3 surface, vec3 normal, int lod) {
-  const vec3 pos = receiverPosition(surface, normal, lod);
-  probeQuery cage;
-  probeQueryInitialize(cage, pos, lod);
-  const vec3 f = fract(pos / cage.step);
-  vec3 flags = vec3(0.0);
-  while(probeQueryProceed(cage)) {
-    if(probeCornerWeight(cage, f) <= 0.0 || !facesProbe(surface - probeQueryWorldPos(cage), normal))
-      continue;
-    const uint id = findProbe(probeQueryGridPos(cage));
-    if(id == NULL)
-      flags.b = 1.0;
-    else if((probes[id].bits & BAD_BIT) != 0u)
-      flags.g = 1.0;
-    else
-      flags.r = 1.0;
-    }
-  return flags == vec3(0.0) ? vec3(0.6, 0.0, 1.0) : flags;
-  }
-
 vec3 finalGather(ivec2 pixel, vec3 normal) {
   const float z = texelFetch(depth, pixel, 0).r;
   mat3x4 sh;
@@ -64,11 +43,11 @@ vec3 finalGather(ivec2 pixel, vec3 normal) {
     weight = gatherSurfels(pixel + 0.5, pos, normal, sh);
     if(weight <= 0.0) {
       const int lod = probeGridComputeLodOpt(distance(pos, scene.camPos));
-      const CageResult result = interpolateProbes(pos, normal, lod);
+      const CageResult result = interpolateProbes(pos, normal, lod, coreLod);
       sh = result.sh;
       weight = result.weight;
       if(weight <= 0.0)
-        return failedGatherColor(pos, normal, max(lod - 1, coreLod)) / max(scene.exposure, 0.000001);
+        return result.ambientFallback ? scene.ambient : vec3(0.0);
       }
     }
   if(weight <= 0.0) {
