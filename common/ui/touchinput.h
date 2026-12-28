@@ -99,6 +99,7 @@ class TouchInput : public Tempest::Widget {
       StickTurn,
       StickPlace,
       ActionButton,
+      DoubleTap,
       FrameLimit,
       Last
       };
@@ -126,6 +127,7 @@ class TouchInput : public Tempest::Widget {
     std::vector<Touch> touches;
     KeyCodec::Action   move       = KeyCodec::Idle;
     bool               weaponMenu = false;
+    uint64_t           tapTime    = 0;
     Tempest::PointF    lookRest;
 
     Placement          layout[size_t(Control::Last)];
@@ -135,6 +137,7 @@ class TouchInput : public Tempest::Widget {
     bool               fixedStick    = false;
     bool               strafe        = false;
     bool               actionButton  = false;
+    bool               doubleTapJump = false;
 
     bool               confirmLoad = false;
     bool               editing     = false;
@@ -161,6 +164,8 @@ class TouchInput : public Tempest::Widget {
 
     static auto        keyAction(Control c) -> KeyCodec::Action;
     void               sendMenuKey(Tempest::Event::KeyType key);
+    bool               isDoubleTapEnabled() const;
+    void               onTap(Touch& t);
     void               onPressed(Control c);
     void               onReleased(const Touch& t);
 

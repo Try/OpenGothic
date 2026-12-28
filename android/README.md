@@ -9,6 +9,7 @@ Menus support direct touch input: tap entries to select them, tap choices to ste
 - Left side: movement stick. Pushing it up or to a side runs forward and steers, pulling it down walks back. The settings can make left and right sidestep instead. In lock picking, push it left and right, or back to stop.
 - Right side: drag to turn and look around.
 - Tap on the right side: talk, take, open and use. With a drawn weapon it attacks; hold still to aim a bow or charge a spell. The settings can show a button for this instead.
+- Double tap on the right side: jump, if turned on in the settings. Without a drawn weapon, a single tap then acts after a short delay. With a drawn weapon, taps only attack, unless the action button is shown.
 - Sword: draw or put away the weapon. Hold it to choose between the equipped weapons and spells.
 - Arrows left and right: side attacks, or the next target while aiming. Shield: parade.
 - Jump and sneak are next to the action button. Game menu, inventory, quick save (floppy disk) and quick load (floppy disk with an arrow) are at the top right. Quick load appears once there is a quick save, also in the main menu, and asks before it loads.

@@ -303,8 +303,10 @@ void TouchInput::tick(uint64_t dt) {
   const auto m   = mode();
   const auto now = Application::tickCount();
 
-  if(m!=Mode::Game)
+  if(m!=Mode::Game) {
     weaponMenu = false;
+    tapTime    = 0;
+    }
   if(const auto camera = Gothic::inst().camera())
     camera->setElevationLock(!strafe);
 
@@ -330,6 +332,17 @@ void TouchInput::tick(uint64_t dt) {
     ++i;
     }
 
+  if(tapTime!=0 && now-tapTime>=300) {
+    tapTime = 0;
+    if(!actionButton) {
+      Touch t;
+      t.control  = Control::Action;
+      t.released = true;
+      touches.push_back(t);
+      onPressed(t.control);
+      }
+    }
+
   setMove(m==Mode::Game ? stickDirection() : KeyCodec::Idle);
   if(m==Mode::Game && isStickTurning())
     turn(dt);
@@ -351,6 +364,24 @@ void TouchInput::sendMenuKey(Event::KeyType key) {
   if(rootMenu.isActive())
     sendKey(rootMenu,key); else
     sendKey(dialogs,key);
+  }
+
+bool TouchInput::isDoubleTapEnabled() const {
+  // Quick attacks with a drawn weapon must not turn into jumps
+  return doubleTapJump && (actionButton || weaponState()==WeaponState::NoWeapon);
+  }
+
+void TouchInput::onTap(Touch& t) {
+  if(isDoubleTapEnabled() && tapTime==0) {
+    tapTime = Application::tickCount();
+    return;
+    }
+  if(tapTime==0 && actionButton)
+    return;
+  t.control = tapTime!=0 ? Control::Jump : Control::Action;
+  t.ticked  = false;
+  tapTime   = 0;
+  onPressed(t.control);
   }
 
 void TouchInput::onPressed(Control c) {
@@ -551,11 +582,8 @@ void TouchInput::mouseUpEvent(MouseEvent& e) {
     t.id       = -1;
     t.pos      = e.pos();
     t.released = true;
-    if(t.control==Control::Look && !t.moved && !actionButton && mode()==Mode::Game && Application::tickCount()-t.time<300) {
-      t.control = Control::Action;
-      t.ticked  = false;
-      onPressed(t.control);
-      }
+    if(t.control==Control::Look && !t.moved && mode()==Mode::Game && Application::tickCount()-t.time<300)
+      onTap(t);
     return;
     }
   }
@@ -778,6 +806,7 @@ void TouchInput::loadSettings() {
   fixedStick    = Gothic::settingsGetI("TOUCH","fixedStick")!=0;
   strafe        = Gothic::settingsGetI("TOUCH","strafe")!=0;
   actionButton  = Gothic::settingsGetI("TOUCH","actionButton")!=0;
+  doubleTapJump = Gothic::settingsGetI("TOUCH","doubleTapJump")!=0;
   if(Gothic::settingsGetI("TOUCH","showFps")!=0)
     Gothic::inst().setFRate(true);
 
@@ -804,6 +833,7 @@ void TouchInput::saveSettings() {
   storeSetting("fixedStick",   string_frm(int(fixedStick)));
   storeSetting("strafe",       string_frm(int(strafe)));
   storeSetting("actionButton", string_frm(int(actionButton)));
+  storeSetting("doubleTapJump",string_frm(int(doubleTapJump)));
   storeSetting("showFps",      string_frm(int(Gothic::inst().doFrate())));
   for(size_t i=0; i<size_t(Control::Last); ++i) {
     const auto  name  = std::string_view(controlName(Control(i)));
@@ -823,6 +853,7 @@ void TouchInput::openEditor() {
   touches.clear();
   move       = KeyCodec::Idle;
   weaponMenu = false;
+  tapTime    = 0;
   editing    = true;
   panel      = true;
   dialogPage = false;
@@ -844,6 +875,7 @@ void TouchInput::openConfirm() {
   touches.clear();
   move        = KeyCodec::Idle;
   weaponMenu  = false;
+  tapTime     = 0;
   confirmLoad = true;
   update();
   }
@@ -976,6 +1008,7 @@ void TouchInput::pressPanel(const Point& pos) {
   fixedStick    = false;
   strafe        = false;
   actionButton  = false;
+  doubleTapJump = false;
   if(selected==Control::Action)
     selected = Control::Stick;
   }
@@ -1014,6 +1047,9 @@ void TouchInput::changeOption(Option o, int step) {
       actionButton = !actionButton;
       if(!actionButton && selected==Control::Action)
         selected = Control::Stick;
+      break;
+    case Option::DoubleTap:
+      doubleTapJump = !doubleTapJump;
       break;
     case Option::FrameLimit: {
       const int values[] = {30,60,0};
@@ -1167,6 +1203,10 @@ void TouchInput::paintOption(Painter& p, Option o) const {
     case Option::ActionButton:
       name  = "Action, attack";
       value = string_frm<64>(actionButton ? "Button" : "Tap screen");
+      break;
+    case Option::DoubleTap:
+      name  = "Double tap jump";
+      value = onOff(doubleTapJump);
       break;
     case Option::FrameLimit: {
       const int limit = Gothic::settingsGetI("ENGINE","zMaxFps");
