@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenGothic</string>
+    <string name="play">Play</string>
+    <string name="add_game">Add game</string>
+    <string name="more">More options for %1$s</string>
+    <string name="edit">Edit</string>
+    <string name="delete">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="no_games">No games yet. Tap Add game and choose the folder of a Gothic installation. It must contain Data, _work and System.\n\nThe files are copied into the app, and your folder is not changed. Add another copy for each mod or version you want to start separately.</string>
+    <string name="original_game">Original game</string>
+    <string name="missing_files">The game files are missing. Delete this entry and add the game again.</string>
+    <string name="name">Name</string>
+    <string name="start_with">Start with</string>
+    <string name="delete_title">Delete %1$s?</string>
+    <string name="delete_message">This deletes the copied game files, all savegames and the settings of this game from the app.</string>
+    <string name="reading_folder">Reading folder…</string>
+    <string name="copying">Copying game files: %1$d%%. Keep the app open.</string>
+    <string name="wrong_folder">This is not a complete Gothic folder. Choose the folder that contains Data, _work and System.</string>
+    <string name="no_space">Not enough free storage. The game files need %1$s.</string>
+    <string name="no_storage">The app storage is not available.</string>
+    <string name="no_picker">This device has no file picker.</string>
+    <string name="copy_failed">Copying the game files failed: %1$s</string>
+    <string name="save_failed">Saving the changes failed.</string>
+</resources>

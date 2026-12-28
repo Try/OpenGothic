@@ -1,6 +1,6 @@
 # Android
 
-An ARM64 NativeActivity APK using Tempest's Android backend and generated Gradle project. This is the basic platform integration; gameplay touch controls, controller input and game-file importing are not included yet. Android window destruction closes the application, including when backgrounding or locking destroys its surface.
+An ARM64 NativeActivity APK using Tempest's Android backend and generated Gradle project. Gameplay touch controls and controller input are not included yet.
 
 Menus support direct touch input: tap entries to select them, tap choices to step through them, and drag sliders to adjust them. The UI scales to the device density and fits within the screen. Journal dialogs and text entry are not included yet.
 
@@ -19,16 +19,18 @@ APK: `build/android/OpenGothic-apk/build/outputs/apk/release/OpenGothic-apk-rele
 
 ## Install and game files
 
-Use a legally owned Gothic II: Night of the Raven installation. No game files are included in the APK. Copy the installation root, not only its `Data` directory: `Data`, `_work` and `System` must be directly inside `Gothic2`.
+Use a legally owned Gothic II: Night of the Raven installation. No game files are included in the APK. Copy the installation folder to the device, for example to `Download` over USB. In the app, tap `Add game` and select the folder that directly contains `Data`, `_work` and `System`. The app copies these three folders into its own storage, so the original can be deleted afterwards.
+
+Several games can be added, for example the original game and a modded copy. Each entry has its own files, saves and settings. `Edit` in the menu of an entry changes its name and selects the mod `.ini` from `System` to start with. `Delete` removes the entry with its files and saves.
 
 ```sh
 adb install -r build/android/OpenGothic-apk/build/outputs/apk/release/OpenGothic-apk-release.apk
-adb shell mkdir -p /sdcard/Android/data/org.opengothic.app/files/Gothic2
-adb push "/path/to/Gothic II/." /sdcard/Android/data/org.opengothic.app/files/Gothic2/
-adb shell am start -n org.opengothic.app/android.app.NativeActivity
+adb shell am start -n org.opengothic.app/.MainActivity
 adb logcat -s app AndroidRuntime DEBUG
 ```
 
-Game files use app-specific external storage, without storage permissions. Logs, saves and writable settings use the app's internal files directory. Uninstalling removes both directories. Ray tracing and mesh shading are disabled for this initial Android build.
+Game files use app-specific external storage, without storage permissions. Logs, saves and writable settings are kept per game in the app's internal files directory. Uninstalling removes both directories. Ray tracing and mesh shading are disabled for this initial Android build.
 
-With a debug APK, read the file log using `adb shell run-as org.opengothic.app cat files/log.txt`.
+The game runs in its own process, so the start screen survives a crash.
+
+With a debug APK, read the file log using `adb shell run-as org.opengothic.app cat files/games/<id>/log.txt`, where `<id>` is the folder of the game.

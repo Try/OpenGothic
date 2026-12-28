@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OpenGothic" parent="Theme.Material3Expressive.DynamicColors.DayNight.NoActionBar" />
+    <style name="Theme.OpenGothic.Game" parent="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+</resources>
