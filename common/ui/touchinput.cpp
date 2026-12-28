@@ -4,6 +4,7 @@
 #include <Tempest/Painter>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <initializer_list>
 
 #include "game/playercontrol.h"
@@ -14,6 +15,7 @@
 #include "ui/videowidget.h"
 #include "utils/fileutil.h"
 #include "utils/gthfont.h"
+#include "utils/string_frm.h"
 #include "world/objects/item.h"
 #include "world/objects/npc.h"
 #include "world/world.h"
@@ -58,6 +60,16 @@ static bool isMelee(WeaponState ws) {
   return ws==WeaponState::Fist || ws==WeaponState::W1H || ws==WeaponState::W2H;
   }
 
+static void storeSetting(std::string_view name, std::string_view value) {
+  if(Gothic::settingsGetS("TOUCH",name)!=value)
+    Gothic::settingsSetS("TOUCH",name,value);
+  }
+
+static int loadPercent(std::string_view name, int min, int max) {
+  const int value = Gothic::settingsGetI("TOUCH",name);
+  return value==0 ? 100 : std::clamp(value,min,max);
+  }
+
 static bool hasQuickSave() {
   return FileUtil::exists(u"save_slot_0.sav");
   }
@@ -70,11 +82,14 @@ static WeaponState weaponState() {
 TouchInput::TouchInput(PlayerControl& ctrl, DialogMenu& dialogs, InventoryMenu& inventory, DocumentMenu& document,
                        MenuRoot& rootMenu, VideoWidget& video)
   : ctrl(ctrl), dialogs(dialogs), inventory(inventory), document(document), rootMenu(rootMenu), video(video) {
+  loadSettings();
   }
 
 TouchInput::Mode TouchInput::mode() const {
   if(confirmLoad)
     return Mode::ConfirmLoad;
+  if(editing)
+    return Mode::Editor;
   if(video.isActive())
     return Mode::Video;
   if(rootMenu.isActive())
@@ -92,8 +107,12 @@ TouchInput::Mode TouchInput::mode() const {
   }
 
 bool TouchInput::isVisible(Control c, Mode m) const {
+  if(!layout[size_t(c)].shown)
+    return false;
   const auto ws = weaponState();
   switch(c) {
+    case Control::Action:
+      return m==Mode::Game && actionButton;
     case Control::QuickLoad:
       return (m==Mode::Game || m==Mode::Menu) && hasQuickSave();
     case Control::Jump:
@@ -101,6 +120,7 @@ bool TouchInput::isVisible(Control c, Mode m) const {
     case Control::Menu:
     case Control::Inventory:
     case Control::QuickSave:
+    case Control::Settings:
       return m==Mode::Game;
     case Control::Sneak:
       return m==Mode::Game && ws==WeaponState::NoWeapon;
@@ -118,7 +138,6 @@ bool TouchInput::isVisible(Control c, Mode m) const {
     case Control::Select:
       return m==Mode::Menu || (m==Mode::Dialog && dialogs.isChoiceMenuActive());
     case Control::None:
-    case Control::Action:
     case Control::Stick:
     case Control::Look:
     case Control::Last:
@@ -135,11 +154,24 @@ TouchInput::Control TouchInput::controlAt(const Point& pos, Mode m) const {
     }
   if(m!=Mode::Game)
     return Control::None;
-  return pos.x<w()*2/5 ? Control::Stick : Control::Look;
+  const auto center = stickCenter();
+  const bool stick  = center.x<w()/2 ? pos.x<w()*2/5 : pos.x>w()*3/5;
+  return stick ? Control::Stick : Control::Look;
   }
 
 Rect TouchInput::controlRect(Control c) const {
-  const float scale  = Gothic::interfaceScale(this);
+  // Skip and Down are never visible together and share one place
+  const auto& place = layout[size_t(c==Control::Skip ? Control::Down : c)];
+  const auto  r     = defaultRect(c);
+  const int   size  = r.w*place.size/100;
+  const int   x     = place.x<0 ? r.x+r.w/2 : w()*place.x/1000;
+  const int   y     = place.y<0 ? r.y+r.h/2 : h()*place.y/1000;
+  return Rect(std::clamp(x-size/2,0,std::max(0,w()-size)),
+              std::clamp(y-size/2,0,std::max(0,h()-size)),size,size);
+  }
+
+Rect TouchInput::defaultRect(Control c) const {
+  const float scale  = Gothic::interfaceScale(this)*float(sizeAll)/100.f;
   const int   size   = int(72*scale);
   const int   small  = int(52*scale);
   const int   padd   = int(12*scale);
@@ -152,6 +184,7 @@ Rect TouchInput::controlRect(Control c) const {
     };
 
   switch(c) {
+    case Control::Action:
     case Control::Skip:
     case Control::Down:
       return cell(0,0);
@@ -177,10 +210,11 @@ Rect TouchInput::controlRect(Control c) const {
       return Rect(right-3*small-2*padd,top,small,small);
     case Control::QuickLoad:
       return Rect(right-4*small-3*padd,top,small,small);
+    case Control::Settings:
+      return Rect(right-5*small-4*padd,top,small,small);
     case Control::Close:
       return Rect(inventory.isActive() ? (w()-small)/2 : right-small,top,small,small);
     case Control::None:
-    case Control::Action:
     case Control::Stick:
     case Control::Look:
     case Control::Last:
@@ -190,14 +224,18 @@ Rect TouchInput::controlRect(Control c) const {
   }
 
 int TouchInput::stickRadius() const {
-  return std::max(1,int(70*Gothic::interfaceScale(this)));
+  const float scale = Gothic::interfaceScale(this)*float(sizeAll)/100.f;
+  return std::max(1,int(70*scale)*layout[size_t(Control::Stick)].size/100);
   }
 
 Point TouchInput::stickCenter() const {
   const float scale = Gothic::interfaceScale(this);
+  const auto& place = layout[size_t(Control::Stick)];
   const int   padd  = int(24*scale);
   const int   r     = stickRadius();
-  return Point(std::max(padd,margins().left)+r,h()-std::max(padd,margins().bottom)-int(32*scale)-r);
+  const int   x     = place.x<0 ? std::max(padd,margins().left)+r : w()*place.x/1000;
+  const int   y     = place.y<0 ? h()-std::max(padd,margins().bottom)-int(32*scale)-r : h()*place.y/1000;
+  return Point(std::clamp(x,r,std::max(r,w()-r)),std::clamp(y,r,std::max(r,h()-r)));
   }
 
 PointF TouchInput::stickOffset() const {
@@ -214,7 +252,7 @@ PointF TouchInput::stickOffset() const {
 bool TouchInput::isStickTurning() const {
   // Picking locks and leaving objects needs the direction keys
   const auto pl = Gothic::inst().player();
-  return pl!=nullptr && pl->interactive()==nullptr;
+  return !strafe && pl!=nullptr && pl->interactive()==nullptr;
   }
 
 KeyCodec::Action TouchInput::stickDirection() const {
@@ -243,7 +281,7 @@ void TouchInput::turn(uint64_t dt) {
   if(std::abs(x)<=dead || pl==nullptr || !pl->isAiQueueEmpty())
     return;
   const float k     = std::min(1.f,(std::abs(x)-dead)/(1.f-dead));
-  const float speed = 160.f*k*k;
+  const float speed = 160.f*k*k*float(sensitivity)/100.f;
   ctrl.onRotateMouse((x>0 ? -speed : speed)*float(dt)/1000.f,0.f);
   }
 
@@ -268,7 +306,7 @@ void TouchInput::tick(uint64_t dt) {
   if(m!=Mode::Game)
     weaponMenu = false;
   if(const auto camera = Gothic::inst().camera())
-    camera->setElevationLock(true);
+    camera->setElevationLock(!strafe);
 
   // Release only after one game tick, otherwise short taps are lost at low frame rates
   for(size_t i=0; i<touches.size();) {
@@ -281,7 +319,7 @@ void TouchInput::tick(uint64_t dt) {
       }
     if(t.control==Control::Weapon && !t.released && m==Mode::Game && now-t.time>=400)
       weaponMenu = !weaponChoices().empty();
-    if(t.control==Control::Look && !t.moved && !t.released && m==Mode::Game && now-t.time>=200) {
+    if(t.control==Control::Look && !t.moved && !t.released && !actionButton && m==Mode::Game && now-t.time>=200) {
       const auto ws = weaponState();
       if(ws==WeaponState::Bow || ws==WeaponState::CBow || ws==WeaponState::Mage) {
         t.control = Control::Action;
@@ -335,6 +373,9 @@ void TouchInput::onPressed(Control c) {
       break;
     case Control::QuickLoad:
       openConfirm();
+      break;
+    case Control::Settings:
+      openEditor();
       break;
     case Control::Close:
       if(inventory.isActive())
@@ -424,6 +465,10 @@ KeyCodec::Action TouchInput::weaponAt(const Point& pos) const {
 
 void TouchInput::mouseDownEvent(MouseEvent& e) {
   const auto m = mode();
+  if(m==Mode::Editor) {
+    editorDown(e);
+    return;
+    }
   if(m==Mode::ConfirmLoad) {
     if(confirmButton(true).contains(e.pos())) {
       closeConfirm();
@@ -455,11 +500,18 @@ void TouchInput::mouseDownEvent(MouseEvent& e) {
       e.ignore();
     return;
     }
+  if(t.control==Control::Stick && fixedStick)
+    t.origin = stickCenter();
   touches.push_back(t);
   onPressed(t.control);
   }
 
 void TouchInput::mouseDragEvent(MouseEvent& e) {
+  if(editing) {
+    editorDrag(e);
+    return;
+    }
+
   for(auto& t:touches) {
     if(t.id!=e.mouseID)
       continue;
@@ -468,13 +520,13 @@ void TouchInput::mouseDragEvent(MouseEvent& e) {
     const auto offset = t.pos-t.origin;
     t.moved |= std::max(std::abs(offset.x),std::abs(offset.y))>int(10*Gothic::interfaceScale(this));
     if(t.control==Control::Look && mode()==Mode::Game) {
-      const float k = 1.5f;
+      const float k = 1.5f*float(sensitivity)/100.f;
       lookRest += PointF(float(dp.x)*k,float(dp.y)*k);
       const auto  d = Point(int(lookRest.x),int(lookRest.y));
       lookRest -= PointF(float(d.x),float(d.y));
       onLook(d);
       }
-    if(t.control==Control::Stick) {
+    if(t.control==Control::Stick && !fixedStick) {
       const auto  d   = t.pos-t.origin;
       const float len = std::sqrt(float(d.x)*float(d.x)+float(d.y)*float(d.y));
       const float k   = 1.f-float(stickRadius())/std::max(len,1.f);
@@ -486,13 +538,20 @@ void TouchInput::mouseDragEvent(MouseEvent& e) {
   }
 
 void TouchInput::mouseUpEvent(MouseEvent& e) {
+  if(editing) {
+    if(e.mouseID==dragId)
+      dragId = -1;
+    update();
+    return;
+    }
+
   for(auto& t:touches) {
     if(t.id!=e.mouseID)
       continue;
     t.id       = -1;
     t.pos      = e.pos();
     t.released = true;
-    if(t.control==Control::Look && !t.moved && mode()==Mode::Game && Application::tickCount()-t.time<300) {
+    if(t.control==Control::Look && !t.moved && !actionButton && mode()==Mode::Game && Application::tickCount()-t.time<300) {
       t.control = Control::Action;
       t.ticked  = false;
       onPressed(t.control);
@@ -507,6 +566,10 @@ void TouchInput::paintEvent(PaintEvent& e) {
     return;
 
   Painter p(e);
+  if(m==Mode::Editor) {
+    paintEditor(p);
+    return;
+    }
   if(m==Mode::ConfirmLoad) {
     paintConfirm(p);
     return;
@@ -530,12 +593,18 @@ void TouchInput::paintStick(Painter& p) const {
       continue;
     center = t.origin;
     knob   = t.pos;
+    if(fixedStick) {
+      const auto  d   = knob-center;
+      const float len = std::sqrt(float(d.x)*float(d.x)+float(d.y)*float(d.y));
+      const float k   = std::min(1.f,float(radius)/std::max(len,1.f));
+      knob = center+Point(int(float(d.x)*k),int(float(d.y)*k));
+      }
     break;
     }
 
-  p.setBrush(Color(0,0,0, 0.3f));
+  p.setBrush(color(0,0,0, 0.3f));
   drawCircle(p,center,float(radius));
-  p.setBrush(Color(1,1,1, 0.4f));
+  p.setBrush(color(1,1,1, 0.4f));
   drawCircle(p,knob,float(radius)*0.4f);
   }
 
@@ -543,14 +612,17 @@ void TouchInput::paintControl(Painter& p, Control c) const {
   const Rect  r       = controlRect(c);
   const Point center  = Point(r.x+r.w/2,r.y+r.h/2);
   const float s       = float(r.w)*0.25f;
-  const bool  armed   = weaponState()!=WeaponState::NoWeapon && c==Control::Weapon;
+  const bool  armed   = weaponState()!=WeaponState::NoWeapon && (c==Control::Action || c==Control::Weapon);
   const bool  pressed = std::any_of(touches.begin(),touches.end(),[c](const Touch& t) { return t.control==c; });
 
-  p.setBrush(Color(armed ? 0.5f : 0.f,0,0, pressed ? 0.7f : 0.4f));
+  p.setBrush(color(armed ? 0.5f : 0.f,0,0, pressed ? 0.7f : 0.4f));
   drawCircle(p,center,float(r.w)*0.5f);
 
-  p.setBrush(Color(1,1,1, 0.8f));
+  p.setBrush(color(1,1,1, 0.8f));
   switch(c) {
+    case Control::Action:
+      drawCircle(p,center,s*0.7f);
+      break;
     case Control::Jump:
       drawPolygon(p,center,s,{{-1.f,0.2f},{0.f,-0.8f},{1.f,0.2f}});
       drawPolygon(p,center,s,{{-1.f,0.5f},{1.f,0.5f},{1.f,0.8f},{-1.f,0.8f}});
@@ -587,18 +659,30 @@ void TouchInput::paintControl(Painter& p, Control c) const {
       break;
     case Control::QuickSave:
       drawPolygon(p,center,s,{{-0.9f,-0.9f},{0.5f,-0.9f},{0.9f,-0.5f},{0.9f,0.9f},{-0.9f,0.9f}});
-      p.setBrush(Color(0,0,0, 0.8f));
+      p.setBrush(color(0,0,0, 0.8f));
       drawPolygon(p,center,s,{{-0.5f,-0.9f},{0.3f,-0.9f},{0.3f,-0.3f},{-0.5f,-0.3f}});
       drawPolygon(p,center,s,{{-0.6f,0.1f},{0.6f,0.1f},{0.6f,0.7f},{-0.6f,0.7f}});
       break;
     case Control::QuickLoad:
       drawPolygon(p,center,s,{{-0.9f,-0.9f},{0.5f,-0.9f},{0.9f,-0.5f},{0.9f,0.9f},{-0.9f,0.9f}});
-      p.setBrush(Color(0,0,0, 0.8f));
+      p.setBrush(color(0,0,0, 0.8f));
       drawPolygon(p,center,s,{{-0.4f,-0.6f},{0.6f,0.f},{-0.4f,0.6f}});
       break;
     case Control::Select:
       drawPolygon(p,center,s,{{-1.f,0.1f},{-0.7f,-0.2f},{-0.2f,0.3f},{-0.2f,0.9f}});
       drawPolygon(p,center,s,{{-0.2f,0.9f},{-0.2f,0.3f},{0.8f,-0.7f},{1.1f,-0.4f}});
+      break;
+    case Control::Settings:
+      for(int i=0; i<4; ++i) {
+        const float a  = float(i)*float(M_PI)/4.f;
+        const float dx = std::cos(a);
+        const float dy = std::sin(a);
+        drawPolygon(p,center,s,{{ dx+dy*0.2f, dy-dx*0.2f},{ dx-dy*0.2f, dy+dx*0.2f},
+                                {-dx-dy*0.2f,-dy+dx*0.2f},{-dx+dy*0.2f,-dy-dx*0.2f}});
+        }
+      drawCircle(p,center,s*0.7f);
+      p.setBrush(color(0,0,0, 0.8f));
+      drawCircle(p,center,s*0.3f);
       break;
     case Control::Close:
       drawPolygon(p,center,s,{{-0.9f,-0.7f},{-0.7f,-0.9f},{0.9f,0.7f},{0.7f,0.9f}});
@@ -631,6 +715,129 @@ void TouchInput::paintWeaponMenu(Painter& p) const {
     }
   }
 
+Color TouchInput::color(float r, float g, float b, float a) const {
+  return Color(r,g,b,std::min(1.f,a*float(opacity)/100.f));
+  }
+
+const char* TouchInput::controlName(Control c) {
+  switch(c) {
+    case Control::Stick:     return "Stick";
+    case Control::Action:    return "Action";
+    case Control::Jump:      return "Jump";
+    case Control::Sneak:     return "Sneak";
+    case Control::Weapon:    return "Weapon";
+    case Control::SwingL:    return "SwingLeft";
+    case Control::SwingR:    return "SwingRight";
+    case Control::Parade:    return "Parade";
+    case Control::Menu:      return "Menu";
+    case Control::Inventory: return "Inventory";
+    case Control::QuickSave: return "QuickSave";
+    case Control::QuickLoad: return "QuickLoad";
+    case Control::Settings:  return "Settings";
+    case Control::Close:     return "Close";
+    case Control::Up:        return "Up";
+    case Control::Down:      return "Down";
+    case Control::Select:    return "Select";
+    case Control::None:
+    case Control::Look:
+    case Control::Skip:
+    case Control::Last:
+      break;
+    }
+  return "";
+  }
+
+bool TouchInput::canHide(Control c) {
+  switch(c) {
+    case Control::Action:
+    case Control::Jump:
+    case Control::Sneak:
+    case Control::Weapon:
+    case Control::SwingL:
+    case Control::SwingR:
+    case Control::Parade:
+    case Control::Menu:
+    case Control::Inventory:
+    case Control::QuickSave:
+    case Control::QuickLoad:
+      return true;
+    default:
+      return false;
+    }
+  }
+
+void TouchInput::showQuickSave(bool show) {
+  layout[size_t(Control::QuickSave)].shown = show;
+  layout[size_t(Control::QuickLoad)].shown = show;
+  }
+
+void TouchInput::loadSettings() {
+  sizeAll       = loadPercent("size",50,160);
+  opacity       = loadPercent("opacity",20,200);
+  sensitivity   = loadPercent("sensitivity",20,400);
+  fixedStick    = Gothic::settingsGetI("TOUCH","fixedStick")!=0;
+  strafe        = Gothic::settingsGetI("TOUCH","strafe")!=0;
+  actionButton  = Gothic::settingsGetI("TOUCH","actionButton")!=0;
+  if(Gothic::settingsGetI("TOUCH","showFps")!=0)
+    Gothic::inst().setFRate(true);
+
+  for(size_t i=0; i<size_t(Control::Last); ++i) {
+    const auto  c     = Control(i);
+    const auto  value = std::string(Gothic::settingsGetS("TOUCH",controlName(c)));
+    int         shown = 1;
+    Placement   place;
+    if(std::sscanf(value.c_str(),"%d %d %d %d",&place.x,&place.y,&place.size,&shown)!=4)
+      continue;
+    place.x     = std::clamp(place.x,-1,1000);
+    place.y     = std::clamp(place.y,-1,1000);
+    place.size  = std::clamp(place.size,50,200);
+    place.shown = shown!=0 || !canHide(c);
+    layout[i]   = place;
+    }
+  showQuickSave(layout[size_t(Control::QuickSave)].shown && layout[size_t(Control::QuickLoad)].shown);
+  }
+
+void TouchInput::saveSettings() {
+  storeSetting("size",         string_frm(sizeAll));
+  storeSetting("opacity",      string_frm(opacity));
+  storeSetting("sensitivity",  string_frm(sensitivity));
+  storeSetting("fixedStick",   string_frm(int(fixedStick)));
+  storeSetting("strafe",       string_frm(int(strafe)));
+  storeSetting("actionButton", string_frm(int(actionButton)));
+  storeSetting("showFps",      string_frm(int(Gothic::inst().doFrate())));
+  for(size_t i=0; i<size_t(Control::Last); ++i) {
+    const auto  name  = std::string_view(controlName(Control(i)));
+    const auto& place = layout[i];
+    if(name.empty())
+      continue;
+    if(place.x<0 && place.y<0 && place.size==100 && place.shown)
+      storeSetting(name,""); else
+      storeSetting(name,string_frm(place.x," ",place.y," ",place.size," ",int(place.shown)));
+    }
+  Gothic::flushSettings();
+  }
+
+void TouchInput::openEditor() {
+  Gothic::inst().pushPause();
+  ctrl.clearInput();
+  touches.clear();
+  move       = KeyCodec::Idle;
+  weaponMenu = false;
+  editing    = true;
+  panel      = true;
+  dialogPage = false;
+  selected   = Control::Stick;
+  dragId     = -1;
+  update();
+  }
+
+void TouchInput::closeEditor() {
+  saveSettings();
+  editing = false;
+  Gothic::inst().popPause();
+  update();
+  }
+
 void TouchInput::openConfirm() {
   Gothic::inst().pushPause();
   ctrl.clearInput();
@@ -652,8 +859,216 @@ void TouchInput::keyDownEvent(KeyEvent& e) {
     e.ignore();
     return;
     }
-  if(e.key==Event::K_ESCAPE)
-    closeConfirm();
+  if(e.key!=Event::K_ESCAPE)
+    return;
+  if(confirmLoad)
+    closeConfirm(); else
+    closeEditor();
+  }
+
+bool TouchInput::isEditable(Control c) const {
+  if(c==Control::Up || c==Control::Down || c==Control::Select || c==Control::Close)
+    return dialogPage;
+  if(c==Control::Action && !actionButton)
+    return false;
+  return !dialogPage && *controlName(c)!='\0';
+  }
+
+TouchInput::Control TouchInput::editableAt(const Point& pos) const {
+  for(uint8_t i=0; i<uint8_t(Control::Last); ++i) {
+    const auto c = Control(i);
+    if(c!=Control::Stick && isEditable(c) && controlRect(c).contains(pos))
+      return c;
+    }
+  const auto d = pos-stickCenter();
+  const int  r = stickRadius();
+  return isEditable(Control::Stick) && d.x*d.x+d.y*d.y<r*r ? Control::Stick : Control::None;
+  }
+
+void TouchInput::editorDown(MouseEvent& e) {
+  if(dragId!=-1)
+    return;
+  update();
+  if(panel && panelRect().contains(e.pos())) {
+    pressPanel(e.pos());
+    return;
+    }
+
+  const auto c = editableAt(e.pos());
+  if(c==Control::None) {
+    panel = !panel;
+    return;
+    }
+  const Rect r      = controlRect(c);
+  const auto center = c==Control::Stick ? stickCenter() : Point(r.x+r.w/2,r.y+r.h/2);
+  selected   = c;
+  dragId     = e.mouseID;
+  dragMoved  = false;
+  dragStart  = e.pos();
+  dragOffset = center-e.pos();
+  }
+
+void TouchInput::editorDrag(MouseEvent& e) {
+  if(e.mouseID!=dragId || w()<=0 || h()<=0)
+    return;
+  const auto d         = e.pos()-dragStart;
+  const int  threshold = int(8*Gothic::interfaceScale(this));
+  dragMoved |= std::max(std::abs(d.x),std::abs(d.y))>threshold;
+  if(!dragMoved)
+    return;
+  const auto pos   = e.pos()+dragOffset;
+  auto&      place = layout[size_t(selected)];
+  place.x = std::clamp(pos.x*1000/w(),0,1000);
+  place.y = std::clamp(pos.y*1000/h(),0,1000);
+  update();
+  }
+
+Rect TouchInput::panelRect() const {
+  const float scale = Gothic::interfaceScale(this);
+  const int   rows  = int(Option::Sensitivity)+2;
+  const int   pw    = int(790*scale);
+  const int   ph    = rows*int(52*scale);
+  return Rect((w()-pw)/2,(h()-ph)/2,pw,ph);
+  }
+
+Rect TouchInput::optionRect(Option o) const {
+  const Rect r      = panelRect();
+  const int  perCol = int(Option::Sensitivity);
+  const int  rowH   = r.h/(perCol+2);
+  return Rect(r.x+(int(o)/perCol)*r.w/2,r.y+(1+int(o)%perCol)*rowH,r.w/2,rowH);
+  }
+
+Rect TouchInput::panelButton(bool done) const {
+  const Rect r    = panelRect();
+  const int  rowH = r.h/(int(Option::Sensitivity)+2);
+  const int  padd = rowH/12;
+  return Rect(r.x+(done ? r.w/2 : 0)+padd,r.y+r.h-rowH+padd,r.w/2-2*padd,rowH-2*padd);
+  }
+
+bool TouchInput::isToggle(Option o) {
+  return o!=Option::Size && o!=Option::SizeAll && o!=Option::Opacity && o!=Option::Sensitivity && o!=Option::FrameLimit;
+  }
+
+void TouchInput::pressPanel(const Point& pos) {
+  for(uint8_t i=0; i<uint8_t(Option::Last); ++i) {
+    const auto o = Option(i);
+    const Rect r = optionRect(o);
+    if(!r.contains(pos))
+      continue;
+    if(pos.x>=(isToggle(o) ? r.x+r.w/2 : r.x+r.w-r.h))
+      changeOption(o,1);
+    else if(pos.x>=r.x+r.w/2 && pos.x<r.x+r.w/2+r.h)
+      changeOption(o,-1);
+    return;
+    }
+
+  if(panelButton(true).contains(pos)) {
+    closeEditor();
+    return;
+    }
+  if(!panelButton(false).contains(pos))
+    return;
+  for(auto& i:layout)
+    i = Placement();
+  sizeAll       = 100;
+  opacity       = 100;
+  sensitivity   = 100;
+  fixedStick    = false;
+  strafe        = false;
+  actionButton  = false;
+  if(selected==Control::Action)
+    selected = Control::Stick;
+  }
+
+void TouchInput::changeOption(Option o, int step) {
+  auto& place = layout[size_t(selected)];
+  switch(o) {
+    case Option::Size:
+      place.size = std::clamp(place.size+step*10,50,200);
+      break;
+    case Option::Shown:
+      if(selected==Control::QuickSave || selected==Control::QuickLoad)
+        showQuickSave(!place.shown);
+      else if(canHide(selected))
+        place.shown = !place.shown;
+      break;
+    case Option::SizeAll:
+      sizeAll = std::clamp(sizeAll+step*10,50,160);
+      break;
+    case Option::Opacity:
+      opacity = std::clamp(opacity+step*10,20,200);
+      break;
+    case Option::Sensitivity:
+      sensitivity = std::clamp(sensitivity+step*10,20,400);
+      break;
+    case Option::InvertLook:
+      Gothic::settingsSetI("GAME","camLookaroundInverse",Gothic::settingsGetI("GAME","camLookaroundInverse")==0);
+      break;
+    case Option::StickTurn:
+      strafe = !strafe;
+      break;
+    case Option::StickPlace:
+      fixedStick = !fixedStick;
+      break;
+    case Option::ActionButton:
+      actionButton = !actionButton;
+      if(!actionButton && selected==Control::Action)
+        selected = Control::Stick;
+      break;
+    case Option::FrameLimit: {
+      const int values[] = {30,60,0};
+      const int current  = Gothic::settingsGetI("ENGINE","zMaxFps");
+      const int count    = int(std::size(values));
+      const int id       = int(std::find(std::begin(values),std::end(values),current)-std::begin(values));
+      const int next     = id==count ? 0 : (id+step+count)%count;
+      Gothic::settingsSetI("ENGINE","zMaxFps",values[next]);
+      break;
+      }
+    case Option::ShowFps:
+      Gothic::inst().setFRate(!Gothic::inst().doFrate());
+      break;
+    case Option::QuickSave:
+      showQuickSave(!layout[size_t(Control::QuickSave)].shown);
+      break;
+    case Option::Page:
+      dialogPage = !dialogPage;
+      selected   = dialogPage ? Control::Down : Control::Stick;
+      break;
+    case Option::Last:
+      break;
+    }
+  }
+
+void TouchInput::paintEditor(Painter& p) const {
+  for(uint8_t i=0; i<uint8_t(Control::Last); ++i) {
+    const auto c = Control(i);
+    if(!isEditable(c))
+      continue;
+    const Rect r      = controlRect(c);
+    const auto center = c==Control::Stick ? stickCenter() : Point(r.x+r.w/2,r.y+r.h/2);
+    const int  radius = c==Control::Stick ? stickRadius() : r.w/2;
+    if(c==selected) {
+      p.setBrush(Color(1.f,0.8f,0.2f, 0.6f));
+      drawCircle(p,center,float(radius)*1.12f);
+      }
+    if(c==Control::Stick)
+      paintStick(p); else
+      paintControl(p,c);
+    if(!layout[i].shown) {
+      p.setBrush(Color(0.7f,0,0, 0.6f));
+      drawPolygon(p,center,float(radius),{{-0.8f,-0.6f},{-0.6f,-0.8f},{0.8f,0.6f},{0.6f,0.8f}});
+      }
+    }
+
+  if(dragId!=-1 && dragMoved)
+    return;
+  if(panel) {
+    paintPanel(p);
+    return;
+    }
+  const auto& fnt  = Resources::font(Gothic::interfaceScale(this));
+  const auto  hint = std::string_view("Drag to move. Tap a free area for the menu.");
+  fnt.drawText(p,(w()-fnt.textSize(hint).w)/2,h()/2,hint);
   }
 
 void TouchInput::paintText(Painter& p, const Rect& r, std::string_view text) const {
@@ -688,4 +1103,103 @@ void TouchInput::paintConfirm(Painter& p) const {
   paintText(p,Rect(r.x,r.y+r.h/4,r.w,r.h/3),"Unsaved progress is lost.");
   paintButton(p,confirmButton(false),"Cancel");
   paintButton(p,confirmButton(true), "Load");
+  }
+
+void TouchInput::paintPanel(Painter& p) const {
+  const Rect r = panelRect();
+  p.setBrush(Color(0,0,0, 0.75f));
+  p.drawRect(r);
+  paintText(p,Rect(r.x,r.y,r.w,optionRect(Option::Size).h),string_frm("Selected: ",controlName(selected)));
+  for(uint8_t i=0; i<uint8_t(Option::Last); ++i)
+    paintOption(p,Option(i));
+  paintButton(p,panelButton(false),"Reset");
+  paintButton(p,panelButton(true), "Done");
+  }
+
+void TouchInput::paintOption(Painter& p, Option o) const {
+  const auto  percent = [](int v)  { return string_frm<64>(v,"%"); };
+  const auto  onOff   = [](bool v) { return string_frm<64>(v ? "On" : "Off"); };
+  const auto& place   = layout[size_t(selected)];
+
+  std::string_view name;
+  string_frm<64>   value;
+  switch(o) {
+    case Option::Size:
+      name  = "Size";
+      value = percent(place.size);
+      break;
+    case Option::Shown:
+      name  = "Visible";
+      value = canHide(selected) ? onOff(place.shown) : string_frm<64>("Always");
+      break;
+    case Option::SizeAll:
+      name  = "Size of all";
+      value = percent(sizeAll);
+      break;
+    case Option::Opacity:
+      name  = "Opacity";
+      value = percent(opacity);
+      break;
+    case Option::Page:
+      name  = "Edit buttons for";
+      value = string_frm<64>(dialogPage ? "Menus" : "Game");
+      break;
+    case Option::QuickSave:
+      name  = "Quick save/load";
+      value = onOff(layout[size_t(Control::QuickSave)].shown);
+      break;
+    case Option::Sensitivity:
+      name  = "Sensitivity";
+      value = percent(sensitivity);
+      break;
+    case Option::InvertLook:
+      name  = "Invert up/down";
+      value = onOff(Gothic::settingsGetI("GAME","camLookaroundInverse")!=0);
+      break;
+    case Option::StickTurn:
+      name  = "Stick left/right";
+      value = string_frm<64>(strafe ? "Sidestep" : "Turn");
+      break;
+    case Option::StickPlace:
+      name  = "Stick position";
+      value = string_frm<64>(fixedStick ? "Fixed" : "At thumb");
+      break;
+    case Option::ActionButton:
+      name  = "Action, attack";
+      value = string_frm<64>(actionButton ? "Button" : "Tap screen");
+      break;
+    case Option::FrameLimit: {
+      const int limit = Gothic::settingsGetI("ENGINE","zMaxFps");
+      name  = "Frame limit";
+      value = limit>0 ? string_frm<64>(limit) : string_frm<64>("Off");
+      break;
+      }
+    case Option::ShowFps:
+      name  = "Frame rate";
+      value = onOff(Gothic::inst().doFrate());
+      break;
+    case Option::Last:
+      break;
+    }
+
+  const Rect  r    = optionRect(o);
+  const Rect  area = Rect(r.x+r.w/2,r.y,r.w/2,r.h);
+  const auto& fnt  = Resources::font(Gothic::interfaceScale(this));
+  const int   padd = r.h/12;
+  fnt.drawText(p,r.x+r.h/3,r.y+(r.h+fnt.pixelSize())/2,name);
+  if(isToggle(o)) {
+    paintButton(p,Rect(area.x+padd,area.y+padd,area.w-2*padd,area.h-2*padd),value);
+    return;
+    }
+
+  const Point minus = Point(area.x+r.h/2,       r.y+r.h/2);
+  const Point plus  = Point(area.x+area.w-r.h/2,r.y+r.h/2);
+  const float s     = float(r.h)*0.2f;
+  p.setBrush(Color(1,1,1, 0.2f));
+  drawCircle(p,minus,float(r.h)*0.42f);
+  drawCircle(p,plus, float(r.h)*0.42f);
+  p.setBrush(Color(1,1,1, 0.9f));
+  drawPolygon(p,minus,s,{{0.6f,-0.9f},{0.6f,0.9f},{-0.8f,0.f}});
+  drawPolygon(p,plus, s,{{-0.6f,-0.9f},{0.8f,0.f},{-0.6f,0.9f}});
+  paintText(p,area,value);
   }

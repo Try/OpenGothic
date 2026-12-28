@@ -36,7 +36,7 @@
         <item quantity="other">%1$d saves for %2$s</item>
     </plurals>
     <string name="import_replace">These existing saves will be replaced:\n%1$s</string>
-    <string name="import_settings">Also replace the settings</string>
+    <string name="import_settings">Also replace the settings and the touch layout</string>
     <string name="import_action">Import</string>
     <string name="replace">Replace</string>
     <string name="import_done">Saves imported.</string>

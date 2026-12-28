@@ -6,16 +6,17 @@ Menus support direct touch input: tap entries to select them, tap choices to ste
 
 ## Touch controls
 
-- Left side: movement stick. Pushing it up or to a side runs forward and steers, pulling it down walks back. In lock picking, push it left and right, or back to stop.
+- Left side: movement stick. Pushing it up or to a side runs forward and steers, pulling it down walks back. The settings can make left and right sidestep instead. In lock picking, push it left and right, or back to stop.
 - Right side: drag to turn and look around.
-- Tap on the right side: talk, take, open and use. With a drawn weapon it attacks; hold still to aim a bow or charge a spell.
+- Tap on the right side: talk, take, open and use. With a drawn weapon it attacks; hold still to aim a bow or charge a spell. The settings can show a button for this instead.
 - Sword: draw or put away the weapon. Hold it to choose between the equipped weapons and spells.
 - Arrows left and right: side attacks, or the next target while aiming. Shield: parade.
-- Jump and sneak are at the bottom right. Game menu, inventory, quick save (floppy disk) and quick load (floppy disk with an arrow) are at the top right. Quick load appears once there is a quick save, also in the main menu, and asks before it loads.
+- Jump and sneak are next to the action button. Game menu, inventory, quick save (floppy disk) and quick load (floppy disk with an arrow) are at the top right. Quick load appears once there is a quick save, also in the main menu, and asks before it loads.
 - Inventory: tap an item to select it, tap it again to use or move it. Hold a selected item to move more of it when trading or looting. Drag to scroll.
 - Menus: buttons move the selection up and down and select, tapping an entry works as well.
 - Savegames get a name with a number and the time in the game, for example `001-Day 3 14:20`. Tapping a used slot shows the new name, a second tap replaces the savegame.
 - Conversations: buttons skip the current line or move the selection up and down. Tapping elsewhere confirms the selected choice.
+- Gear at the top right: settings for the touch controls. Drag the stick and the buttons to move them, tap one to select it, and change its size or hide it. The menu also has the size and opacity of all buttons, look sensitivity, inverted look, a fixed or floating stick, what the stick and a tap do, a frame limit, the frame rate display and a switch for the quick save and quick load buttons. `Menus` shows the buttons for menus, conversations and documents. The settings are stored per game in the `TOUCH` section of `Gothic.ini`.
 
 The Back button works like Escape. The Gothic 2 control scheme is always used, also for Gothic 1.
 
