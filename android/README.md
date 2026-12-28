@@ -4,6 +4,10 @@ An ARM64 NativeActivity APK using Tempest's Android backend and generated Gradle
 
 Menus support direct touch input: tap entries to select them, tap choices to step through them, and drag sliders to adjust them. The UI scales to the device density and fits within the screen. Journal dialogs and text entry are not included yet.
 
+## Touch controls
+
+- Inventory: tap an item to select it, tap it again to use or move it. Hold a selected item to move more of it when trading or looting. Drag to scroll.
+
 ## Build
 
 Install JDK 17, Gradle 8.9, CMake 3.22.1 or newer, Ninja and the Android SDK with SDK 35, build-tools 35.0.0, NDK 27.0.12077973 and SDK CMake 3.22.1. Set `JAVA_HOME`, `ANDROID_HOME` and `VULKAN_SDK`. Put Gradle, Ninja and the host Vulkan SDK's `glslangValidator` on `PATH`. Vulkan headers come from the host SDK; Android links the NDK's Vulkan loader.
