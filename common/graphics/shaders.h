@@ -106,13 +106,13 @@ class Shaders {
     Tempest::RenderPipeline  probeAmbient;
 
     struct {
-      Tempest::ComputePipeline init, requestPoints, votePoints, allocPoints, interpolate;
+      Tempest::ComputePipeline init, reprojectSurfels, allocSurfels, binSurfels, gcSurfels, interpolate;
       Tempest::ComputePipeline request, alloc, freeList, newProbes, clearHash, hash;
       Tempest::ComputePipeline raycast;
       Tempest::ComputePipeline lightingTask, lighting, lightingHq;
 
-      Tempest::ComputePipeline pickPoint, interpolateDbg;
-      Tempest::RenderPipeline  probeDbg, pointDbgLinks, finalGather;
+      Tempest::ComputePipeline pickSurfel, interpolateDbg;
+      Tempest::RenderPipeline  probeDbg, surfelDbgLinks, finalGather;
       } microrendering;
 
     // GI-Surf

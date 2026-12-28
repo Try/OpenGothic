@@ -1,46 +1,31 @@
 #version 450
 
-#extension GL_EXT_control_flow_attributes : enable
-#extension GL_GOOGLE_include_directive    : enable
+#extension GL_GOOGLE_include_directive : enable
 
 #include "microrendering.glsl"
-
-#include "scene.glsl"
 #include "common.glsl"
 
 layout(local_size_x = 64) in;
 
-layout(binding = 1, std430) buffer b1 { PointArrayHeader pointHeader; point points[]; };
-layout(binding = 2, std430) buffer b2 { uint pointHash[]; };
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 1, std430) readonly buffer b1 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
 layout(binding = 4, std430) buffer b4 { uint voteTable[]; };
 layout(binding = 5, std430) readonly buffer b5 { uint hashTable[]; };
 layout(binding = 6, std430) readonly buffer b6 { uint numProbes; probe probes[]; };
 layout(binding = 8, std430) buffer b8 { uint reuseBit[]; };
 
-bool reuseProbe(ivec3 gridPos, const uint h, inout bool refine) {
-  uint probeId = hashTable[h % hashTable.length()];
-  for(int i=0; i<8; ++i) {
-    if(probeId==0)
-      break;
-    probe p = probes[probeId];
-    if(p.pos == gridPos) {
-      atomicOr(reuseBit[probeId / 32u], 1u << (probeId % 32u));
-      if((p.bits & BAD_BIT) != 0u)
-        refine = true;
-      return true;
-      }
-    probeId = p.pNext;
-    }
-  return false;
-  }
+#include "probe_lookup.glsl"
 
-void processProbe(ivec3 gridPos, uint threadId, int lod, uint dirID, inout bool refine) {
-  const uint h = probeGridPosHash(gridPos);
-
-  if(reuseProbe(gridPos, h, refine))
+void processProbe(ivec3 gridPos, uint surfelId, int lod, uint corner, inout bool refine) {
+  const uint id = findProbe(gridPos);
+  if(id != NULL) {
+    atomicOr(reuseBit[id / 32u], 1u << (id % 32u));
+    if((probes[id].bits & BAD_BIT) != 0u)
+      refine = true;
     return;
+    }
 
-  const uint value    = packRequest(threadId, dirID, lod);
+  const uint value    = packRequest(surfelId, corner, lod);
   const uint voteHash = pcg3d(uvec3(gridPos)).x;
   const uint bucket   = voteHash % uint(voteTable.length());
   atomicMax(voteTable[bucket], value);
@@ -60,17 +45,12 @@ bool requestCage(uint id, vec3 pos, int lod) {
 
 void main() {
   const uint id = gl_GlobalInvocationID.x + 1u;
-  if(id > pointHeader.count || id >= points.length())
+  if(id > surfelHeader.count || id >= surfels.length())
     return;
 
-  // Dormant points remain searchable until recycled.
-  const uint h = probeGridPosHash(points[id].pos) % pointHash.length();
-  points[id].pNext = atomicExchange(pointHash[h], id);
-  if(points[id].payload == 0u)
-    return;
-
-  const vec3 pos = vec3(points[id].pos) * probeGridStep;
-  const int lod = int(points[id].connectivity >> 16u);
-  if(requestCage(id, pos, lod) && lod > coreLod)
-    requestCage(id, pos, lod - 1);
+  const int lod = probeGridComputeLodOpt(distance(surfels[id].pos, scene.camPos));
+  const vec3 pos = receiverPosition(surfels[id].pos, surfels[id].normal, lod);
+  const bool bad = requestCage(id, pos, lod);
+  if(lod > coreLod && (bad || surfels[id].refineLod == lod))
+    requestCage(id, receiverPosition(surfels[id].pos, surfels[id].normal, lod - 1), lod - 1);
   }

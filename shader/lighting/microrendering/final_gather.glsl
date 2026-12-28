@@ -1,14 +1,7 @@
 #ifndef MICRORENDERING_FINAL_GATHER_GLSL
 #define MICRORENDERING_FINAL_GATHER_GLSL
 
-uint findPoint(ivec3 gridPos) {
-  // The point hash table has a power-of-two entry count.
-  const uint h = probeGridPosHash(gridPos) & (uint(hashTable.length()) - 1u);
-  uint id = hashTable[h];
-  while(id != NULL && points[id].pos != gridPos)
-    id = points[id].pNext;
-  return id;
-  }
+#include "surfel_query.glsl"
 
 // Geomerics nonlinear L1 reconstruction, evaluated per color channel.
 // Precomputed Global Illumination in Frostbite (GDC 2018)
@@ -26,41 +19,58 @@ float irradianceL1(vec4 sh, vec3 normal) {
   return mean * ((1.0 - k) / (1.0 + k) + 4.0 * k * pow(q, 1.0 + 2.0 * k));
   }
 
-float gatherPoints(ivec2 pixel, float z, vec3 normal, out mat3x4 sh) {
-  vec3 basePos;
-  const vec3 pos = probeWorldPos(scene, pixel, z, normal, basePos);
-  const int  lod = pointGridLod(scene, pos);
-
-  const int stepSize = 1 << lod;
-  const ivec3 low = ivec3(floor(pos / (probeGridStep * stepSize))) * stepSize;
-
+float gatherSurfels(vec2 pixel, vec3 pos, vec3 normal, out mat3x4 sh) {
   sh = mat3x4(0.0);
   float weight = 0.0;
-  for(int i = 7; i >= 0; --i) {
-    const ivec3 gridPos = low + ivec3(notEqual(ivec3(i) & ivec3(1, 2, 4), ivec3(0))) * stepSize;
-    const vec3 dir = vec3(gridPos) * probeGridStep - basePos;
-    const float facing = dot(dir, normal);
-    if(facing <= 0.0)
+  uint link = firstSurfelLink(pixel);
+  while(link != NULL) {
+    const uint id = nextSurfel(link);
+    const float w = surfelWeight(pixel, pos, normal, id);
+    if(w <= 0.0)
       continue;
-
-    const float d2 = dot(dir, dir);
-    const float w  = max(0.01, facing * inversesqrt(d2)) / (d2 + 0.00001);
-    const uint id = findPoint(gridPos);
-    if(id == NULL || points[id].payload == 0u)
-      continue;
-
-    sh += mat3x4(points[id].sh2R, points[id].sh2G, points[id].sh2B) * w;
-    weight += w * points[id].weight;
+    sh += mat3x4(surfels[id].sh2R, surfels[id].sh2G, surfels[id].sh2B) * w;
+    weight += w * surfels[id].weight;
     }
   return weight;
+  }
+
+// Inspect only the finest cage attempted by the failed direct gather.
+vec3 failedGatherColor(vec3 surface, vec3 normal, int lod) {
+  const vec3 pos = receiverPosition(surface, normal, lod);
+  probeQuery cage;
+  probeQueryInitialize(cage, pos, lod);
+  const vec3 f = fract(pos / cage.step);
+  vec3 flags = vec3(0.0);
+  while(probeQueryProceed(cage)) {
+    if(probeCornerWeight(cage, f) <= 0.0 || !facesProbe(surface - probeQueryWorldPos(cage), normal))
+      continue;
+    const uint id = findProbe(probeQueryGridPos(cage));
+    if(id == NULL)
+      flags.b = 1.0;
+    else if((probes[id].bits & BAD_BIT) != 0u)
+      flags.g = 1.0;
+    else
+      flags.r = 1.0;
+    }
+  return flags == vec3(0.0) ? vec3(0.6, 0.0, 1.0) : flags;
   }
 
 vec3 finalGather(ivec2 pixel, vec3 normal) {
   const float z = texelFetch(depth, pixel, 0).r;
   mat3x4 sh;
   float weight = 0.0;
-  if(z < SKY_DEPTH && pointHeader.count != 0u)
-    weight = gatherPoints(pixel, z, normal, sh);
+  if(z < SKY_DEPTH) {
+    const vec3 pos = surfacePosition(scene, pixel, z);
+    weight = gatherSurfels(pixel + 0.5, pos, normal, sh);
+    if(weight <= 0.0) {
+      const int lod = probeGridComputeLodOpt(distance(pos, scene.camPos));
+      const CageResult result = interpolateProbes(pos, normal, lod);
+      sh = result.sh;
+      weight = result.weight;
+      if(weight <= 0.0)
+        return failedGatherColor(pos, normal, max(lod - 1, coreLod)) / max(scene.exposure, 0.000001);
+      }
+    }
   if(weight <= 0.0) {
     sh = mat3x4(probes[0].sh2R, probes[0].sh2G, probes[0].sh2B);
     weight = 1.0;

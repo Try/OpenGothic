@@ -255,8 +255,9 @@ class Renderer final {
       const uint32_t            maxProbes = atlasDim*atlasDim; // 65536
       Tempest::StorageBuffer    voteTable, hashTable, freeList;
       Tempest::StorageBuffer    allocQueue, reuseBit;
-      const uint32_t            maxPoints = 262144;
-      Tempest::StorageBuffer    points, pointHash, pointRq;
+      const uint32_t            maxSurfels = 262144;
+      uint32_t                  frame      = 0;
+      Tempest::StorageBuffer    surfels, surfelHistory, surfelBins;
       Tempest::Vec2             cursor = {0.5f, 0.5f};
       Tempest::StorageBuffer    probes;
       Tempest::StorageBuffer    renderQueue;
