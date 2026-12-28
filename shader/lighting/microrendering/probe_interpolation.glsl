@@ -48,12 +48,13 @@ CageResult interpolateCage(vec3 surface, vec3 normal, int lod) {
     const float tri = probeCornerWeight(cage, f);
     if(tri <= 0.0)
       continue;
-    const uint id = findProbe(probeQueryGridPos(cage));
+    const ivec3 gridPos = probeQueryGridPos(cage);
+    const uint id = findProbe(gridPos);
     if(id == NULL) {
       complete = false;
       continue;
       }
-    const vec3 delta = surface - probeQueryWorldPos(cage);
+    const vec3 delta = surface - vec3(gridPos) * probeGridStep;
     const bool facing = facesProbe(delta, normal);
     if((probes[id].bits & BAD_BIT) != 0u) {
       bad = bad || facing;
