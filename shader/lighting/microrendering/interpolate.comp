@@ -10,9 +10,9 @@ layout(local_size_x = 1) in;
 layout(local_size_x = 64) in;
 #endif
 
-layout(binding = 1, std430) buffer Points { PointArrayHeader pointHeader; point points[]; };
-layout(binding = 5, std430) readonly buffer HashTable { uint hashTable[]; };
-layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
+layout(binding = 1, std430) buffer b1 { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 5, std430) readonly buffer b5 { uint hashTable[]; };
+layout(binding = 6, std430) readonly buffer b6 { uint numProbes; probe probes[]; };
 
 uint findProbe(ivec3 gridPos) {
   const uint h = probeGridPosHash(gridPos) % uint(hashTable.length());

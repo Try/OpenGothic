@@ -9,12 +9,12 @@
 layout(local_size_x = PointVoteThreads) in;
 
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
-layout(binding = 1, std430) readonly buffer PointRq { uvec3 dispatchSize; uint count; uint requests[]; } pointRq;
+layout(binding = 1, std430) readonly buffer b1 { uvec3 dispatchSize; uint count; uint requests[]; } pointRq;
 layout(binding = 2) uniform usampler2D gbufNormal;
 layout(binding = 3) uniform sampler2D  depth;
-layout(binding = 4, std430) buffer Votes { uint voteTable[]; };
-layout(binding = 5, std430) readonly buffer PointHash { uint pointHash[]; };
-layout(binding = 6, std430) buffer Points { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 4, std430) buffer b4 { uint voteTable[]; };
+layout(binding = 5, std430) readonly buffer b5 { uint pointHash[]; };
+layout(binding = 6, std430) buffer b6 { PointArrayHeader pointHeader; point points[]; };
 
 bool reusePoint(ivec3 pos) {
   const uint h = probeGridPosHash(pos) % pointHash.length();

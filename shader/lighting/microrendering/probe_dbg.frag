@@ -10,8 +10,8 @@
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
 layout(binding = 3) uniform sampler2D gbufDiff;
 layout(binding = 4) uniform sampler2D skyLut;
-layout(binding = 5, std430) readonly buffer Points { PointArrayHeader pointHeader; point points[]; };
-layout(binding = 6, std430) readonly buffer Probes { uint numProbes; probe probes[]; };
+layout(binding = 5, std430) readonly buffer b5 { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 6, std430) readonly buffer b6 { uint numProbes; probe probes[]; };
 layout(push_constant, std140) uniform Push { int viewMode; };
 
 layout(location = 0) in vec3 proxy;

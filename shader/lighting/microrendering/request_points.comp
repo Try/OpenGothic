@@ -12,7 +12,7 @@ const uint Pitch = gl_WorkGroupSize.x + 1u;
 const uint TileSize = Pitch * (gl_WorkGroupSize.y + 1u);
 
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
-layout(binding = 1, std430) buffer PointRq { uvec3 dispatchSize; uint count; uint requests[]; } pointRq;
+layout(binding = 1, std430) buffer b1 { uvec3 dispatchSize; uint count; uint requests[]; } pointRq;
 layout(binding = 2) uniform usampler2D gbufNormal;
 layout(binding = 3) uniform sampler2D  depth;
 

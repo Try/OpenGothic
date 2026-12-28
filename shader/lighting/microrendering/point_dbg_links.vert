@@ -8,7 +8,7 @@ const vec2 quad[6] = vec2[6](vec2(0,-1), vec2(1,-1), vec2(1,1),
                               vec2(0,-1), vec2(1,1), vec2(0,1));
 
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
-layout(binding = 5, std430) readonly buffer Points { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 5, std430) readonly buffer b5 { PointArrayHeader pointHeader; point points[]; };
 
 layout(location = 0) flat out vec3 color;
 layout(location = 1) out float lineDistance;

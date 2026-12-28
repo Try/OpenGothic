@@ -26,8 +26,8 @@ layout(binding  = 4) uniform sampler2D  ssao;
 #if defined(MICRORENDERING)
 #include "lighting/microrendering/microrendering.glsl"
 
-layout(binding = 5, std430) readonly buffer HashTable { uint hashTable[]; };
-layout(binding = 6, std430) readonly buffer Points { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 5, std430) readonly buffer b5 { uint hashTable[]; };
+layout(binding = 6, std430) readonly buffer b6 { PointArrayHeader pointHeader; point points[]; };
 layout(binding = 7) uniform sampler2D depth;
 
 vec3 skyIrradiance(vec3 n);

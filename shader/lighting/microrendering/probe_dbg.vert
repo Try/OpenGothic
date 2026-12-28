@@ -9,9 +9,9 @@
 layout(binding = 0, std140) uniform UboScene {
   SceneDesc scene;
   };
-layout(binding = 5, std430) readonly buffer Points { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 5, std430) readonly buffer b5 { PointArrayHeader pointHeader; point points[]; };
 layout(push_constant, std140) uniform Push { int viewMode; };
-layout(binding = 6, std430) readonly buffer Probes {
+layout(binding = 6, std430) readonly buffer b6 {
   uint numProbes;
   probe probes[];
   };

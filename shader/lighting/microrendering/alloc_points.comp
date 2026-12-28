@@ -18,11 +18,11 @@ layout(binding = 0, std140) uniform UboScene {
 layout(binding = 2) uniform usampler2D gbufNormal;
 layout(binding = 3) uniform sampler2D  depth;
 layout(binding = 4, std430) buffer b4 { uint voteTable[]; };
-layout(binding = 5, std430) readonly buffer BVH { uvec4 data[]; } topLevelAS;
-layout(binding = 6, std430) buffer Points { PointArrayHeader pointHeader; point points[]; };
+layout(binding = 5, std430) readonly buffer b5 { uvec4 data[]; } topLevelAS;
+layout(binding = 6, std430) buffer b6 { PointArrayHeader pointHeader; point points[]; };
 layout(binding = 7) uniform texture2D textures[];
 layout(binding = 8) uniform sampler smp;
-layout(binding = 9, std430) buffer FreeList { FreeListHeader freeList; uint freeIndices[]; };
+layout(binding = 9, std430) buffer b9 { FreeListHeader freeList; uint freeIndices[]; };
 
 #include "lighting/rt/rt_common.glsl"
 
