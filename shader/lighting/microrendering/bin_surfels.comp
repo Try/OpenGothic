@@ -56,17 +56,8 @@ void main() {
   const uint id = idx;
   const vec2 pixel = surfels[id].pixel;
 #endif
-  const ivec2 bins = surfelBinCount(scene.screenRes);
-  const ivec2 base = ivec2(pixel) / SurfelBinSize;
-  for(int i = 0; i < 15; ++i) {
-    const ivec2 tile = base + ivec2(i % 3, i / 3) - ivec2(1, 2);
-    if(any(lessThan(tile, ivec2(0))) || any(greaterThanEqual(tile, bins)))
-      continue;
-    const vec2 center = vec2(tile * SurfelBinSize) + 0.5 * SurfelBinSize;
-    const vec2 delta = max(abs(pixel - center) - 0.5 * SurfelBinSize, vec2(0.0));
-    if(dot(delta, delta) >= SurfelRadius * SurfelRadius)
-      continue;
-    const uint bin = surfelBin(tile, bins.x);
-    surfels[id].next[i] = atomicExchange(surfelBins[bin], (id << 4u) | uint(i));
+  for(int i = 0; i < 4; ++i) {
+    const uint bin = surfelBin(surfelBinCorner(pixel, i), scene.screenRes.x);
+    surfels[id].next[i] = atomicExchange(surfelBins[bin], (id << 2u) | uint(i));
     }
   }

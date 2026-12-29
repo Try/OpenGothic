@@ -4,13 +4,13 @@
 #include "microrendering.glsl"
 
 uint firstSurfelLink(vec2 pixel) {
-  const ivec2 tile = ivec2(pixel) / SurfelBinSize;
-  return surfelBins[surfelBin(tile, surfelBinCount(scene.screenRes).x)];
+  const ivec2 tile = ivec2(pixel + SurfelTile / 2) / SurfelTile;
+  return surfelBins[surfelBin(tile, scene.screenRes.x)];
   }
 
 uint nextSurfel(inout uint link) {
-  const uint id = link >> 4u;
-  link = surfels[id].next[link & 15u];
+  const uint id = link >> 2u;
+  link = surfels[id].next[link & 3u];
   return id;
   }
 

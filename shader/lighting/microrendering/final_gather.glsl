@@ -34,19 +34,41 @@ float gatherSurfels(vec2 pixel, vec3 pos, vec3 normal, out mat3x4 sh) {
   return weight;
   }
 
+vec3 evaluateSH(mat3x4 sh, vec3 normal, float weight) {
+  return vec3(irradianceL1(sh[0], normal), irradianceL1(sh[1], normal), irradianceL1(sh[2], normal)) / weight;
+  }
+
 vec3 finalGather(ivec2 pixel, vec3 normal) {
   const float z = texelFetch(depth, pixel, 0).r;
   mat3x4 sh;
-  float weight = 1.0;
+  float weight;
+  vec3 pos;
   if(z >= SKY_DEPTH) {
     sh = mat3x4(probes[0].sh2R, probes[0].sh2G, probes[0].sh2B);
+    weight = 1.0;
     } else {
-    const vec3 pos = surfacePosition(scene, pixel, z);
+    pos = surfacePosition(scene, pixel, z);
     weight = gatherSurfels(pixel + 0.5, pos, normal, sh);
-    if(weight <= 0.0)
-      return scene.ambient;
     }
-  return vec3(irradianceL1(sh[0], normal), irradianceL1(sh[1], normal), irradianceL1(sh[2], normal)) / weight;
+  if(weight > 0.0)
+    return evaluateSH(sh, normal, weight);
+
+  // Keep the best color across fallback levels to avoid keeping two sets of SH coefficients live.
+  vec3 color = vec3(0.0);
+  float best = 0.0;
+  const int lod = probeGridComputeLodOpt(distance(pos, scene.camPos));
+  for(int level = lod; ; --level) {
+    const CageResult cage = interpolateCage(pos, normal, level);
+    if(cage.weight > best) {
+      best = cage.weight;
+      color = evaluateSH(cage.sh, normal, best);
+      }
+    if(!cage.refine) {
+      if(best > 0.0)
+        return color;
+      return cage.ambientFallback ? scene.ambient : vec3(0.0);
+      }
+    }
   }
 
 #endif

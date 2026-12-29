@@ -13,7 +13,6 @@ const float probeRayDistance = 200*100; // Lumen rt-probe uses 200-meters range
 const float minCageWeight    = 0.05;
 const uint  BAD_BIT          = 0x8u;
 const int   SurfelTile       = 16;
-const ivec2 SurfelBinSize    = ivec2(8, 4);
 const float SurfelRadius     = 0.5 * SurfelTile;
 
 struct probe {
@@ -58,7 +57,7 @@ struct surfel {
   vec2  pixel;
   float radius;
   uint  flags;
-  uint  next[15]; // Links pack the surfel ID and a four-bit index in its 3x5 neighborhood.
+  uvec4 next; // Links pack the surfel ID and the two-bit corner index.
   };
 
 vec4 probeSh2Basis(vec3 direction) {
@@ -76,12 +75,14 @@ vec3 surfacePosition(const SceneDesc scene, ivec2 frag, float depth) {
   return scene.camPos + rel * (coreRadius / max(length(rel), coreRadius));
   }
 
-ivec2 surfelBinCount(ivec2 size) {
-  return (size + SurfelBinSize - 1) / SurfelBinSize;
+// A bin is centered on each tile vertex, including the border past the last tile.
+uint surfelBin(ivec2 tile, int width) {
+  const int pitch = (width + SurfelTile - 1) / SurfelTile + 1;
+  return uint(tile.y * pitch + tile.x);
   }
 
-uint surfelBin(ivec2 tile, int width) {
-  return uint(tile.y * width + tile.x);
+ivec2 surfelBinCorner(vec2 pixel, int i) {
+  return ivec2(pixel) / SurfelTile + ivec2(i & 1, i >> 1);
   }
 
 float surfelRadius(const SceneDesc scene, vec3 pos) {

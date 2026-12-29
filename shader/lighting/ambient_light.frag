@@ -24,13 +24,16 @@ layout(binding  = 4) uniform sampler2D  ssao;
 #endif
 
 #if defined(MICRORENDERING)
-#include "lighting/microrendering/microrendering.glsl"
+#include "lighting/microrendering/samples.glsl"
 
 layout(binding = 3, std430) readonly buffer b3 { uint numProbes; probe probes[]; };
 layout(binding = 5, std430) readonly buffer b5 { uint surfelBins[]; };
 layout(binding = 6, std430) readonly buffer b6 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
 layout(binding = 7) uniform sampler2D depth;
+layout(binding = 8, std430) readonly buffer b8 { uint hashTable[]; };
+layout(binding = 9) uniform sampler2D probeDepth;
 
+#include "lighting/microrendering/probe_interpolation.glsl"
 #include "lighting/microrendering/final_gather.glsl"
 #endif
 
