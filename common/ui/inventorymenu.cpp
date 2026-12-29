@@ -11,6 +11,7 @@
 #include "world/world.h"
 #include "utils/gthfont.h"
 #include "utils/keycodec.h"
+#include "utils/mouseutil.h"
 #include "gothic.h"
 #include "resources.h"
 
@@ -86,6 +87,9 @@ InventoryMenu::InventoryMenu(const KeyCodec& key)
   selU = Resources::loadTexture("INV_SLOT_EQUIPPED.TGA");
   tex  = Resources::loadTexture("INV_BACK.TGA"); // INV_TITEL.TGA
 
+  Gothic::inst().onSettingsChanged.bind(this,&InventoryMenu::setupSettings);
+  setupSettings();
+
   int invMaxColumns = Gothic::settingsGetI("GAME","invMaxColumns");
   if(invMaxColumns>0)
     columsCount = size_t(invMaxColumns); else
@@ -97,6 +101,11 @@ InventoryMenu::InventoryMenu(const KeyCodec& key)
   }
 
 InventoryMenu::~InventoryMenu() {
+  Gothic::inst().onSettingsChanged.ubind(this,&InventoryMenu::setupSettings);
+  }
+
+void InventoryMenu::setupSettings() {
+  mouseEnabled = MouseUtil::isPointerEnabled();
   }
 
 void InventoryMenu::close() {
@@ -206,6 +215,9 @@ void InventoryMenu::onWorldChanged() {
   }
 
 void InventoryMenu::tick(uint64_t /*dt*/) {
+  const auto cursor = hasPointer() ? CursorShape::Arrow : CursorShape::Hidden;
+  if(cursorShape()!=cursor)
+    setCursorShape(cursor);
   if(player!=nullptr && (player->isDown() || player->bodyStateMasked()==BS_UNCONSCIOUS)) {
     close();
     return;
@@ -368,6 +380,26 @@ void InventoryMenu::mouseDownEvent(MouseEvent &e) {
   if(state==State::LockPicking)
     return;
 
+  if(hasPointer()) {
+    // Clicking beside the grids must not use or take the selected item.
+    if(e.button==MouseEvent::ButtonLeft && !selectCellAt(e.pos()))
+      return;
+    // In the player's own inventory, right click on an item drops one (repeating while held), with Shift the stack.
+    if(e.button==MouseEvent::ButtonRight && state==State::Equip && selectCellAt(e.pos())) {
+      if(e.modifier & Event::M_Shift) {
+        lootMode = LootMode::Stack;
+        onTakeStuff();
+        lootMode = LootMode::Normal;
+        } else {
+        lootMode = LootMode::Normal;
+        takeTimer.start(200);
+        onTakeStuff();
+        }
+      adjustScroll();
+      return;
+      }
+    }
+
   if (e.button==MouseEvent::ButtonLeft)
     onItemAction(Item::NSLOT);
   else if (e.button==MouseEvent::ButtonRight)
@@ -379,6 +411,45 @@ void InventoryMenu::mouseDownEvent(MouseEvent &e) {
 void InventoryMenu::mouseUpEvent(MouseEvent&) {
   takeTimer.stop();
   takeCount=0;
+  }
+
+void InventoryMenu::mouseMoveEvent(MouseEvent& e) {
+  if(player==nullptr || !hasPointer()) {
+    e.ignore();
+    return;
+    }
+  // Moves are accepted while open, so the game does not see them as mouse look.
+  selectCellAt(e.pos());
+  }
+
+bool InventoryMenu::hasPointer() const {
+  return state!=State::Closed && state!=State::LockPicking && mouseEnabled;
+  }
+
+bool InventoryMenu::selectCellAt(Point pos) {
+  uint8_t pg = 0;
+  if(pageOth!=nullptr && gridRect(0).contains(pos))
+    pg = 0;
+  else if(state!=State::Ransack && gridRect(1).contains(pos))
+    pg = 1;
+  else
+    return false;
+
+  const auto   rect = gridRect(pg);
+  const auto   cell = slotSize();
+  auto&        sel  = pageOth!=nullptr ? pageLocal[pg] : pageLocal[1];
+  const Page*  inv  = (pageOth!=nullptr && pg==0) ? pageOth.get() : pagePl.get();
+  const size_t id   = (sel.scroll+size_t((pos.y-rect.y)/cell.h))*columsCount + size_t((pos.x-rect.x)/cell.w);
+  if(inv==nullptr || id>=inv->size())
+    return false;
+
+  if(pageOth!=nullptr)
+    page = pg;
+  if(sel.sel!=id) {
+    sel.sel = id;
+    update();
+    }
+  return true;
   }
 
 void InventoryMenu::mouseWheelEvent(MouseEvent &e) {
@@ -404,8 +475,19 @@ void InventoryMenu::mouseWheelEvent(MouseEvent &e) {
   }
 
 size_t InventoryMenu::rowsCount() const {
-  const int iy=std::max(headerTop,margins().top)+headerHeight()+headerSpacing;
-  return size_t((h()-iy-infoHeight()-std::max(20,margins().bottom))/slotSize().h);
+  return size_t((h()-gridTop()-infoHeight()-std::max(20,margins().bottom))/slotSize().h);
+  }
+
+int InventoryMenu::gridTop() const {
+  return std::max(headerTop,margins().top)+headerHeight()+headerSpacing;
+  }
+
+Rect InventoryMenu::gridRect(uint8_t pg) const {
+  const int  padd  = 43;
+  const auto cell  = slotSize();
+  const int  gridW = int(columsCount)*cell.w;
+  const int  x     = pg==0 ? std::max(padd,margins().left) : w()-std::max(padd,margins().right)-gridW;
+  return Rect(x,gridTop(),gridW,int(rowsCount())*cell.h);
   }
 
 int InventoryMenu::headerHeight() const {
@@ -561,35 +643,29 @@ void InventoryMenu::adjustScroll() {
   }
 
 void InventoryMenu::drawAll(Painter &p, Npc &player, DrawPass pass) {
-  const int padd = 43;
-
-  const int top   = std::max(headerTop,margins().top);
-  const int left  = std::max(padd,margins().left);
-  const int right = w() - std::max(padd,margins().right);
-  const int iy    = top + headerHeight() + headerSpacing;
-
   if(state==State::LockPicking)
     return;
 
-  const int wcount = int(columsCount);
-  const int hcount = int(rowsCount());
+  const int  top   = std::max(headerTop,margins().top);
+  const auto othRc = gridRect(0);
+  const auto plRc  = gridRect(1);
 
   if(chest!=nullptr){
     if(pass==DrawPass::Back)
-      drawHeader(p,chest->displayName(),left,top);
-    drawItems(p,pass,*pageOth,pageLocal[0],left,iy,wcount,hcount);
+      drawHeader(p,chest->displayName(),othRc.x,top);
+    drawItems(p,pass,*pageOth,pageLocal[0],othRc);
     }
 
   if(trader!=nullptr) {
     if(pass==DrawPass::Back)
-      drawHeader(p,trader->displayName(),left,top);
-    drawItems(p,pass,*pageOth,pageLocal[0],left,iy,wcount,hcount);
+      drawHeader(p,trader->displayName(),othRc.x,top);
+    drawItems(p,pass,*pageOth,pageLocal[0],othRc);
     }
 
   if(state!=State::Ransack) {
     if(pass==DrawPass::Back)
-      drawGold (p,player,right-2*slotSize().w,top);
-    drawItems(p,pass,*pagePl,pageLocal[1],right-wcount*slotSize().w,iy,wcount,hcount);
+      drawGold (p,player,plRc.x+plRc.w-2*slotSize().w,top);
+    drawItems(p,pass,*pagePl,pageLocal[1],plRc);
     }
 
   if(pass==DrawPass::Back)
@@ -597,25 +673,29 @@ void InventoryMenu::drawAll(Painter &p, Npc &player, DrawPass pass) {
   }
 
 void InventoryMenu::drawItems(Painter &p, DrawPass pass,
-                              const Page &inv, const PageLocal& sel, int x0, int y, int wcount, int hcount) {
+                              const Page &inv, const PageLocal& sel, const Rect& rect) {
   if(state==State::LockPicking)
     return;
 
   if(tex!=nullptr && pass==DrawPass::Back) {
     p.setBrush(*tex);
-    p.drawRect(x0,y,slotSize().w*wcount,slotSize().h*hcount,
+    p.drawRect(rect.x,rect.y,rect.w,rect.h,
                0,0,tex->w(),tex->h());
     }
 
+  const int wcount = int(columsCount);
+  const int hcount = int(rowsCount());
+
   auto   it = inv.iterator();
   size_t id = 0;
+  int    y  = rect.y;
   for(size_t i=0; it.isValid() && i<sel.scroll*size_t(wcount); ++i) {
     ++it;
     ++id;
     }
   for(int i=0;i<hcount;++i) {
     for(int r=0;r<wcount;++r) {
-      const int x = x0 + r*slotSize().w;
+      const int x = rect.x + r*slotSize().w;
       if(pass==DrawPass::Back) {
         p.setBrush(*slot);
         p.drawRect(x,y,slotSize().w,slotSize().h,

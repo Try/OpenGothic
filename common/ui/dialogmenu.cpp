@@ -7,6 +7,7 @@
 #include <cassert>
 
 #include "utils/gthfont.h"
+#include "utils/mouseutil.h"
 #include "utils/string_frm.h"
 #include "world/objects/npc.h"
 #include "gothic.h"
@@ -59,6 +60,7 @@ void DialogMenu::setupSettings() {
   dlgAnimation        = Gothic::settingsGetI("GAME","animatedWindows");
   showSubtitles       = Gothic::settingsGetI("GAME","subTitles");
   showSubtitlesPlayer = Gothic::settingsGetI("GAME","subTitlesPlayer");
+  mouseEnabled        = MouseUtil::isPointerEnabled();
 
   const float volume = Gothic::settingsSoundVolume();
   soundDevice.setGlobalVolume(volume);
@@ -84,6 +86,10 @@ void DialogMenu::tick(uint64_t dt) {
     } else {
     remPrint-=dt;
     }
+
+  const auto cursor = hasPointer() ? CursorShape::Arrow : CursorShape::Hidden;
+  if(cursorShape()!=cursor)
+    setCursorShape(cursor);
 
   if(isChoiceMenuActive()) {
     if(choiceAnimTime+dt>ANIM_TIME)
@@ -495,29 +501,18 @@ void DialogMenu::paintChoice(PaintEvent &e) {
     return;
 
   const float scale    = Gothic::interfaceScale(this);
-  const auto  area     = clientRect();
   const int   padd     = int(20*scale);
-  const int   dw       = std::min(area.w,int(600*scale));
+  const auto  area     = choiceArea();
   const bool  isActive = isChoiceMenuActive();
-
-  int  dh = padd*2;
-  for(size_t i=0;i<choice.size();++i){
-    auto fnt = Resources::dialogFont(scale);
-    Size choiceTextSize = fnt.textSize(dw-padd, choice[i].title);
-    dh += choiceTextSize.h;
-    }
-
-  const int  x        = SafeArea::center(w(),dw,margins().left,margins().right);
-  const int  y        = h()-dh-std::max(int(20*scale),margins().bottom);
 
   if(tex!=nullptr && (choiceAnimTime>0 || isActive)) {
     float k    = dlgAnimation ? (float(choiceAnimTime)/float(ANIM_TIME)) : 1.f;
-    int   dlgW = int(float(dw)*k);
-    int   dlgH = int(float(dh)*k);
+    int   dlgW = int(float(area.w)*k);
+    int   dlgH = int(float(area.h)*k);
 
     Painter p(e);
     p.setBrush(*tex);
-    p.drawRect(x+(dw-dlgW)/2,y+(dh-dlgH)/2,dlgW,dlgH,
+    p.drawRect(area.x+(area.w-dlgW)/2,area.y+(area.h-dlgH)/2,dlgW,dlgH,
                0,0,tex->w(),tex->h());
     }
 
@@ -527,7 +522,7 @@ void DialogMenu::paintChoice(PaintEvent &e) {
   if(!isChoiceMenuActive())
     return;
 
-  int textHeightOffset = padd;
+  int y = area.y+padd*2;
   Painter p(e);
   for(size_t i=0;i<choice.size();++i){
     GthFont fnt;
@@ -535,9 +530,8 @@ void DialogMenu::paintChoice(PaintEvent &e) {
       fnt = Resources::font(Resources::FontType::Hi, scale); else
       fnt = Resources::dialogFont(scale);
 
-    Size choiceTextSize = fnt.textSize(dw-padd, choice[i].title);
-    fnt.drawText(p,x+padd,y+padd+textHeightOffset,dw-padd,0,choice[i].title,AlignLeft);
-    textHeightOffset += choiceTextSize.h;
+    fnt.drawText(p,area.x+padd,y,area.w-padd,0,choice[i].title,AlignLeft);
+    y += choiceHeight(area.w,i);
     }
   }
 
@@ -563,11 +557,72 @@ void DialogMenu::mouseDownEvent(MouseEvent &event) {
     }
 
   if(event.button==MouseEvent::ButtonLeft) {
+    // Clicking beside the choices must not pick the highlighted one.
+    if(hasPointer()) {
+      const size_t id = choiceAt(event.pos());
+      if(id>=choice.size())
+        return;
+      dlgSel = id;
+      }
     onSelect();
     }
   if(event.button==MouseEvent::ButtonRight) {
     skipPhrase();
     }
+  }
+
+void DialogMenu::mouseMoveEvent(MouseEvent& event) {
+  if(state==State::Idle || trade.isOpen()!=InventoryMenu::State::Closed || !mouseEnabled) {
+    event.ignore();
+    return;
+    }
+  // Moves during a dialog are accepted, so the game does not see them as mouse look.
+  if(!hasPointer())
+    return;
+  const size_t id = choiceAt(event.pos());
+  if(id<choice.size() && id!=dlgSel) {
+    dlgSel = id;
+    update();
+    }
+  }
+
+bool DialogMenu::hasPointer() const {
+  return mouseEnabled && isChoiceMenuActive();
+  }
+
+Rect DialogMenu::choiceArea() const {
+  const float scale = Gothic::interfaceScale(this);
+  const int   dw    = std::min(w(),int(600*scale));
+
+  int dh = int(20*scale)*2;
+  for(size_t i=0; i<choice.size(); ++i)
+    dh += choiceHeight(dw,i);
+
+  const int x = SafeArea::center(w(),dw,margins().left,margins().right);
+  const int y = h()-dh-std::max(int(20*scale),margins().bottom);
+  return Rect(x,y,dw,dh);
+  }
+
+int DialogMenu::choiceHeight(int areaW, size_t id) const {
+  const float scale = Gothic::interfaceScale(this);
+  return Resources::dialogFont(scale).textSize(areaW-int(20*scale), choice[id].title).h;
+  }
+
+size_t DialogMenu::choiceAt(Point pos) const {
+  const auto area = choiceArea();
+  if(pos.x<area.x || pos.x>=area.x+area.w)
+    return size_t(-1);
+
+  // Text is drawn from its baseline, one font height below the top of its line.
+  const float scale = Gothic::interfaceScale(this);
+  int         top   = area.y+int(20*scale)*2-Resources::dialogFont(scale).pixelSize();
+  for(size_t i=0; i<choice.size(); ++i) {
+    const int lineH = choiceHeight(area.w,i);
+    if(pos.y>=top && pos.y<top+lineH)
+      return i;
+    top += lineH;
+    }
+  return size_t(-1);
   }
 
 void DialogMenu::mouseWheelEvent(MouseEvent &e) {

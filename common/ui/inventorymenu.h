@@ -62,6 +62,7 @@ class InventoryMenu : public Tempest::Widget {
 
     void  mouseDownEvent (Tempest::MouseEvent& event) override;
     void  mouseUpEvent   (Tempest::MouseEvent& event) override;
+    void  mouseMoveEvent (Tempest::MouseEvent& event) override;
     void  mouseWheelEvent(Tempest::MouseEvent& event) override;
 
   private:
@@ -97,18 +98,24 @@ class InventoryMenu : public Tempest::Widget {
     InventoryRenderer         renderer;
 
     size_t                    columsCount = 5;
+    bool                      mouseEnabled=true;
     int32_t                   scrollDelta = 0;
 
     size_t                    rowsCount() const;
 
     Tempest::Size             slotSize() const;
     int                       headerHeight() const;
+    int                       gridTop() const;
+    Tempest::Rect             gridRect(uint8_t page) const;
     int                       infoHeight() const;
     size_t                    pagesCount() const;
 
     const Page&               activePage();
     PageLocal&                activePageSel();
+    bool                      selectCellAt(Tempest::Point pos);
+    bool                      hasPointer() const;
 
+    void          setupSettings();
     void          processMove(Tempest::KeyEvent& e);
     void          moveLeft(bool usePage);
     void          moveRight(bool usePage);
@@ -119,7 +126,7 @@ class InventoryMenu : public Tempest::Widget {
     void          onTakeStuff();
     void          adjustScroll();
     void          drawAll   (Tempest::Painter& p, Npc& player, DrawPass pass);
-    void          drawItems (Tempest::Painter& p, DrawPass pass, const Page &inv, const PageLocal &sel, int x, int y, int wcount, int hcount);
+    void          drawItems (Tempest::Painter& p, DrawPass pass, const Page &inv, const PageLocal& sel, const Tempest::Rect& rect);
     void          drawSlot  (Tempest::Painter& p, DrawPass pass, const Inventory::Iterator& it,
                              const Page& page, const PageLocal &sel, int x, int y, size_t id);
     void          drawGold  (Tempest::Painter& p, Npc &player, int x, int y);
