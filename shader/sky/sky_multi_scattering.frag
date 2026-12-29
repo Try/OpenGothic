@@ -10,6 +10,7 @@ layout(std140, push_constant) uniform Push {
 layout(location = 0) out vec4 outColor;
 
 layout(binding  = 0) uniform sampler2D tLUT;
+layout(binding  = 1) uniform sampler2D cloudsLUT;
 
 // Each pixel coordinate corresponds to a height and sun zenith angle, and
 // the value is the multiple scattering approximation (Psi_ms from the paper, Eq. 10).
@@ -26,6 +27,8 @@ vec3 sphericalDir(float theta, float phi) {
 void mulScattValues(vec3 pos, vec3 sunDir, out vec3 lumTotal, out vec3 fms) {
   lumTotal = vec3(0.0);
   fms      = vec3(0.0);
+
+  const float clouds = textureLod(cloudsLUT, vec2(0), 0).a;
 
   float invSamples = 1.0/float(sqrtSamples*sqrtSamples);
   for(int i=0; i<sqrtSamples; i++) {
@@ -53,7 +56,7 @@ void mulScattValues(vec3 pos, vec3 sunDir, out vec3 lumTotal, out vec3 fms) {
 
         vec3 newPos = pos + t*rayDir;
 
-        const ScatteringValues sc = scatteringValues(newPos, 0);
+        const ScatteringValues sc = scatteringValues(newPos, clouds);
 
         vec3 sampleTransmittance = exp(-dt*sc.extinction);
 

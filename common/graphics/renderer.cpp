@@ -523,10 +523,7 @@ void Renderer::prepareSky(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldVi
 
     auto sz = Vec2(float(sky.transLut.w()), float(sky.transLut.h()));
     cmd.setFramebuffer({{sky.transLut, Tempest::Discard, Tempest::Preserve}});
-    cmd.setBinding(5, *wview.sky().cloudsDay()  .lay[0], Sampler::trillinear());
-    cmd.setBinding(6, *wview.sky().cloudsDay()  .lay[1], Sampler::trillinear());
-    cmd.setBinding(7, *wview.sky().cloudsNight().lay[0], Sampler::trillinear());
-    cmd.setBinding(8, *wview.sky().cloudsNight().lay[1], Sampler::trillinear());
+    cmd.setBinding(0, sky.cloudsLut, Sampler::bilinear(ClampMode::ClampToEdge));
     cmd.setPushData(&sz, sizeof(sz));
     cmd.setPipeline(shaders.skyTransmittance);
     cmd.draw(nullptr, 0, 3);
@@ -534,6 +531,7 @@ void Renderer::prepareSky(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldVi
     sz = Vec2(float(sky.multiScatLut.w()), float(sky.multiScatLut.h()));
     cmd.setFramebuffer({{sky.multiScatLut, Tempest::Discard, Tempest::Preserve}});
     cmd.setBinding(0, sky.transLut, sky.sampler);
+    cmd.setBinding(1, sky.cloudsLut, Sampler::bilinear(ClampMode::ClampToEdge));
     cmd.setPushData(&sz, sizeof(sz));
     cmd.setPipeline(shaders.skyMultiScattering);
     cmd.draw(nullptr, 0, 3);
