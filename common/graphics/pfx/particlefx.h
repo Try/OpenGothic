@@ -14,6 +14,7 @@ class PfxEmitterMesh;
 class ParticleFx final {
   public:
     ParticleFx(const Material& mat, const zenkit::VirtualObject& vob);
+    ParticleFx(const Material& mat, float width);
     ParticleFx(const zenkit::IParticleEffect& src, std::string_view name);
     ParticleFx(const ParticleFx& proto, const VisualFx::Key& key);
 
@@ -96,6 +97,7 @@ class ParticleFx final {
     bool          flyCollDet = false;
 
     Material      visMaterial;
+    bool          isBeam               = false;
     Orientation   visOrientation        = Orientation::None;
     bool          visTexIsQuadPoly      = true;
     float         visTexAniFPS          = 0.f;

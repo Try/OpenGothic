@@ -54,6 +54,12 @@ Material::Material(const zenkit::VisualDecal& decal) {
   alphaWeight  = float(decal.alpha_weight)/255.f;
   }
 
+Material::Material(std::string_view texture, float fps, AlphaFunc func) {
+  tex = Resources::loadTexture(texture);
+  loadFrames(texture,fps);
+  alpha = func;
+  }
+
 Material::Material(const zenkit::IParticleEffect& src) {
   tex = Resources::loadTexture(src.vis_name_s);
   loadFrames(src.vis_name_s, src.vis_tex_ani_fps);

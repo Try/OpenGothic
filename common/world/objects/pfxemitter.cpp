@@ -90,6 +90,14 @@ void PfxEmitter::setTarget(const Npc* tg) {
   v.targetNpc = tg;
   }
 
+void PfxEmitter::setBeam(const std::vector<Vec3>& joints) {
+  if(bucket==nullptr)
+    return;
+  std::lock_guard<std::recursive_mutex> guard(bucket->parent.sync);
+  auto& v = bucket->get(id);
+  v.beam = joints;
+  }
+
 void PfxEmitter::setDirection(const Matrix4x4& d) {
   if(bucket==nullptr)
     return;

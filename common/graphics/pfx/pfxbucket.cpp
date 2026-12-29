@@ -602,6 +602,12 @@ void PfxBucket::buildSsboTrails() {
   trlCpu.reserve(trlCpu.size());
   trlCpu.clear();
 
+  if(decl.isBeam) {
+    for(auto& i:impl)
+      if(i.st!=S_Free)
+        buildBeam(i);
+    }
+
   for(auto& p:particles) {
     if(p.life==0)
       continue;
@@ -614,6 +620,20 @@ void PfxBucket::buildSsboTrails() {
       buildTrailSegment(st,p.trail[r-1],p.trail[r],maxT);
       trlCpu.push_back(st);
       }
+    }
+  }
+
+void PfxBucket::buildBeam(const ImplEmitter& emitter) {
+  // one quad per link: the texture itself provides the jagged shape of the bolt
+  for(size_t i=1; i<emitter.beam.size(); ++i) {
+    PfxState st;
+    st.pos    = emitter.beam[i-1];
+    st.dir    = emitter.beam[i] - emitter.beam[i-1];
+    st.size   = Vec3(decl.trlWidth, 0, 1);
+    st.color  = 0xFFFFFFFF;
+    st.colorB = 0xFFFFFFFF;
+    st.bits0  = (uint32_t(1) << 3) | (uint32_t(1) << 6);
+    trlCpu.push_back(st);
     }
   }
 
@@ -753,7 +773,7 @@ void PfxBucket::drawCommon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const 
   auto& mat = decl.visMaterial;
   if(view==SceneGlobals::V_Main || mat.isTextureInShadowPass()) {
     auto smp = SceneGlobals::isShadowView(SceneGlobals::VisCamera(view)) ? Sampler::trillinear() : Sampler::anisotrophy();
-    if(trl) {
+    if(trl && !decl.isBeam) {
       cmd.setBinding(L_Diffuse, *decl.trlTexture);
       }
     else if(mat.hasFrameAnimation()) {

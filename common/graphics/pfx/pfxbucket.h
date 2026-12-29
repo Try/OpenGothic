@@ -34,6 +34,8 @@ class PfxBucket {
 
       const Npc*    targetNpc    = nullptr;
 
+      std::vector<Tempest::Vec3> beam;
+
       const PfxEmitterMesh* mesh = nullptr;
       const Pose*           pose = nullptr;
 
@@ -144,6 +146,7 @@ class PfxBucket {
     void                        implTickDecals(uint64_t dt, const Tempest::Vec3& viewPos);
 
     void                        buildSsboTrails();
+    void                        buildBeam(const ImplEmitter& emitter);
     void                        buildBilboard(PfxState& v, const Block& p, const ParState& ps, const uint32_t color,
                                               float szX, float szY, float szZ);
     void                        buildTrailSegment(PfxState& v, const Trail& a, const Trail& b, float maxT);
