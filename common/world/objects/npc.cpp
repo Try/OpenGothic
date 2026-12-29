@@ -330,7 +330,7 @@ void Npc::load(Serialize &fin, size_t id, std::string_view directory) {
   updateTransform();
   if(isUsingTorch)
     visual.setTorch(true,owner);
-  if(isDead())
+  if(isInStateDead())
     physic.setEnable(false);
   }
 
@@ -573,7 +573,7 @@ void Npc::checkHealth(bool allowUnconscious, HitSound sndMask) {
     physic.setEnable(true);
     return;
     }
-  if(isDead())
+  if(isInStateDead())
     return;
   if(isUnconscious() && allowUnconscious)
     return;
@@ -2329,6 +2329,7 @@ void Npc::tick(uint64_t dt) {
     tickRegen(hnpc->attribute[ATR_MANA],hnpc->attribute[ATR_MANAMAX],
               hnpc->attribute[ATR_REGENERATEMANA],dt);
     }
+
   // npc could be killed by script e.g. swampdrone explosion
   checkHealth(false,HS_NoSound);
 
@@ -3327,13 +3328,6 @@ gtime Npc::endTime(const Npc::Routine &r) const {
   }
 
 BodyState Npc::bodyState() const {
-  if(isDead())
-    return BS_DEAD;
-  if(isUnconscious())
-    return BS_UNCONSCIOUS;
-  if(isFalling())
-    return BS_FALL;
-
   uint32_t s = visual.pose().bodyState();
   if(auto i = interactive())
     s = i->stateMask();
@@ -4154,6 +4148,12 @@ bool Npc::isEnemy(const Npc &other) const {
   }
 
 bool Npc::isDead() const {
+  // https://github.com/Try/OpenGothic/pull/1113#issuecomment-8163277032
+  // monsters (perceptions?) care about HP and ignore ai-state/bs
+  return attribute(ATR_HITPOINTS)<=0;
+  }
+
+bool Npc::isInStateDead() const {
   return owner.script().isDead(*this);
   }
 
