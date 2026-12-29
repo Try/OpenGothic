@@ -48,6 +48,7 @@ class MainWindow : public Tempest::Window {
     ~MainWindow() override;
 
     float uiScale() const;
+    void  setRunInBackground(bool run);
 
   private:
     void paintEvent     (Tempest::PaintEvent& event) override;
@@ -96,6 +97,8 @@ class MainWindow : public Tempest::Window {
 
     void render() override;
 
+    void     tickUpdate();
+    void     onUpdateTimer();
     uint64_t tick();
     void     updateAnimation(uint64_t dt);
     void     tickCamera(uint64_t dt);
@@ -111,6 +114,8 @@ class MainWindow : public Tempest::Window {
       R_Suspended,
       R_Step,
       };
+
+    static constexpr uint64_t updateInterval = 33;
 
     Tempest::Device&      device;
     Tempest::Swapchain    swapchain;
@@ -159,6 +164,10 @@ class MainWindow : public Tempest::Window {
     Tempest::Point            dMouse;
     PlayerControl             player;
     uint64_t                  lastTick=0;
+    uint64_t                  updateDue          = 0;
+    bool                      imageMissed        = false;
+    bool                      renderedSinceTimer = false;
+    Tempest::Timer            updateTimer;
 
     Tempest::Shortcut         funcKey[11];
     Tempest::Shortcut         displayPos;
