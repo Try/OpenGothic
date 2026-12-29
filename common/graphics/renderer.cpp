@@ -138,7 +138,7 @@ void Renderer::setupSettings() {
     settings.moonSize = 400;
 
   settings.vidResIndex = Gothic::settingsGetF("INTERNAL","vidResIndex");
-  settings.aaEnabled   = (Shaders::options().aaPreset>0) && (settings.vidResIndex==0);
+  settings.aaEnabled   = (Shaders::options().aaPreset != AaPreset::OFF) && (settings.vidResIndex == 0);
 
   switch(settings.shadowMethod) {
     case ShadowMethod::None:
@@ -796,7 +796,7 @@ void Renderer::drawTonemapping(Attachment& result, Encoder<CommandBuffer>& cmd, 
   }
 
 void Renderer::drawCMAA2(Tempest::Attachment& result, Tempest::Encoder<Tempest::CommandBuffer>& cmd, const WorldView& wview) {
-  auto&          pso             = shaders.cmaa2EdgeColor2x2Presets[Shaders::options().aaPreset];
+  auto&          pso             = shaders.cmaa2EdgeColor2x2Presets[uint32_t(Shaders::options().aaPreset)];
   const IVec3    inputGroupSize  = pso.workGroupSize();
   const IVec3    outputGroupSize = inputGroupSize - IVec3(2, 2, 0);
   const uint32_t groupCountX     = uint32_t((sceneLinear.w() + outputGroupSize.x * 2 - 1) / (outputGroupSize.x * 2));

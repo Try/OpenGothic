@@ -31,7 +31,7 @@ class Shaders {
       bool         doMeshShading = false;
       ShadowMethod doShadows     = ShadowMethod::ShadowMap;
       GiMethod     doGi          = GiMethod::None;
-      uint32_t     aaPreset      = 0;
+      AaPreset     aaPreset      = AaPreset::OFF;
 
       bool     doSoftwareRT      = false;
       uint32_t swRenderingPreset = 0;
@@ -81,7 +81,7 @@ class Shaders {
     Tempest::RenderPipeline  tonemapping, tonemappingUpscale;
 
     // AA
-    Tempest::ComputePipeline cmaa2EdgeColor2x2Presets[uint32_t(AaPreset::PRESETS_COUNT)];
+    Tempest::ComputePipeline cmaa2EdgeColor2x2Presets[uint32_t(AaPreset::Count)];
     Tempest::ComputePipeline cmaa2ProcessCandidates;
     Tempest::RenderPipeline  cmaa2DeferredColorApply2x2;
 
