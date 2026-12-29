@@ -694,6 +694,10 @@ bool Interactive::checkUseConditions(Npc& npc) {
       sc.printMobMissingLockpick(npc);
       return false;
       }
+    else if(locked && !isLockCracked) { // no valid key and no lockpick code
+      sc.printMobNeverOpen(npc);
+      return false;
+      }
 
     if(!conditionFunc.empty()) {
       const int check = sc.invokeCond(npc,conditionFunc);
