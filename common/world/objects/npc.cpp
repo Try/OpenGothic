@@ -4100,6 +4100,8 @@ bool Npc::isEnemy(const Npc &other) const {
   }
 
 bool Npc::isDead() const {
+  // https://github.com/Try/OpenGothic/pull/1113#issuecomment-8163277032
+  // monsters (perceptions?) care about HP and ignore ai-state/bs
   return attribute(ATR_HITPOINTS)<=0;
   }
 
