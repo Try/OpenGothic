@@ -18,6 +18,7 @@
 #include "game/globaleffects.h"
 #include "game/serialize.h"
 #include "utils/string_frm.h"
+#include "camera.h"
 #include "gothic.h"
 #include "focus.h"
 #include "resources.h"
@@ -159,6 +160,100 @@ void World::setPlayer(Npc* npc) {
     npc->setPerceptionDisable(PercType(i));
   
   npcPlayer = npc;
+  }
+
+void World::beginControl(Npc& target) {
+  if(npcPlayer==nullptr || ctrlCaster!=nullptr || &target==npcPlayer)
+    return;
+
+  ctrlCaster = npcPlayer;
+  ctrlTarget = &target;
+  ctrlFlashEnd  = tickCount()+2700;
+  ctrlFlashNext = 0;
+
+  ctrlCaster->setProcessPolicy(NpcProcessPolicy::AiNormal);
+  ctrlTarget->setProcessPolicy(NpcProcessPolicy::Player);
+  npcPlayer = ctrlTarget;
+
+  game.script()->setInstanceNPC("HERO",*npcPlayer);
+  if(auto camera = Gothic::inst().camera())
+    camera->reset(npcPlayer);
+  }
+
+void World::endControl(bool preserveTargetState) {
+  if(ctrlCaster==nullptr || ctrlTarget==nullptr)
+    return;
+
+  auto* caster = ctrlCaster;
+  auto* target = ctrlTarget;
+  ctrlCaster = nullptr;
+  ctrlTarget = nullptr;
+  ctrlWarn.reset();
+  ctrlWarnUntil = 0;
+  ctrlEndDelay  = 0;
+  ctrlFlashEnd  = tickCount()+2700;
+  ctrlFlashNext = 0;
+
+  target->setProcessPolicy(NpcProcessPolicy::AiNormal);
+  caster->setProcessPolicy(NpcProcessPolicy::Player);
+  npcPlayer = caster;
+
+  game.script()->setInstanceNPC("HERO",*npcPlayer);
+  if(auto camera = Gothic::inst().camera())
+    camera->reset(npcPlayer);
+
+  if(!preserveTargetState)
+    target->clearState(false);
+
+  // The caster may have left ZS_PC_Controlling (e.g. reacting to damage),
+  // the player must not stay in a script state: it blocks all input.
+  if(!caster->isInState(ScriptFn())) {
+    caster->clearState(false);
+    caster->clearAiQueue();
+    }
+  }
+
+void World::tickControl() {
+  if(ctrlFlashEnd!=0) {
+    const uint64_t now = tickCount();
+    if(now>=ctrlFlashEnd) {
+      ctrlFlash.reset();
+      ctrlFlashEnd = 0;
+      }
+    else if(now>=ctrlFlashNext) {
+      static const std::string argv[] = {"1","255 255 255 255","0.5"};
+      ctrlFlash.reset(new GlobalFx(addGlobalEffect("screenblend.scx",1000,argv,3)));
+      ctrlFlashNext = now+1000;
+      }
+    }
+
+  if(ctrlCaster==nullptr || ctrlTarget==nullptr)
+    return;
+  if(ctrlEndDelay>0 && --ctrlEndDelay==0) {
+    endControl();
+    return;
+    }
+
+  static const float warnDist = 3500.f;
+  static const float endDist  = 4000.f;
+  const float        qDist    = ctrlCaster->qDistTo(*ctrlTarget);
+
+  if(qDist>endDist*endDist) {
+    endControl();
+    return;
+    }
+
+  if(qDist>warnDist*warnDist) {
+    const uint64_t now = tickCount();
+    if(ctrlWarn==nullptr || now>=ctrlWarnUntil) {
+      static const std::string argv[] = {"1","0 100 0 255","0.5"};
+      ctrlWarn.reset(new GlobalFx(addGlobalEffect("screenblend.scx",1000,argv,3)));
+      ctrlWarnUntil = now+1000;
+      }
+    return;
+    }
+
+  ctrlWarn.reset();
   }
 
 void World::postInit() {
@@ -390,6 +485,7 @@ void World::tick(uint64_t dt) {
   if(!doTicks)
     return;
   wobj.tick(dt,dt);
+  tickControl();
   wdynamic->tick(dt);
   if(auto pl = player())
     wsound.tick(*pl);

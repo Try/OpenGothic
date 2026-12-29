@@ -35,6 +35,7 @@ class Effect final {
     void     setLooped(bool l);
 
     void     setTarget   (const Npc* npc);
+    void     setParticleTarget(const Npc* npc);
     void     setOrigin   (Npc* npc);
 
     void     setObjMatrix(const Tempest::Matrix4x4& mt);

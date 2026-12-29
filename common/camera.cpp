@@ -87,8 +87,11 @@ void Camera::reset() {
 void Camera::reset(const Npc* pl) {
   const auto& def = cameraDef();
 
-  userRange    = (def.best_range - def.min_range)/(def.max_range - def.min_range);
-  state.range  = userRange*(def.max_range-def.min_range)+def.min_range;
+  // Some camera modes have no range (min == max); avoid a NaN zoom value.
+  if(def.max_range > def.min_range + 0.01f)
+    userRange = (def.best_range - def.min_range)/(def.max_range - def.min_range); else
+    userRange = 0;
+  state.range = userRange*(def.max_range-def.min_range)+def.min_range;
   state.target = pl ? pl->cameraBone() : Vec3();
 
   state.spin.x  = 0;

@@ -270,6 +270,13 @@ void PlayerControl::drawVobRay(DbgPainter& p) const {
   }
 
 void PlayerControl::tickFocus() {
+  auto w = Gothic::inst().world();
+  if(w!=nullptr && w->isControlling()!=wasControlling) {
+    // keys held from casting must not interact with the controlled NPC's surroundings
+    wasControlling = w->isControlling();
+    clearInput();
+    }
+
   currentFocus = findFocus(&currentFocus);
   setTarget(currentFocus.npc);
 
@@ -605,6 +612,13 @@ bool PlayerControl::tickMove(uint64_t dt) {
 void PlayerControl::implMove(uint64_t dt) {
   auto  w         = Gothic::inst().world();
   Npc&  pl        = *w->player();
+
+  if(ctrl[Action::K_ENTER] && w->isControlling()) {
+    ctrl[Action::K_ENTER] = false;
+    w->endControl();
+    return;
+    }
+
   float rot       = pl.rotation();
   float rotY      = pl.rotationY();
   // 100 / 200 according to some sources, yet my mesures are 90/180
@@ -675,7 +689,10 @@ void PlayerControl::implMove(uint64_t dt) {
       }
     }
 
-  if(!pl.isInState(ScriptFn()) || dlg.isActive()) {
+  const bool isControlled = w->isControlling() &&
+      pl.isInState(ScriptFn(w->script().findSymbolIndex("ZS_Controlled")));
+  // a held cast must still end on key release while a script state (ZS_PC_Controlling) is active
+  if((!pl.isInState(ScriptFn()) && !isControlled && !casting) || dlg.isActive()) {
     runAngleDest = 0;
     return;
     }
