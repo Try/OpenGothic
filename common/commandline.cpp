@@ -289,14 +289,14 @@ CommandLine::CommandLine(int argc, const char** argv) {
     args.parameter("-gi", isGi,         "Set global illumination (0 off, 1 probes, 2 IrrC, 3 microrendering)");
 
     args.parameter("-benchmark", isBenchmark, "Run the benchmark with optional ci mode");
-    args.save("-save", saveDef, "Load a numbered save slot or q for the quicksave at startup");
-    args.shadow("-vsm", ShadowMethod::VirtualShadowMap, shadowEnable, shadowDisable, "Toggle virtual shadow maps");
-    args.shadow("-rtsm", ShadowMethod::SoftwareRayTracing, shadowEnable, shadowDisable, "Toggle ray-traced shadows");
-    args.prefix("-game:", mod, "Set the mod manifest file for GothicStarter compatibility");
+    args.save     ("-save", saveDef, "Load a numbered save slot or q for the quicksave at startup");
+    args.shadow   ("-vsm",  ShadowMethod::VirtualShadowMap, shadowEnable, shadowDisable, "Toggle virtual shadow maps");
+    args.shadow   ("-rtsm", ShadowMethod::SoftwareRayTracing, shadowEnable, shadowDisable, "Toggle ray-traced shadows");
+    args.prefix   ("-game:", mod, "Set the mod manifest file for GothicStarter compatibility");
 
-    args.world("-3d",         wrldDef,      "Same as -w, for original game compatibility");
-    args.player("-player",    plDef,        "Set the script instance of the player (default PC_HERO)");
-    args.time("-time",        startTimeDef, "Set the start time of a new game (default 8:00)");
+    args.world  ("-3d",       wrldDef,      "Same as -w, for original game compatibility");
+    args.player ("-player",   plDef,        "Set the script instance of the player (default PC_HERO)");
+    args.time   ("-time",     startTimeDef, "Set the start time of a new game (default 8:00)");
     args.vanilla("-zWindow",  isWindow,     "Same as -window, for original game compatibility");
     args.vanilla("-zNoMusic", noMusic,      "Disable music");
     args.vanilla("-zNoSound", noSound,      "Disable sound effects and speech");
