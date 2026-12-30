@@ -128,6 +128,10 @@ void MdlVisual::implSetBody(Npc* npc, WorldView& world, MeshObjects::Mesh&& body
   if(auto p = body.protoMesh()) {
     for(auto& att:p->attach) {
       if(!att.hasNode) {
+        if(!head.view.isEmpty() && skeleton!=nullptr && head.boneId==skeleton->findNode(att.name)) {
+          // head from Mdl_SetVisualBody replaces head mesh of the body (hum_Body_CookSmith)
+          continue;
+          }
         auto view = world.addAtachView(att,version);
         setSlotAttachment(std::move(view),att.name);
         }
