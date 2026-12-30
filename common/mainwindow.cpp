@@ -33,7 +33,7 @@ MainWindow::MainWindow(Device& device)
   : Window(Maximized),device(device),swapchain(device,hwnd()),
     atlas(device),rootMenu(keycodec),inventory(keycodec),
     dialogs(inventory),document(keycodec),
-    console(*this),
+    console(*this, player),
 #if defined(__MOBILE_PLATFORM__)
     mobileUi(player),
 #endif

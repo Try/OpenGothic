@@ -5,6 +5,7 @@
 #include <cctype>
 
 #include "utils/string_frm.h"
+#include "world/focus.h"
 #include "world/objects/npc.h"
 #include "world/objects/item.h"
 #include "world/triggers/abstracttrigger.h"
@@ -37,15 +38,48 @@ static bool compareNoCase(std::string_view sa, std::string_view sb) {
 
 template<class T>
 static bool fromString(std::string_view str, T& t) {
-  auto err = std::from_chars(str.data(), str.data()+str.size(),t).ec;
-  if(err!=std::errc())
+  auto result = std::from_chars(str.data(), str.data() + str.size(), t);
+  if(result.ec != std::errc() || result.ptr != str.data() + str.size())
     return false;
   return true;
   }
 
 static bool fromString(std::string_view str, float& t) {
-  t = std::stof(std::string(str));
-  return true;
+  try {
+    size_t parsed = 0;
+    t             = std::stof(std::string(str), &parsed);
+    if(parsed != str.size())
+      return false;
+    return true;
+    }
+  catch(...) {
+    return false;
+    }
+  }
+
+static bool setSymbolValue(zenkit::DaedalusSymbol& sym, std::string_view value, size_t index = 0, zenkit::DaedalusInstance* instance = nullptr) {
+  switch(sym.type()) {
+    case zenkit::DaedalusDataType::INT:
+    case zenkit::DaedalusDataType::FUNCTION: {
+      int32_t v = 0;
+      if(!fromString(value, v))
+        return false;
+      sym.set_int(v, uint16_t(index), instance);
+      return true;
+      }
+    case zenkit::DaedalusDataType::FLOAT: {
+      float v = 0;
+      if(!fromString(value, v))
+        return false;
+      sym.set_float(v, uint16_t(index), instance);
+      return true;
+      }
+    case zenkit::DaedalusDataType::STRING:
+      sym.set_string(value, uint16_t(index), instance);
+      return true;
+    default:
+      return false;
+    }
   }
 
 Marvin::Marvin() {
@@ -62,6 +96,8 @@ Marvin::Marvin() {
     {"p %v",                       C_PrintVar},
     // similar to "Marvin Helper" https://steamcommunity.com/sharedfiles/filedetails/?id=2847617433
     {"set var %v %s",              C_SetVar},
+    {"edit abilities",             C_EditAbilities},
+    {"edit focus",                 C_EditFocus},
 
     // animation
     {"play ani %s",                C_PlayAni},
@@ -450,11 +486,33 @@ bool Marvin::exec(std::string_view v) {
       }
 
     case C_SetVar: {
+      World* world = Gothic::inst().world();
+      if(world == nullptr)
+        return false;
+      return setVariable(world, ret.argv[0], ret.argv[1]);
+      }
+
+    case C_EditAbilities: {
       World* world  = Gothic::inst().world();
       Npc*   player = Gothic::inst().player();
       if(world==nullptr || player==nullptr)
         return false;
-      return setVariable(world, ret.argv[0], ret.argv[1]);
+      return startInstanceEdit(*world, player->handlePtr());
+      }
+
+    case C_EditFocus: {
+      auto* world = Gothic::inst().world();
+      if(world == nullptr)
+        return false;
+      Focus                                     focus = playerFocus();
+      std::shared_ptr<zenkit::DaedalusInstance> instance;
+      if(focus.npc != nullptr)
+        instance = focus.npc->handlePtr();
+      else if(focus.item != nullptr)
+        instance = focus.item->handlePtr();
+      else
+        return false;
+      return startInstanceEdit(*world, std::move(instance));
       }
 
     case C_PlayAni: {
@@ -479,6 +537,75 @@ bool Marvin::exec(std::string_view v) {
     }
 
   return true;
+  }
+
+ScriptInstanceEditor::ScriptInstanceEditor(std::shared_ptr<zenkit::DaedalusInstance> instance,
+                                           std::vector<zenkit::DaedalusSymbol*>      members)
+  :instance(std::move(instance)), members(std::move(members)) {
+  }
+
+bool Marvin::startInstanceEdit(World& world, std::shared_ptr<zenkit::DaedalusInstance> instance ) {
+  auto& vm  = world.script().getVm();
+  auto* sym = vm.find_symbol_by_instance(instance);
+  if(sym == nullptr)
+    return false;
+  std::string title = sym->name();
+  while(sym->parent() != uint32_t(-1))
+    sym = vm.find_symbol_by_index(sym->parent());
+  title.append(" (" + sym->name() + ")");
+  auto members = vm.find_class_members(*sym);
+  auto session = ScriptInstanceEditor(std::move(instance), std::move(members));
+  onInstanceEdit(std::move(session), std::move(title));
+  return true;
+  }
+
+std::string ScriptInstanceEditor::symbolValue(zenkit::DaedalusSymbol& symbol, size_t index) const {
+  switch(symbol.type()) {
+    case zenkit::DaedalusDataType::INT:
+    case zenkit::DaedalusDataType::FUNCTION:
+      return std::to_string(symbol.get_int(uint16_t(index), instance.get()));
+    case zenkit::DaedalusDataType::FLOAT:
+      return std::to_string(symbol.get_float(uint16_t(index), instance.get()));
+    case zenkit::DaedalusDataType::STRING:
+      return symbol.get_string(uint16_t(index), instance.get());
+    default:
+      return std::string();
+    }
+  }
+
+bool ScriptInstanceEditor::populateArrayEntries(std::vector<StringPair>& entries, size_t index) const  {
+  auto* sym = members[index];
+  if(sym->count() <= 1)
+    return false;
+  auto        n    = sym->name().find('.') + 1;
+  std::string name = sym->name().substr(n);
+  entries.resize(sym->count() + 2);
+  for(size_t i=0; i<sym->count(); ++i) {
+    string_frm str = {name," (",i,")"};
+    entries[i+1] = {str.c_str(), symbolValue(*sym, i)};
+    }
+  entries.back().clear();
+  return true;
+  }
+
+void ScriptInstanceEditor::populateClassEntries(std::vector<StringPair>& entries) const {
+  entries.resize(members.size() + 2);
+  for(size_t i=0; i<members.size(); ++i) {
+    auto&       member = members[i];
+    auto        n      = member->name().find('.') + 1;
+    std::string name   = member->name().substr(n);
+    if(member->count()>1) {
+      string_frm str = {"(",member->count(),")"};
+      entries[i+1] = {std::move(name), str.c_str()};
+      } else {
+      entries[i+1] = {std::move(name), symbolValue(*member)};
+      }
+    }
+  entries.back().clear();
+  }
+
+bool ScriptInstanceEditor::setValue(size_t memberIndex,  std::string_view value,size_t index) {
+  return setSymbolValue(*members[memberIndex], value, index, instance.get());
   }
 
 bool Marvin::addItemOrNpcBySymbolName(World* world, std::string_view name, const Tempest::Vec3& at) {
@@ -540,29 +667,10 @@ bool Marvin::setVariable(World* world, std::string_view name, std::string_view v
   auto*  sym = sc.findSymbol(name);
   if(sym==nullptr)
     return false;
-  switch(sym->type()) {
-    case zenkit::DaedalusDataType::INT: {
-      int32_t valueI = 0;
-      if(!fromString(value, valueI))
-        return false;
-      sym->set_int(valueI);
-      break;
-      }
-    case zenkit::DaedalusDataType::FLOAT: {
-      float valueF = 0;
-      if(!fromString(value, valueF))
-        return false;
-      sym->set_float(valueF);
-      break;
-      }
-    case zenkit::DaedalusDataType::STRING:
-      sym->set_string(value);
-      break;
-    case zenkit::DaedalusDataType::INSTANCE:
+  if(!setSymbolValue(*sym, value)) {
+    if(sym->type() == zenkit::DaedalusDataType::INSTANCE)
       print("unable to override instance variable");
-      break;
-    default:
-      return false;
+    return false;
     }
   printVariable(world, name);
   return true;
