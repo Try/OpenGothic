@@ -116,6 +116,18 @@ void WorldObjects::load(Serialize &fin) {
   for(auto& i:routines)
     i.load(fin);
 
+  if(fin.version()>55) {
+    fin.setEntry("worlds/",fin.worldName(),"/effects");
+    fin.read(sz);
+    for(size_t i=0; i<sz; ++i) {
+      EffectState e;
+      fin.read(e.timeUntil);
+      e.eff.load(fin,owner);
+      if(e.eff.handle()!=nullptr)
+        effects.push_back(std::move(e));
+      }
+    }
+
   for(auto& i:interactiveObj)
     i->postValidate();
   for(auto& i:npcArr)
@@ -149,6 +161,18 @@ void WorldObjects::save(Serialize &fout) {
   fout.write(uint32_t(routines.size()));
   for(auto& i:routines)
     i.save(fout);
+
+  uint32_t size = 0;
+  for(auto& i:effects)
+    size += i.eff.isPersistent() ? 1 : 0;
+  fout.setEntry("worlds/",fout.worldName(),"/effects");
+  fout.write(size);
+  for(auto& i:effects) {
+    if(!i.eff.isPersistent())
+      continue;
+    fout.write(i.timeUntil);
+    i.eff.save(fout);
+    }
   }
 
 void WorldObjects::tick(uint64_t dt, uint64_t dtPlayer) {

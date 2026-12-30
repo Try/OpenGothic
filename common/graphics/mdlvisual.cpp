@@ -26,6 +26,17 @@ void MdlVisual::save(Serialize &fout, const Npc&) const {
     fout.write(std::string(""));
   solver.save(fout);
   skInst->save(fout);
+
+  uint32_t size = 0;
+  for(auto& i:effects)
+    size += i.view.isPersistent() ? 1 : 0;
+  fout.write(size);
+  for(auto& i:effects) {
+    if(!i.view.isPersistent())
+      continue;
+    fout.write(i.timeUntil);
+    i.view.save(fout);
+    }
   }
 
 void MdlVisual::save(Serialize& fout, const Interactive&) const {
@@ -44,6 +55,22 @@ void MdlVisual::load(Serialize& fin, Npc& npc) {
   skInst->load(fin,solver);
   if(skeleton!=nullptr)
     rebindAttaches(*skeleton);
+
+  effects.clear();
+  if(fin.version()<56)
+    return;
+  uint32_t size = 0;
+  fin.read(size);
+  for(uint32_t i=0; i<size; ++i) {
+    uint64_t timeUntil = 0;
+    Effect   e;
+    fin.read(timeUntil);
+    e.load(fin,npc.world());
+    if(e.handle()==nullptr || skeleton==nullptr)
+      continue;
+    startEffect(npc.world(),std::move(e),0,true);
+    effects.back().timeUntil = timeUntil;
+    }
   }
 
 void MdlVisual::load(Serialize& fin, Interactive&) {

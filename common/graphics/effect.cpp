@@ -2,6 +2,7 @@
 
 #include <Tempest/Log>
 
+#include "game/serialize.h"
 #include "graphics/mesh/skeleton.h"
 #include "world/objects/npc.h"
 #include "world/world.h"
@@ -213,7 +214,9 @@ void Effect::setKey(World& owner, SpellFxKey k, int32_t keyLvl) {
   if(root==nullptr)
     return;
 
-  key = root->key(k,keyLvl);
+  key          = root->key(k,keyLvl);
+  this->keyId  = k;
+  this->keyLvl = keyLvl;
 
   const VisualFx* vfx = root->emFXCreate;
   if(key!=nullptr && key->emCreateFXID!=nullptr)
@@ -296,6 +299,52 @@ void Effect::bindAttaches(const Pose& p, const Skeleton& to) {
     }
   if(root!=nullptr && root->isMeshEmmiter())
     pfx.setMesh(meshEmitter,pose);
+  }
+
+void Effect::save(Serialize& fout) const {
+  fout.write(std::string_view(root->dbgName),uint8_t(keyId),keyLvl,pos);
+  fout.write(origin,target,splId,active,looped);
+
+  uint32_t size = 0;
+  for(auto* i=this; i!=nullptr; i=i->next.get())
+    ++size;
+  fout.write(size);
+  for(auto* i=this; i!=nullptr; i=i->next.get())
+    i->gfx.save(fout);
+  }
+
+void Effect::load(Serialize& fin, World& owner) {
+  std::string name;
+  uint8_t     k = 0;
+  fin.read(name,k,keyLvl,pos);
+  fin.read(origin,target,splId,active,looped);
+
+  root = Gothic::inst().loadVisualFx(name);
+  if(root!=nullptr) {
+    nodeSlot = root->emTrjOriginNode;
+    setKey(owner,SpellFxKey(k),keyLvl);
+    }
+
+  uint32_t size = 0;
+  fin.read(size);
+  auto* e = this;
+  for(uint32_t i=0; i<size; ++i) {
+    GlobalFx  dummy;
+    GlobalFx& fx = e==nullptr ? dummy : e->gfx;
+    fx.load(fin);
+    if(e!=nullptr)
+      e = e->next.get();
+    }
+
+  // NOTE: particles start over, make sure that they don't deal damage twice
+  for(e=this; e!=nullptr; e=e->next.get()) {
+    e->origin = origin;
+    e->target = target;
+    e->splId  = splId;
+    e->pfx.setTarget(target);
+    e->setPhysicsDisable();
+    }
+  setActive(active);
   }
 
 void Effect::onCollide(World& world, const VisualFx* root, const Vec3& pos, Npc* npc, Npc* other, int32_t splId) {

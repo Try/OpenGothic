@@ -45,9 +45,13 @@ class Effect final {
 
     uint64_t effectPrefferedTime() const;
     bool     isAlive() const;
+    bool     isPersistent() const { return root!=nullptr && active; }
     void     setPhysicsDisable();
 
     void     bindAttaches  (const Pose& pose, const Skeleton& to);
+    void     save(Serialize& fout) const;
+    void     load(Serialize& fin, World& owner);
+
     static void onCollide  (World& owner, const VisualFx* root, const Tempest::Vec3& pos, Npc* npc, Npc* other, int32_t splId);
 
   private:
@@ -60,6 +64,8 @@ class Effect final {
 
     const VisualFx::Key*  key  = nullptr;
     const VisualFx*       root = nullptr;
+    SpellFxKey            keyId  = SpellFxKey::Count;
+    int32_t               keyLvl = 0;
 
     PfxEmitter            pfx;
     Sound                 sfx;

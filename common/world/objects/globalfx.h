@@ -3,6 +3,8 @@
 #include <memory>
 #include "game/globaleffects.h"
 
+class Serialize;
+
 class GlobalFx {
   public:
     GlobalFx();
@@ -11,6 +13,9 @@ class GlobalFx {
     ~GlobalFx();
 
     uint64_t effectPrefferedTime() const;
+
+    void     save(Serialize& fout) const;
+    void     load(Serialize& fin);
 
   private:
     GlobalFx(const std::shared_ptr<GlobalEffects::Effect>& h);
