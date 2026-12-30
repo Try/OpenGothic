@@ -97,7 +97,7 @@ Renderer::Renderer() {
 
   sky.cloudsLut     = device.image2d   (sky.lutRGBAFormat,  2,  1);
   sky.transLut      = device.attachment(sky.lutRGBFormat, 256, 64);
-  sky.multiScatLut  = device.attachment(sky.lutRGBFormat,  32, 32);
+  sky.multiScatLut  = device.image2d   (sky.lutRGBFormat,  32, 32);
   sky.viewLut       = device.attachment(Tempest::TextureFormat::RGBA32F, 128, 64);
   sky.viewCldLut    = device.attachment(Tempest::TextureFormat::RGBA32F, 512, 256);
   sky.irradianceLut = device.image2d(TextureFormat::RGBA32F, 3,2);
@@ -249,7 +249,7 @@ void Renderer::onWorldChanged() {
   Resources::recycle(std::move(microrendering.hashTable));
   Resources::recycle(std::move(microrendering.voteTable));
   Resources::recycle(std::move(microrendering.renderQueue));
-  sky.lutIsInitialized = false;
+  sky.lutCachedState = -1;
   resetSkyFog();
   }
 
@@ -484,7 +484,7 @@ void Renderer::resetSkyFog() {
   Resources::recycle(std::move(sky.fogLut3D));
   Resources::recycle(std::move(sky.fogLut3DMs));
 
-  sky.lutIsInitialized = false;
+  sky.lutCachedState = -1;
 
   switch(sky.quality) {
     case None:
@@ -509,8 +509,10 @@ void Renderer::prepareSky(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldVi
   auto& scene   = wview.sceneGlobals();
 
   cmd.setDebugMarker("Sky LUT");
-  if(!sky.lutIsInitialized) {
-    sky.lutIsInitialized = true;
+
+  const int lutState = std::clamp(int(wview.sky().isNight() * 255), 0, 255);
+  if(lutState!=sky.lutCachedState) {
+    sky.lutCachedState = lutState;
 
     cmd.setFramebuffer({});
     cmd.setBinding(0, sky.cloudsLut);
@@ -528,13 +530,13 @@ void Renderer::prepareSky(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldVi
     cmd.setPipeline(shaders.skyTransmittance);
     cmd.draw(nullptr, 0, 3);
 
-    sz = Vec2(float(sky.multiScatLut.w()), float(sky.multiScatLut.h()));
-    cmd.setFramebuffer({{sky.multiScatLut, Tempest::Discard, Tempest::Preserve}});
-    cmd.setBinding(0, sky.transLut, sky.sampler);
-    cmd.setBinding(1, sky.cloudsLut, Sampler::bilinear(ClampMode::ClampToEdge));
-    cmd.setPushData(&sz, sizeof(sz));
+    cmd.setFramebuffer({});
+    cmd.setBinding(0, sky.multiScatLut);
+    cmd.setBinding(1, sky.transLut, sky.sampler);
+    cmd.setBinding(2, sky.cloudsLut, Sampler::bilinear(ClampMode::ClampToEdge));
+    cmd.setBinding(3, scene.uboGlobal[SceneGlobals::V_Main]);
     cmd.setPipeline(shaders.skyMultiScattering);
-    cmd.draw(nullptr, 0, 3);
+    cmd.dispatch(size_t(sky.multiScatLut.w()), size_t(sky.multiScatLut.h()));
     }
 
   auto sz = Vec2(float(sky.viewLut.w()), float(sky.viewLut.h()));

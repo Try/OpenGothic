@@ -135,7 +135,10 @@ void Shaders::compileShaders() noexcept {
   irradiance         = computeShader("irradiance.comp.sprv");
   cloudsLut          = computeShader("clouds_lut.comp.sprv");
   skyTransmittance   = postEffect("sky_transmittance");
-  skyMultiScattering = postEffect("sky_multi_scattering");
+  if(device.properties().hasStorageFormat(TextureFormat::R11G11B10UF))
+    skyMultiScattering = computeShader("sky_multi_scattering.comp.sprv");
+  else
+    skyMultiScattering = computeShader("sky_multi_scattering_rgba8.comp.sprv");
   skyViewLut         = postEffect("sky_view_lut");
   skyViewCldLut      = postEffect("sky_view_clouds_lut");
 

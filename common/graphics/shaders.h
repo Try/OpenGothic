@@ -64,12 +64,12 @@ class Shaders {
     Tempest::ComputePipeline irradiance;
 
     // Scalable and Production Ready Sky and Atmosphere
-    Tempest::RenderPipeline  skyTransmittance, skyMultiScattering;
+    Tempest::RenderPipeline  skyTransmittance;
     Tempest::RenderPipeline  skyViewLut, skyViewCldLut, sky, skySep;
     Tempest::RenderPipeline  fog;
     Tempest::RenderPipeline  fog3dHQ;
     Tempest::RenderPipeline  sun;
-    Tempest::ComputePipeline cloudsLut, fogOcclusion;
+    Tempest::ComputePipeline cloudsLut, skyMultiScattering, fogOcclusion;
     Tempest::ComputePipeline fogViewLut3d, fogViewLutSep;
     Tempest::ComputePipeline skyExposure;
 
