@@ -14,11 +14,16 @@
 layout(binding = 6) uniform accelerationStructureEXT topLevelAS;
 #endif
 #if defined(RAY_QUERY_AT)
+struct RtObjectDesc {
+  uint bucketId;
+  uint vboId;
+  uint firstPrimitive;
+  };
 layout(binding = 7) uniform sampler smp;
 layout(binding = 8) uniform texture2D textures[];
 layout(binding = 9, std430) readonly buffer Vbo { float vert[]; } vbo[];
 layout(binding = 10, std430) readonly buffer Ibo { uint index[]; } ibo[];
-layout(binding = 11, std430) readonly buffer Desc { uvec2 rtDesc[]; };
+layout(binding = 11, std430) readonly buffer Desc { RtObjectDesc rtDesc[]; };
 #endif
 
 const uint CM_Opaque       = 0x1;
@@ -32,7 +37,8 @@ const uint RayFlagsShadow = gl_RayFlagsCullBackFacingTrianglesEXT | gl_RayFlagsT
 #endif
 
 struct HitDesc {
-  uint instanceId;
+  uint bucketId;
+  uint vboId;
   uint primitiveId;
   vec3 baryCoord;
   bool opaque;
@@ -95,10 +101,10 @@ uvec3 pullTriangleIds(uint id, uint primitiveID) {
   }
 
 HitDesc makeHitDesc(uint descId, uint primitive, vec2 bc) {
-  // rtDesc packs the instance ID and first primitive with material flags.
-  const uvec2 desc = rtDesc[descId];
-  return HitDesc(desc.x, primitive + (desc.y & 0x00FFFFFFu), vec3(1.0 - bc.x - bc.y, bc),
-                 (desc.y & 0x01000000u) != 0u, (desc.y & 0x02000000u) != 0u);
+  const RtObjectDesc desc = rtDesc[descId];
+  return HitDesc(desc.bucketId, desc.vboId, primitive + (desc.firstPrimitive & 0x00FFFFFFu),
+                 vec3(1.0 - bc.x - bc.y, bc), (desc.firstPrimitive & 0x01000000u) != 0u,
+                 (desc.firstPrimitive & 0x02000000u) != 0u);
   }
 
 HitDesc pullHitDesc(in rayQueryEXT rq) {
@@ -112,39 +118,46 @@ HitDesc pullCommittedHitDesc(in rayQueryEXT rq) {
   }
 
 vec2 hitTexcoord(HitDesc hit, uvec3 index) {
-  const uint id = hit.instanceId;
+  const uint id = hit.vboId;
   const vec3 b  = hit.baryCoord;
   return b.x * pullTexcoord(id, index.x) + b.y * pullTexcoord(id, index.y) + b.z * pullTexcoord(id, index.z);
   }
 
 vec4 resolveHit(in rayQueryEXT rq) {
   const HitDesc hit = pullHitDesc(rq);
-  const uvec3 index = pullTriangleIds(hit.instanceId, hit.primitiveId);
-  return sampleHitTexture(hit.instanceId, hitTexcoord(hit, index), 0.0);
+  const uvec3 index = pullTriangleIds(hit.bucketId, hit.primitiveId);
+  return sampleHitTexture(hit.bucketId, hitTexcoord(hit, index), 0.0);
   }
 
 ResolvedHit resolveCommittedHit(in rayQueryEXT rq) {
   const HitDesc hit   = pullCommittedHitDesc(rq);
-  const uint    id    = hit.instanceId;
-  const uvec3   index = pullTriangleIds(id, hit.primitiveId);
+  const uint    id    = hit.vboId;
+  const uvec3   index = pullTriangleIds(hit.bucketId, hit.primitiveId);
   const vec3    b     = hit.baryCoord;
   const vec3    n     = b.x * pullNormal(id, index.x) + b.y * pullNormal(id, index.y) + b.z * pullNormal(id, index.z);
   const mat3 matrix = mat3(rayQueryGetIntersectionObjectToWorldEXT(rq, true));
-  return ResolvedHit(rayQueryGetIntersectionTEXT(rq, true), id, hitTexcoord(hit, index), normalize(matrix * n),
+  return ResolvedHit(rayQueryGetIntersectionTEXT(rq, true), hit.bucketId, hitTexcoord(hit, index), normalize(matrix * n),
                      rayQueryGetIntersectionFrontFaceEXT(rq, true));
   }
 
-void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery) {
+void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery, int maxIter) {
+  int tests = 0;
   while(rayQueryProceedEXT(rayQuery)) {
     const uint type = rayQueryGetIntersectionTypeEXT(rayQuery,false);
     if(type==gl_RayQueryCandidateIntersectionTriangleEXT) {
-      if(!rayQueryGetIntersectionFrontFaceEXT(rayQuery, false))
-        continue;
-      if(resolveHit(rayQuery).a <= 0.5)
-        continue;
+      // Once the budget is exhausted, treat the remaining candidates as opaque.
+      if(maxIter<0 || tests<maxIter) {
+        ++tests;
+        if(resolveHit(rayQuery).a <= 0.5)
+          continue;
+        }
       rayQueryConfirmIntersectionEXT(rayQuery);
       }
     }
+  }
+
+void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery) {
+  rayQueryProceedAlphaTest(rayQuery, -1);
   }
 #elif defined(RAY_QUERY)
 void rayQueryProceedAlphaTest(in rayQueryEXT rayQuery) {

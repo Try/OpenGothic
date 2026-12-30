@@ -69,6 +69,11 @@ vec3 gameTonemap(vec3 color, const VideoSettings s) {
   color = max(vec3(0), color + vec3(s.brightness));
   color = color * vec3(s.contrast);
 
+  // Shadow lift
+  // float lum  = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  // float lift = 1.0 - smoothstep(0.0, 0.2, lum);
+  // color *= 1.0 + lift * 0.5;
+
   // Tonemapping
   color = acesTonemap(color);
 

@@ -1,0 +1,37 @@
+#version 450
+
+#include "materials/materials_common.glsl"
+#include "materials/vertex_process.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform Push {
+  uint instanceId;
+  uint vertexCount;
+  };
+
+layout(binding = 6, std430) writeonly buffer OutputVertices {
+  float vertices[];
+  } dst;
+
+void main() {
+  const uint id = gl_GlobalInvocationID.x;
+  if(id>=vertexCount)
+    return;
+
+  const Vertex v = pullVertex(0, id);
+  Varyings attr;
+  const vec3 pos = processVertexCommon(attr, v, 0, instanceId, id);
+
+  // Resources::Vertex, with world-space positions for an identity TLAS transform.
+  const uint i = id*9;
+  dst.vertices[i+0] = pos.x;
+  dst.vertices[i+1] = pos.y;
+  dst.vertices[i+2] = pos.z;
+  dst.vertices[i+3] = attr.normal.x;
+  dst.vertices[i+4] = attr.normal.y;
+  dst.vertices[i+5] = attr.normal.z;
+  dst.vertices[i+6] = v.uv.x;
+  dst.vertices[i+7] = v.uv.y;
+  dst.vertices[i+8] = uintBitsToFloat(v.color);
+  }

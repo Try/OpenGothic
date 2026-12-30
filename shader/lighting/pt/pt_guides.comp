@@ -1,0 +1,51 @@
+#version 460
+
+#define NRD_GLSL
+//This shader prepares data for NRD
+// NRD 4.18 uses HLSL [flatten], GLSL requires [[flatten]].
+#define flatten [flatten]
+
+#extension GL_EXT_control_flow_attributes : require
+
+#include "scene.glsl"
+#include "lighting/pt/pt_signal.glsl"
+#include "NRD.hlsli"
+#undef flatten
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, std140) uniform UboScene {
+  SceneDesc scene;
+  };
+layout(binding = 1, rgba16f) uniform writeonly image2D guideNormal;
+layout(binding = 2, r32f)    uniform writeonly image2D guideDepth;
+layout(binding = 3, rgba16f) uniform writeonly image2D guideMotion;
+layout(binding = 4) uniform sampler2D primaryNormal;
+layout(binding = 5) uniform sampler2D primaryDepth;
+layout(binding = 6) uniform sampler2D primaryMotion;
+
+void main() {
+  ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+  ivec2 size = imageSize(guideNormal);
+  if(any(greaterThanEqual(cell,size)))
+    return;
+
+  ivec2 fullSize = textureSize(primaryDepth,0);
+  ivec2 pixel    = ptFullPixel(cell,fullSize,size);
+  float z        = texelFetch(primaryDepth,pixel,0).x;
+  vec4  normal   = texelFetch(primaryNormal,pixel,0);
+  vec3  motion   = texelFetch(primaryMotion,pixel,0).xyz;
+  vec4  packed   = vec4(0);
+  if(z<PtSkyDepth) {
+    vec3 n = normalize(normal.xyz);
+    if(normal.w>0.5) {
+      vec2 uv = (vec2(pixel)+0.5)/vec2(fullSize);
+      vec4 s  = scene.viewProjectLwcInv * vec4(uv*2.0-1.0,0.0,1.0);
+      n = faceforward(n,s.xyz/s.w,n);
+      }
+    packed = NRD_FrontEnd_PackNormalAndRoughness(n,1.0,normal.w);
+    }
+  imageStore(guideNormal,cell,packed);
+  imageStore(guideDepth,cell,vec4(z));
+  imageStore(guideMotion,cell,vec4(motion,0.0));
+  }

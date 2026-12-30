@@ -23,6 +23,10 @@ class DrawCommands {
 
     struct DrawCmd {
       const Tempest::RenderPipeline* pMain        = nullptr;
+      /// <summary>
+      /// Path tracing primary rasterization pipeline
+      /// </summary>
+      const Tempest::RenderPipeline* pPt          = nullptr;
       const Tempest::RenderPipeline* pShadow      = nullptr;
       const Tempest::RenderPipeline* pVsm         = nullptr;
       const Tempest::RenderPipeline* pHiZ         = nullptr;
@@ -57,7 +61,8 @@ class DrawCommands {
     void     visibilityVsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
     void     drawHiZ(Tempest::Encoder<Tempest::CommandBuffer>& cmd);
-    void     drawCommon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, SceneGlobals::VisCamera viewId, Material::AlphaFunc func);
+    void     drawCommon(Tempest::Encoder<Tempest::CommandBuffer>& cmd, SceneGlobals::VisCamera viewId,
+                        Material::AlphaFunc func, bool ptGBuffer = false);
 
     void     drawVsm(Tempest::Encoder<Tempest::CommandBuffer>& cmd);
 
@@ -92,6 +97,7 @@ class DrawCommands {
       L_SceneClr   = 12,
       L_GDepth     = 13,
       L_CmdOffsets = 14,
+      L_RtVbo      = 15,
       L_VsmPages   = L_Shadow0,
       L_Lights     = L_Shadow1,
       };
@@ -112,7 +118,8 @@ class DrawCommands {
 
     bool                     isViewEnabled(SceneGlobals::VisCamera v) const;
 
-    void                     setBindings(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const DrawCmd& cx, SceneGlobals::VisCamera viewId);
+    void setBindings(Tempest::Encoder<Tempest::CommandBuffer>& cmd, const DrawCmd& cx, SceneGlobals::VisCamera viewId,
+                     bool ptGBuffer = false);
 
     VisualObjects&           owner;
     DrawBuckets&             buckets;

@@ -86,7 +86,7 @@ void InstanceStorage::Id::set(const void* data, size_t offset, size_t size) {
   if(std::memcmp(src, dst, size)==0)
     return;
 
-  if((offset%blockSz)==0) {
+  if((offset % blockSz) == 0 || size <= blockSz - offset % blockSz) {
     for(size_t i=0; i<size; i+=blockSz) {
       const size_t sz = std::min(blockSz, size-i);
       std::memcpy(dst+i, src+i, sz);

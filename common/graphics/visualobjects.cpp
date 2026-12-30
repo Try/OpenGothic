@@ -2,27 +2,16 @@
 
 #include <Tempest/Log>
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <cassert>
 
 #include "graphics/mesh/submesh/animmesh.h"
 #include "graphics/mesh/submesh/bvhpartition.h"
+#include "graphics/shaders.h"
 #include "gothic.h"
 
 using namespace Tempest;
-
-static RtScene::Category toRtCategory(DrawCommands::Type t) {
-  switch (t) {
-    case DrawCommands::Landscape: return RtScene::Landscape;
-    case DrawCommands::Static:    return RtScene::Static;
-    case DrawCommands::Movable:   return RtScene::Movable;
-    case DrawCommands::Animated:  return RtScene::None;
-    case DrawCommands::Pfx:       return RtScene::None;
-    case DrawCommands::Morph:     return RtScene::None;
-    }
-  return RtScene::None;
-  }
-
 
 struct VisualObjects::InstanceDesc {
   void setPosition(const Tempest::Matrix4x4& m) {
@@ -33,8 +22,8 @@ struct VisualObjects::InstanceDesc {
   float    pos[4][3] = {};
   float    fatness   = 0;
   uint32_t animPtr   = 0;
-  uint32_t padd0     = {};
-  uint32_t padd1     = {};
+  uint32_t vboId     = uint32_t(-1);
+  uint32_t prevVboId = uint32_t(-1);
   };
 
 struct VisualObjects::MorphDesc final {
@@ -53,8 +42,8 @@ struct VisualObjects::MorphData {
 void VisualObjects::Item::setObjMatrix(const Tempest::Matrix4x4& pos) {
   if(owner!=nullptr) {
     auto& obj = owner->objects[id];
-    if(obj.pos!=pos)
-      owner->updateRtAs(id);
+    if(obj.type == DrawCommands::Static && obj.pos != pos)
+      owner->scene.rtScene.invalidateStatic();
     obj.pos = pos;
     owner->updateInstance(id);
     }
@@ -147,7 +136,7 @@ std::pair<uint32_t, uint32_t> VisualObjects::Item::meshSlice() const {
   }
 
 
-VisualObjects::VisualObjects(const SceneGlobals& scene, const std::pair<Vec3, Vec3>& bbox)
+VisualObjects::VisualObjects(SceneGlobals& scene, const std::pair<Vec3, Vec3>& bbox)
     : scene(scene), drawCmd(*this, bucketsMem, clustersMem, scene) {
   objectsMorph.reserve(1024);
   }
@@ -174,24 +163,11 @@ void VisualObjects::updateInstance(size_t id, Matrix4x4* pos) {
     }
   }
 
-void VisualObjects::updateRtAs(size_t id) {
-  auto& obj = objects[id];
-  auto& mat = obj.bucketId->mat;
-
-  bool useBlas = toRtCategory(obj.type)!=RtScene::None;
-  if(mat.alpha==Material::Ghost)
-    useBlas = false;
-  if(mat.alpha!=Material::Solid && mat.alpha!=Material::AlphaTest && mat.alpha!=Material::Transparent)
-    useBlas = false;
-
-  if(!useBlas)
-    return;
-
-  auto& mesh = *obj.bucketId->staticMesh;
-  if(auto b = mesh.blas(obj.iboOff, obj.iboLen)) {
-    (void)b;
-    notifyTlas(mat, toRtCategory(obj.type));
-    }
+void VisualObjects::invalidateRt(const VisualObject& obj) {
+  if(obj.type == DrawCommands::Landscape)
+    scene.rtScene.invalidateLandscape();
+  if(obj.type == DrawCommands::Static)
+    scene.rtScene.invalidateStatic();
   }
 
 VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& mat,
@@ -209,7 +185,7 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
   auto         type = (staticDraw ? DrawCommands::Static : DrawCommands::Movable);
   const size_t id     = implAlloc();
 
-  Object& obj = objects[id];
+  auto& obj = objects[id];
 
   if(mesh.morph.anim!=nullptr) {
     type = DrawCommands::Morph;
@@ -238,7 +214,9 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
     }
 
   updateInstance(id);
-  updateRtAs(id);
+  if(trackRtDynamics)
+    registerRtDynamic(id);
+  invalidateRt(obj);
   return Item(*this, id);
   }
 
@@ -257,7 +235,7 @@ VisualObjects::Item VisualObjects::get(const AnimMesh& mesh, const Material& mat
 
   const size_t id = implAlloc();
 
-  Object& obj = objects[id];
+  auto& obj = objects[id];
 
   obj.type      = DrawCommands::Type::Animated;
   obj.iboOff    = uint32_t(iboOff);
@@ -271,11 +249,12 @@ VisualObjects::Item VisualObjects::get(const AnimMesh& mesh, const Material& mat
   if(obj.isEmpty())
     return Item(); // null command
   obj.animPtr     = anim.offsetId<Matrix4x4>();
+  if(trackRtDynamics)
+    registerRtDynamic(id);
   obj.objInstance = instanceMem.alloc(sizeof(InstanceDesc));
   clustersMem[obj.clusterId].instanceId = obj.objInstance.offsetId<InstanceDesc>();
 
   updateInstance(id);
-  updateRtAs(id);
   return Item(*this, id);
   }
 
@@ -290,7 +269,7 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
 
   const size_t id = implAlloc();
 
-  Object& obj = objects[id];
+  auto& obj = objects[id];
 
   obj.type      = DrawCommands::Type::Landscape;
   obj.iboOff    = uint32_t(iboOff);
@@ -333,7 +312,7 @@ VisualObjects::Item VisualObjects::get(const StaticMesh& mesh, const Material& m
     tlasDirty = true;
     }
 
-  updateRtAs(id);
+  invalidateRt(obj);
   return Item(*this, id);
   }
 
@@ -349,21 +328,23 @@ size_t VisualObjects::implAlloc() {
   }
 
 void VisualObjects::free(size_t id) {
-  Object& obj = objects[id];
+  auto& obj = objects[id];
 
   const uint32_t meshletCount = (obj.iboLen/PackedMesh::MaxInd);
   const uint32_t numCluster = (obj.type==DrawCommands::Landscape ? meshletCount : 1);
 
   drawCmd.addClusters(obj.cmdId, -meshletCount);
   clustersMem.free(obj.clusterId, numCluster);
-  updateRtAs(id);
+  invalidateRt(obj);
 
   if(obj.wind==zenkit::AnimationType::NONE)
     objectsWind.erase(id);
   if(obj.type==DrawCommands::Morph)
     objectsMorph.erase(id);
+  if(trackRtDynamics)
+    unregisterRtDynamic(id);
 
-  obj = Object();
+  obj = VisualObject();
   while(objects.size()>0) {
     if(!objects.back().isEmpty())
       break;
@@ -482,6 +463,7 @@ void VisualObjects::setAsGhost(size_t id, bool g) {
     obj.bucketId = bucketsMem.alloc(mat, *bx.animMesh);
 
   obj.cmdId = drawCmd.commandId(mat, cx.type, obj.bucketId.toInt());
+  invalidateRt(obj);
   drawCmd.addClusters(obj.cmdId, +meshletCount);
 
   const uint32_t numCluster = (obj.type==DrawCommands::Landscape ? meshletCount : 1);
@@ -575,6 +557,7 @@ void VisualObjects::preFrameUpdateWind() {
     pos[1][2] += scene.windDir.y*a;
 
     updateInstance(id, &pos);
+    scene.rtScene.setInstancePosition(objects[id].rtInstanceId, pos);
     }
   }
 
@@ -644,6 +627,16 @@ void VisualObjects::drawGBuffer(Tempest::Encoder<CommandBuffer>& cmd) {
   drawCmd.drawCommon(cmd, SceneGlobals::V_Main, Material::AlphaTest);
   }
 
+/// <summary>
+/// Rasterized primary visibility pass
+/// </summary>
+/// <param name="cmd"></param>
+void VisualObjects::drawPtGBuffer(Tempest::Encoder<CommandBuffer>& cmd) {
+  drawCmd.drawCommon(cmd, SceneGlobals::V_Main, Material::Solid, true);
+  drawCmd.drawCommon(cmd, SceneGlobals::V_Main, Material::AlphaTest, true);
+  drawCmd.drawCommon(cmd, SceneGlobals::V_Main, Material::Water, true);
+  }
+
 void VisualObjects::drawShadow(Tempest::Encoder<Tempest::CommandBuffer>& cmd, int layer) {
   // return;
   auto view = SceneGlobals::VisCamera(SceneGlobals::V_Shadow0 + layer);
@@ -659,31 +652,223 @@ void VisualObjects::drawHiZ(Tempest::Encoder<Tempest::CommandBuffer>& cmd) {
   drawCmd.drawHiZ(cmd);
   }
 
-void VisualObjects::notifyTlas(const Material& m, RtScene::Category cat) {
-  scene.rtScene.notifyTlas(m,cat);
-  }
-
 void VisualObjects::postFrameupdate() {
   instanceMem.join();
   }
 
-bool VisualObjects::updateRtScene(RtScene& out) {
-  if(!out.isUpdateRequired())
-    return false;
-  for(auto& obj:objects) {
-    if(obj.isEmpty())
-      continue;
-    auto& bucket = *obj.bucketId;
-    auto* mesh   = bucket.staticMesh;
-    auto& mat    = bucket.mat;
-    if(mesh==nullptr)
-      continue;
-    if(auto blas = mesh->blas(obj.iboOff, obj.iboLen)) {
-      out.addInstance(obj.pos, *blas, mat, *mesh, obj.iboOff, obj.iboLen, toRtCategory(obj.type));
+void VisualObjects::allocateRtSkin(RtSkin& skin, size_t vertexCount) {
+  for(auto& vbo : skin.vertices)
+    vbo = Resources::vbo<Resources::Vertex>(nullptr, vertexCount);
+
+  if(freeSkinIds.empty()) {
+    skin.skinId = uint32_t(skinVbos.size() / 2);
+    skinVbos.resize(skinVbos.size() + 2);
+    } else {
+    skin.skinId = freeSkinIds.back();
+    freeSkinIds.pop_back();
+    }
+
+  const auto base      = skin.skinId * 2;
+  skinVbos[base]       = &skin.vertices[0];
+  skinVbos[base + 1]   = &skin.vertices[1];
+  skinDescriptorsDirty = true;
+  }
+
+void VisualObjects::releaseRtSkin(RtSkin& skin) {
+  if(skin.skinId == uint32_t(-1))
+    return;
+
+  const auto base    = skin.skinId * 2;
+  skinVbos[base]     = nullptr;
+  skinVbos[base + 1] = nullptr;
+
+  freeSkinIds.push_back(skin.skinId);
+  skin.skinId          = uint32_t(-1);
+  skin.current         = 0;
+  skinDescriptorsDirty = true;
+
+  for(auto& vbo : skin.vertices)
+    Resources::recycle(std::move(vbo));
+  }
+
+void VisualObjects::registerRtDynamic(size_t id) {
+  auto& obj = objects[id];
+  if(obj.type == DrawCommands::Movable)
+    rtMovables.push_back(id);
+  if(obj.type == DrawCommands::Morph)
+    rtMorphs.try_emplace(id);
+  if(obj.type == DrawCommands::Animated)
+    rtSkins[{obj.animPtr, obj.bucketId->animMesh}].objects.push_back(id);
+  }
+
+void VisualObjects::unregisterRtDynamic(size_t id) {
+  auto& obj = objects[id];
+  if(obj.type == DrawCommands::Movable)
+    std::erase(rtMovables, id);
+  if(obj.type == DrawCommands::Morph) {
+    auto it = rtMorphs.find(id);
+    if(it != rtMorphs.end()) {
+      releaseRtSkin(it->second);
+      rtMorphs.erase(it);
       }
     }
-  out.buildTlas();
-  return true;
+  if(obj.type != DrawCommands::Animated)
+    return;
+
+  auto it = rtSkins.find({obj.animPtr, obj.bucketId->animMesh});
+  if(it == rtSkins.end())
+    return;
+  auto& skin = it->second;
+  std::erase(skin.objects, id);
+  if(!skin.objects.empty())
+    return;
+
+  releaseRtSkin(skin);
+  rtSkins.erase(it);
+  }
+
+void VisualObjects::prepareRtDynamics(float range, bool resetHistory) {
+  deformableParts.clear();
+  rtFarMorphs.clear();
+  if(!Shaders::options().doRayQuery)
+    return;
+
+  const bool firstFrame = !trackRtDynamics;
+  if(firstFrame) {
+    for(size_t id = 0; id < objects.size(); ++id) {
+      if(!objects[id].isEmpty())
+        registerRtDynamic(id);
+      }
+    trackRtDynamics = true;
+    }
+
+  static_assert(sizeof(InstanceDesc) == 16 * sizeof(uint32_t));
+  static_assert(offsetof(InstanceDesc, vboId) == 14 * sizeof(uint32_t));
+  static_assert(offsetof(InstanceDesc, prevVboId) == 15 * sizeof(uint32_t));
+  auto setVbos = [&](size_t id, uint32_t vboId, uint32_t prevVboId) {
+    const uint32_t vbos[] = {vboId, prevVboId};
+    objects[id].objInstance.set(vbos, offsetof(InstanceDesc, vboId), sizeof(vbos));
+  };
+  auto skip = [&](RtSkin& skin, std::span<const size_t> ids) {
+    if(!firstFrame && skin.instanceId == uint32_t(-1))
+      return;
+    for(auto id : ids)
+      setVbos(id, uint32_t(-1), uint32_t(-1));
+    skin.instanceId = uint32_t(-1);
+  };
+
+  const auto bucketCount = uint32_t(bucketsMem.buckets().size());
+  auto prepare = [&](RtSkin& skin, const auto& mesh, std::span<const size_t> ids) {
+    if(skin.skinId == uint32_t(-1))
+      allocateRtSkin(skin, mesh.vbo.size());
+
+    const auto base       = bucketCount + skin.skinId * 2;
+    const bool hasHistory = !resetHistory && skin.instanceId != uint32_t(-1);
+    const auto prevVboId  = hasHistory ? base + skin.current : uint32_t(-1);
+    skin.current ^= 1;
+    skin.instanceId = objects[ids.front()].objInstance.offsetId<InstanceDesc>();
+    for(auto id : ids) {
+      const auto& obj  = objects[id];
+      auto&       part = deformableParts.emplace_back();
+      part.poseId      = obj.animPtr;
+      part.bucketId    = obj.bucketId.toInt();
+      part.geometry    = RtGeometry(skin.vertices[skin.current], mesh.ibo, obj.iboOff, obj.iboLen);
+      part.vboId       = base + skin.current;
+      setVbos(id, part.vboId, prevVboId);
+      }
+  };
+
+  for(auto& [key, skin] : rtSkins) {
+    // Keep off-screen casters within range for shadow and secondary rays.
+    const auto& cluster   = clustersMem[objects[skin.objects.front()].clusterId];
+    const float limit     = range + cluster.r;
+    const float hardLimit = 20000 + cluster.r;
+
+    if((cluster.pos - scene.originLwc).quadLength() > hardLimit * hardLimit ||
+       ((cluster.pos - scene.originLwc).quadLength() > limit * limit &&
+        !scene.frustrum[SceneGlobals::V_Main].testPoint(cluster.pos, cluster.r))) {
+      skip(skin, skin.objects);
+      releaseRtSkin(skin);
+      continue;
+      }
+
+    prepare(skin, *key.second, skin.objects);
+    }
+
+  for(auto& [id, skin] : rtMorphs) {
+    auto&       obj  = objects[id];
+    const auto  npos = Vec3(obj.pos[3][0], obj.pos[3][1], obj.pos[3][2]);
+    const float d    = (npos - scene.originLwc).quadLength();
+    if(d < range * range && scene.frustrum[SceneGlobals::V_Main].testPoint(npos, 100.f)) {
+      prepare(skin, *obj.bucketId->staticMesh, {&id, 1});
+      } else {
+      skip(skin, {&id, 1});
+      rtFarMorphs.push_back(id);
+      }
+    }
+  }
+
+void VisualObjects::dispatchRtSkinning(Encoder<CommandBuffer>& cmd) {
+  if(deformableParts.empty())
+    return;
+
+  static_assert(sizeof(Resources::VertexA) == 23 * sizeof(float));
+  static_assert(sizeof(Resources::Vertex) == 9 * sizeof(float));
+  struct Push {
+    uint32_t instanceId  = 0;
+    uint32_t vertexCount = 0;
+    };
+  auto dispatch = [&](const RtSkin& skin, const auto& mesh) {
+    const Push push = {skin.instanceId, uint32_t(mesh.vbo.size())};
+    cmd.setBinding(5, mesh.vbo);
+    cmd.setBinding(6, skin.vertices[skin.current]);
+    cmd.setPushData(push);
+    cmd.dispatchThreads(push.vertexCount);
+  };
+
+  cmd.setFramebuffer({});
+  cmd.setDebugMarker("RT skinning");
+  cmd.setPipeline(Shaders::inst().rtSkinning);
+  cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(2, instanceMem.ssbo());
+  for(const auto& [key, skin] : rtSkins) {
+    if(skin.instanceId != uint32_t(-1))
+      dispatch(skin, *key.second);
+    }
+
+  if(rtMorphs.empty())
+    return;
+  cmd.setDebugMarker("RT morphing");
+  cmd.setPipeline(Shaders::inst().rtMorph);
+  cmd.setBinding(0, scene.uboGlobal[SceneGlobals::V_Main]);
+  cmd.setBinding(2, instanceMem.ssbo());
+  for(const auto& [id, skin] : rtMorphs) {
+    if(skin.instanceId == uint32_t(-1))
+      continue;
+    const auto& mesh = *objects[id].bucketId->staticMesh;
+    cmd.setBinding(10, *mesh.morph.index);
+    cmd.setBinding(11, *mesh.morph.samples);
+    dispatch(skin, mesh);
+    }
+  }
+
+void VisualObjects::updateRtScene(RtScene& out, bool inGamePt) {
+  if(!inGamePt && trackRtDynamics) {
+    for(auto& entry : rtSkins)
+      releaseRtSkin(entry.second);
+    rtSkins.clear();
+    for(auto& entry : rtMorphs)
+      releaseRtSkin(entry.second);
+    rtMorphs.clear();
+    deformableParts.clear();
+    skinVbos.clear();
+    freeSkinIds.clear();
+    rtMovables.clear();
+    trackRtDynamics = false;
+    }
+
+  out.update({objects, rtMovables, bucketsMem.buckets(), deformableParts, skinVbos, rtFarMorphs, skinDescriptorsDirty}, inGamePt);
+  skinDescriptorsDirty = false;
   }
 
 void VisualObjects::dbgClusters(Tempest::Painter& p, Vec2 wsz) {

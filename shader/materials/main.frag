@@ -25,7 +25,12 @@ layout(location = 3) in flat uint vsmMipId;
 layout(location = DEBUG_DRAW_LOC) in flat uint debugId;
 #endif
 
-#if defined(GBUFFER)
+#if defined(PT_GBUFFER)
+layout(location = 0) out vec4  outNormal;
+layout(location = 1) out float outDepth;
+layout(location = 2) out vec4  outMotion;
+layout(location = 3) out vec4  outDiffuse;
+#elif defined(GBUFFER)
 layout(location = 0) out vec4 outDiffuse;
 layout(location = 1) out uint outNormal;
 #elif defined(WATER)
@@ -171,12 +176,39 @@ vec4 diffuseTex() {
 
   vec4 tex = texture(sampler2D(textureMain[tId], samplerMain),uv);
 
-#if !defined(SIMPLE_MAT)
+#if defined(PT_GBUFFER) && defined(ATEST)
+  tex.a = float(tex.a>0.5);
+#elif !defined(SIMPLE_MAT)
   tex.a *= alphaWeight;
 #endif
 
   // return vec4(1,1,1, tex.a);
   return tex;
+  }
+#endif
+
+#if defined(PT_GBUFFER)
+void mainPtGBuffer(vec4 t) {
+  outDepth = 1.0/gl_FragCoord.w;
+  // Match the 500 m primary ray limit, measured from the near plane.
+  vec2 uv  = gl_FragCoord.xy*scene.screenResInv*2.0-1.0;
+  vec4 p   = scene.projectInv*vec4(uv,0,1);
+  vec3 ray = p.xyz*(outDepth-1.0/p.w);
+  if(dot(ray,ray)>=50000.0*50000.0)
+    discard;
+
+  outNormal  = vec4(normalize(shInp.normal),0);
+  outMotion  = vec4(0);
+  outDiffuse = vec4(t.rgb,1);
+#if defined(PT_MOTION)
+  outMotion.xyz = shInp.motion;
+#elif !defined(ATEST)
+  if((bucket[bucketId].flags & BK_WATER)!=0u) {
+    outNormal.w  = 1.0;
+    outMotion.w  = bucket[bucketId].waveMaxAmplitude;
+    outDiffuse.a = 0.0;
+    }
+#endif
   }
 #endif
 
@@ -335,7 +367,9 @@ void main() {
   t *= shInp.color;
 #endif
 
-#if defined(GBUFFER)
+#if defined(PT_GBUFFER)
+  mainPtGBuffer(t);
+#elif defined(GBUFFER)
   mainGBuffer(t);
 #elif defined(WATER)
   mainWater(t);

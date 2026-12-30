@@ -81,16 +81,15 @@ void sampleScene(const vec3 rayOrigin, const vec3 rayDirection, const uint probe
 
   const bool  skybit = (!hit.opaque && skyRay(rayOrigin,rayDirection,flags,tMin));
 
-  const uint  id     = hit.instanceId;
-  const uvec3 index  = pullTriangleIds(id,hit.primitiveId);
+  const uvec3 index  = pullTriangleIds(hit.bucketId,hit.primitiveId);
 
-  const vec2  uv0    = pullTexcoord(id,index.x);
-  const vec2  uv1    = pullTexcoord(id,index.y);
-  const vec2  uv2    = pullTexcoord(id,index.z);
+  const vec2  uv0    = pullTexcoord(hit.vboId,index.x);
+  const vec2  uv1    = pullTexcoord(hit.vboId,index.y);
+  const vec2  uv2    = pullTexcoord(hit.vboId,index.z);
 
-  const vec3  nr0    = pullNormal(id,index.x);
-  const vec3  nr1    = pullNormal(id,index.y);
-  const vec3  nr2    = pullNormal(id,index.z);
+  const vec3  nr0    = pullNormal(hit.vboId,index.x);
+  const vec3  nr1    = pullNormal(hit.vboId,index.y);
+  const vec3  nr2    = pullNormal(hit.vboId,index.z);
 
   const vec3  b      = hit.baryCoord;
   const vec2  uv     = (b.x*uv0 + b.y*uv1 + b.z*uv2);
@@ -99,7 +98,7 @@ void sampleScene(const vec3 rayOrigin, const vec3 rayDirection, const uint probe
   const mat3x3 matrix = mat3x3(rayQueryGetIntersectionObjectToWorldEXT(rayQuery, true));
   nr = normalize(matrix*nr);
 
-  const vec3  diff   = textureLod(sampler2D(textures[nonuniformEXT(id)], smp),uv,0).rgb;
+  const vec3  diff   = textureLod(sampler2D(textures[nonuniformEXT(hit.bucketId)], smp),uv,0).rgb;
 
   storeGbuffer(probeId, sampleId, diff, nr, rayT, hit.opaque, badbit, false, skybit);
   }

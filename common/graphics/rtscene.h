@@ -3,25 +3,46 @@
 #include <Tempest/AccelerationStructure>
 #include <Tempest/DescriptorArray>
 #include <Tempest/StorageBuffer>
-#include <Tempest/Texture2d>
-
+#include <atomic>
+#include <span>
 #include <vector>
 
-class Material;
-class StaticMesh;
+#include "drawbuckets.h"
+
+struct VisualObject;
 
 class RtScene {
   public:
-    RtScene();
-
-    enum Category : uint8_t {
-      None,
-      Landscape,
-      Static,
-      Movable,
+    struct SkinPart {
+      uint32_t            poseId   = 0;
+      uint32_t            bucketId = 0;
+      uint32_t            vboId    = 0;
+      Tempest::RtGeometry geometry;
       };
 
-    enum CullMask : uint32_t {
+    struct Input {
+      const std::vector<VisualObject>&               objects;
+      std::span<const size_t>                        movables;
+      std::span<const DrawBuckets::Bucket>           buckets;
+      std::span<const SkinPart>                      skins;
+      std::span<const Tempest::StorageBuffer* const> skinVbos;
+      std::span<const size_t>                        farMorphs;
+      bool                                           skinDescriptorsDirty = false;
+      };
+
+    void invalidateLandscape() const;
+    void invalidateStatic() const;
+    void update(const Input& input, bool inGamePt);
+    void setInstancePosition(uint32_t instanceId, const Tempest::Matrix4x4& pos);
+
+    Tempest::AccelerationStructure tlas;
+    Tempest::DescriptorArray       tex;
+    Tempest::DescriptorArray       vbo;
+    Tempest::DescriptorArray       ibo;
+    Tempest::StorageBuffer         rtDesc;
+
+  private:
+    enum CullMask : uint8_t {
       CM_Opaque      = 0x1,
       CM_Transparent = 0x2,
       CM_Water       = 0x4,
@@ -29,50 +50,61 @@ class RtScene {
       };
 
     struct RtObjectDesc {
-      uint32_t instanceId;
+      uint32_t bucketId;
+      uint32_t vboId;
       uint32_t firstPrimitive : 24;
-      uint32_t bits: 8;
+      uint32_t bits : 8;
+      };
+    static_assert(sizeof(RtObjectDesc) == 3 * sizeof(uint32_t));
+
+    // A single BLAS instance can have one descriptor per geometry.
+    struct Counts {
+      size_t instances   = 0;
+      size_t descriptors = 0;
       };
 
-    void notifyTlas(const Material& m, RtScene::Category cat) const;
-    bool isUpdateRequired() const;
-
-    void addInstance(const Tempest::Matrix4x4& pos, const Tempest::AccelerationStructure& blas,
-                     const Material& mat, const StaticMesh& mesh, size_t firstIndex, size_t iboLength, Category cat);
-    void buildTlas();
-
-    Tempest::AccelerationStructure             tlas;
-
-    Tempest::DescriptorArray                   tex;
-    Tempest::DescriptorArray                   vbo;
-    Tempest::DescriptorArray                   ibo;
-    Tempest::StorageBuffer                     rtDesc;
-
-  private:
-    struct BuildBlas {
+    struct BlasBatch {
+      Tempest::AccelerationStructure   blas;
       std::vector<Tempest::RtGeometry> geom;
       std::vector<RtObjectDesc>        rtDesc;
+
+      void addGeometry(const Tempest::RtGeometry& geometry, const RtObjectDesc& desc);
       };
 
-    struct Build {
-      std::vector<const Tempest::Texture2d*>     tex;
-      std::vector<const Tempest::StorageBuffer*> vbo;
-      std::vector<const Tempest::StorageBuffer*> ibo;
-
-      std::vector<RtObjectDesc>                  rtDesc;
-      std::vector<Tempest::RtInstance>           inst;
-
-      BuildBlas                                  staticOpaque;
-      BuildBlas                                  staticAt;
+    struct BlasGroup {
+      BlasBatch opaque;
+      BlasBatch alphaTest;
       };
 
-    uint32_t aquireBucketId(const Material& mat, const StaticMesh& mesh);
-    void     addInstance(const BuildBlas& build, Tempest::AccelerationStructure& blas, Tempest::RtInstanceFlags flags);
+    static BlasBatch& selectBatch(BlasGroup& group, Material::AlphaFunc alpha);
 
-    Build                          build;
-    Tempest::AccelerationStructure blasStaticOpaque;
-    Tempest::AccelerationStructure blasStaticAt;
+    static RtObjectDesc makeDesc(uint32_t bucketId, uint32_t vboId, size_t firstIndex, Material::AlphaFunc alpha);
 
-    mutable bool                   needToUpdate = true;
+    uint32_t addInstance(const Tempest::RtInstance& instance, std::span<const RtObjectDesc> desc);
+    Counts   counts() const;
+    void     truncate(Counts end);
+
+    void addMesh(const VisualObject& obj, const DrawBuckets::Bucket& bucket);
+    void updateLandscape(const Input& input);
+    void updateStatic(const Input& input);
+    void updateDynamic(const Input& input);
+    void updateDescriptors(const Input& input);
+    void buildBlasGroup(BlasGroup& group, uint8_t opaqueMask, uint8_t atMask);
+    void buildBlas(BlasBatch& batch, Tempest::RtInstanceFlags flags, uint8_t mask);
+    void buildTlas();
+
+    std::vector<RtObjectDesc>        descriptors;
+    std::vector<Tempest::RtInstance> instances;
+    Counts                           landscapeEnd;
+    Counts                           staticEnd;
+
+    BlasGroup landscape;
+    BlasGroup skins;
+    BlasBatch morphWater;
+    BlasBatch morphOther;
+
+    mutable std::atomic_bool landscapeDirty = true;
+    mutable std::atomic_bool staticDirty    = true;
+    bool                     inGamePt       = false;
+    size_t                   bucketCount    = 0;
   };
-

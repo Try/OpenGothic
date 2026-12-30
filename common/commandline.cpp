@@ -229,6 +229,7 @@ CommandLine::CommandLine(int argc, const char** argv) {
     args.parameter("-g",  gpath,        "Set the path to the Gothic game data");
     args.parameter("-w",  wrldDef,      "Set the startup world (default newworld.zen)");
     args.parameter("-rt", isRQuery,     "Enable or disable ray queries");
+    args.parameter("-pt", isPt,         "Enable or disable in-game path tracing");
     args.parameter("-ms", isMeshSh,     "Enable or disable meshlets");
     args.parameter("-bl", isBindlessSh, "Enable or disable bindless rendering (debug only)");
     args.parameter("-aa", aaPresetId,   "Set anti-aliasing (0 off, 1 medium, 2 ultra)");
