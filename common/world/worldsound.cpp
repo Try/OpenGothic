@@ -61,6 +61,13 @@ void WorldSound::Effect::setVolume(float v) {
   eff.setVolume(occ*vol);
   }
 
+float WorldSound::Effect::distanceFade(const Tempest::Vec3& listener) const {
+  if(!fade)
+    return 1;
+  const float f = std::max(0.f, 1.f - (pos - listener).length() / maxDist);
+  return f * f;
+  }
+
 WorldSound::WorldSound(GameSession &game, World& owner)
   :game(game), owner(owner) {
   plPos = {-1000000,-1000000,-1000000};
@@ -156,6 +163,9 @@ Sound WorldSound::addSound(SoundType type, const Tempest::Sound& snd, const Temp
   auto ret = implAddSound(game.loadSound(snd), pos, range);
   if(ret.isEmpty())
     return ret;
+
+  // OpenAL doesn't attenuate stereo sources
+  ret.val->fade = (type == T_Vob && snd.channelsCount() == 2);
 
   std::lock_guard guard(sync);
   initSlot(*ret.val);
@@ -352,7 +362,7 @@ void WorldSound::tickSlot(Effect& slot) {
 
     if((pos-head).quadLength()<slot.maxDist*slot.maxDist)
       occ = dyn->soundOclusion(head, pos);
-    slot.setOcclusion(std::max(0.f,1.f-occ));
+    slot.setOcclusion(std::max(0.f, 1.f - occ) * slot.distanceFade(head));
     }
   }
 
@@ -360,7 +370,7 @@ void WorldSound::initSlot(WorldSound::Effect& slot) {
   auto  dyn = owner.physic();
   auto  pos = slot.pos;
   float occ = dyn->soundOclusion(plPos, pos);
-  slot.setOcclusion(std::max(0.f,1.f-occ));
+  slot.setOcclusion(std::max(0.f, 1.f - occ) * slot.distanceFade(plPos));
   }
 
 bool WorldSound::setMusic(std::string_view zone, GameMusic::Tags tags) {
