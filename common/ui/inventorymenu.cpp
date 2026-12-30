@@ -597,9 +597,15 @@ void InventoryMenu::drawAll(Painter &p, Npc &player, DrawPass pass) {
   }
 
 void InventoryMenu::drawItems(Painter &p, DrawPass pass,
-                              const Page &inv, const PageLocal& sel, int x0, int y, int wcount, int hcount) {
+                              const Page &inv, PageLocal& sel, int x0, int y, int wcount, int hcount) {
   if(state==State::LockPicking)
     return;
+
+  // Item use can finish after the input event, and trading can change the other page.
+  if(pass==DrawPass::Back && sel.sel>0 && !inv.get(sel.sel).isValid()) {
+    sel.sel    = std::max<size_t>(inv.size(),1)-1;
+    sel.scroll = std::min(sel.scroll,sel.sel/size_t(wcount));
+    }
 
   if(tex!=nullptr && pass==DrawPass::Back) {
     p.setBrush(*tex);
@@ -728,7 +734,7 @@ void InventoryMenu::drawInfo(Painter &p) {
   if(!it.isValid())
     return;
 
-  auto& r = *pg.get(sel.sel);
+  auto& r = *it;
   if(tex) {
     p.setBrush(*tex);
     p.drawRect(x,y,dw,dh,

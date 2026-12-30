@@ -33,8 +33,7 @@ class GameSession final {
     void         setWorld(std::unique_ptr<World> &&w);
     auto         clearWorld() -> std::unique_ptr<World>;
 
-    void         changeWorld(std::string_view world, std::string_view wayPoint);
-    void         exitSession();
+    auto         changeWorld(std::unique_ptr<GameSession> &&game, std::string_view world, std::string_view wayPoint) -> std::unique_ptr<GameSession>;
 
     auto         version() const -> const VersionInfo&;
 
@@ -73,10 +72,6 @@ class GameSession final {
     bool         isInDialog() const;
 
   private:
-    struct ChWorld {
-      std::string zen, wp;
-      };
-
     struct HeroStorage {
       void                 save(Npc& npc);
       void                 putToWorld(World &owner, std::string_view wayPoint) const;
@@ -87,7 +82,6 @@ class GameSession final {
     bool         isWorldKnown(std::string_view name) const;
     void         initPerceptions();
     void         initScripts(bool firstTime);
-    auto         implChangeWorld(std::unique_ptr<GameSession> &&game, std::string_view world, std::string_view wayPoint) -> std::unique_ptr<GameSession>;
     auto         findStorage(std::string_view name) -> const WorldStateStorage&;
 
     Tempest::SoundDevice           sound;
@@ -101,9 +95,6 @@ class GameSession final {
     gtime                          wrldTime;
 
     std::vector<WorldStateStorage> visitedWorlds;
-
-    ChWorld                        chWorld;
-    bool                           exitSessionFlg=false;
 
     static const uint64_t          multTime;
     static const uint64_t          divTime;

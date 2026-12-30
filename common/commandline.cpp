@@ -2,7 +2,7 @@
 
 #include <Tempest/Log>
 #include <Tempest/TextCodec>
-#include <cstring>
+#include <string_view>
 #include <cassert>
 
 #if defined(__APPLE__)
@@ -42,16 +42,6 @@ static const char16_t* toString(ScriptLang lang) {
   return u"Scripts";
   }
 
-static bool boolArg(std::string_view v) {
-  return std::string_view(v)!="0" && std::string_view(v)!="false";
-  }
-
-static int intArg(std::string_view v) {
-  if(v=="false")
-    return 0;
-  return (std::stoi(std::string(v)));
-  }
-
 static std::u16string u16Argv(const char** argv, int i) {
 #ifdef __WINDOWS__
   // argv is in the system code page, the wide command line is not
@@ -75,127 +65,181 @@ static std::u16string u16Argv(const char** argv, int i) {
 #endif
   }
 
+struct CommandLine::Args {
+  Args(int argc, const char** argv):argc(argc), argv(argv) {
+    for(int i = 1; i < argc; ++i) {
+      if(isHelp(argv[i])) {
+        descriptions = true;
+        break;
+        }
+      }
+    }
+
+  const int          argc;
+  const char** const argv;
+  int                current      = 1;
+  int                previous     = 0;
+  bool               descriptions = false;
+
+  static bool isHelp(std::string_view arg) {
+    return arg == "-h" || arg == "-help";
+    }
+
+  void skipHelp() {
+    while(current < argc && isHelp(argv[current]))
+      ++current;
+    }
+
+  void describe(std::string_view name, std::string_view description) const {
+    const std::string_view padding = "                  ";
+    Log::i("  ", name, padding.substr(std::min(name.size(), padding.size())), " ", description);
+    }
+
+  bool next() {
+    if(descriptions && previous == 0) {
+      previous = current;
+      Log::i("Usage: ", argv[0], " [options]");
+      describe("-h, -help", "Show command-line help and continue startup");
+      return true;
+      }
+    if(!descriptions && previous == current && current < argc)
+      Log::i("unrecognized commandline option: \"", argv[current++], "\"");
+    descriptions = false;
+    skipHelp();
+    previous = current;
+    return current < argc;
+    }
+
+  bool match(std::string_view name, std::string_view description, std::string_view suffix = {}) {
+    if(descriptions) {
+      describe(string_frm(name, suffix), description);
+      return false;
+      }
+    if(current >= argc || name != argv[current])
+      return false;
+    ++current;
+    skipHelp();
+    return true;
+    }
+
+  template <class T>
+  void flag(std::string_view name, T& ret, std::string_view description, T value = true) {
+    if(match(name, description))
+      ret = value;
+    }
+
+  bool value(std::string_view name, std::string_view description, std::string_view suffix) {
+    if(!match(name, description, suffix))
+      return false;
+    if(current < argc)
+      return true;
+    Log::i("missing value for ", name, " (", description, ")");
+    return false;
+    }
+
+  bool parameter(std::string_view name, bool& ret, std::string_view description) {
+    if(!value(name, description, " <bool>"))
+      return false;
+    const std::string_view v = argv[current++];
+    ret                      = v != "0" && v != "false";
+    return true;
+    }
+
+  template <class T>
+  void parameter(std::string_view name, T& ret, std::string_view description, int count = int(T::Count)) {
+    if(!value(name, description, " <number>"))
+      return;
+    const std::string_view v = argv[current++];
+    try {
+      const int n = v == "false" ? 0 : std::stoi(std::string(v));
+      ret         = T(std::clamp(n, 0, count - 1));
+      }
+    catch(const std::exception&) {
+      Log::i("failed to read ", name, ": \"", v, "\" (", description, ")");
+      }
+    }
+
+  bool parameter(std::string_view name, std::string& ret, std::string_view description) {
+    if(!value(name, description, " <value>"))
+      return false;
+    ret = argv[current++];
+    return true;
+    }
+
+  void parameter(std::string_view name, std::u16string& ret, std::string_view description) {
+    if(value(name, description, " <path>"))
+      ret = u16Argv(argv, current++);
+    }
+
+  void parameter(std::string_view name, Benchmark& ret, std::string_view description) {
+    if(!match(name, description, " [ci]"))
+      return;
+    ret = Benchmark::Normal;
+    if(current < argc && argv[current][0] != '-') {
+      if(std::string_view(argv[current++]) == "ci")
+        ret = Benchmark::CiTooling;
+      }
+    }
+
+  void save(std::string_view name, std::string& ret, std::string_view description) {
+    if(parameter(name, ret, description))
+      ret = string_frm("save_slot_", ret == "q" ? "0" : ret.c_str(), ".sav");
+    }
+
+  void prefix(std::string_view name, std::string_view& ret, std::string_view description) {
+    if(descriptions) {
+      describe(string_frm(name, "<mod.ini>"), description);
+      return;
+      }
+    if(current >= argc || !std::string_view(argv[current]).starts_with(name))
+      return;
+    if(!ret.empty())
+      Log::e(name, " specified twice (", description, ")");
+    ret = std::string_view(argv[current++]).substr(name.size());
+    }
+
+  void shadow(std::string_view name, ShadowMethod method, ShadowMethod& enable, ShadowMethod& disable,
+              std::string_view description) {
+    bool enabled = false;
+    if(!parameter(name, enabled, description))
+      return;
+    enable  = enabled ? enable | method : enable & ~method;
+    disable = enabled ? disable & ~method : disable | method;
+    }
+  };
+
 CommandLine::CommandLine(int argc, const char** argv) {
   instance = this;
-  if(argc<1)
+  if(argc < 1)
     return;
 
   std::string_view mod;
-  for(int i=1;i<argc;++i) {
-    std::string_view arg = argv[i];
-    if(arg.find("-game:")==0) {
-      if(!mod.empty())
-        Log::e("-game specified twice");
-      mod = arg.substr(6);
-      }
-    else if(arg=="-g") {
-      ++i;
-      if(i<argc)
-        gpath = u16Argv(argv,i);
-      }
-    else if(arg=="-devmode") {
-      // http://www.gothic-library.ru/publ/marvin/1-1-0-547
-      devmode = true;
-      }
-    else if(arg=="-save") {
-      ++i;
-      if(i<argc){
-        if(std::strcmp(argv[i],"q")==0) {
-          saveDef = "save_slot_0.sav";
-          } else {
-          saveDef = string_frm("save_slot_",argv[i],".sav");
-          }
-        }
-      }
-    else if(arg=="-w") {
-      ++i;
-      if(i<argc)
-        wrldDef = argv[i];
-      }
-    else if(arg=="-window") {
-      isWindow = true;
-      }
-    else if(arg=="-nomenu") {
-      noMenu = true;
-      }
-    else if(arg=="-benchmark") {
-      isBenchmark = Benchmark::Normal;
-      if(i+1<argc && argv[i+1][0]!='-') {
-        ++i;
-        isBenchmark = std::string_view(argv[i])=="ci" ? Benchmark::CiTooling : isBenchmark;
-        }
-      }
-    else if(arg=="-g1") {
-      forceG1 = true;
-      }
-    else if(arg=="-g2c") {
-      forceG2 = true;
-      }
-    else if(arg=="-g2") {
-      forceG2NR = true;
-      }
-    else if(arg=="-dx12") {
-      graphics = GraphicBackend::DirectX12;
-      }
-    else if(arg=="-validation" || arg=="-v") {
-      isDebug  = true;
-      }
-    else if(arg=="-rt") {
-      ++i;
-      if(i<argc)
-        isRQuery = boolArg(argv[i]);
-      }
-    else if(arg=="-pt") {
-      if(i + 1 < argc && argv[i + 1][0] != '-')
-        isPt = boolArg(argv[++i]);
-      }
-    else if(arg=="-aa") {
-      ++i;
-      if(i<argc) {
-        try {
-          const int arg = std::max(0, intArg(argv[i]));
-          aaPresetId = std::clamp(uint32_t(arg), 0u, uint32_t(AaPreset::PRESETS_COUNT)-1u);
-          }
-        catch (const std::exception& e) {
-          Log::i("failed to read cmaa2 preset: \"", std::string(argv[i]), "\"");
-          }
-        }
-      }
-    else if(arg=="-gi") {
-      ++i;
-      if(i<argc) {
-        const int arg = std::max(0, intArg(argv[i]));
-        isGi = GiMethod(std::clamp(arg, 0, int(GiMethod::Count)-1));
-        }
-      }
-    else if(arg=="-ms") {
-      ++i;
-      if(i<argc)
-        isMeshSh = boolArg(argv[i]);
-      }
-    else if(arg=="-bl") {
-      // not to document - debug only
-      ++i;
-      if(i<argc)
-        isBindlessSh = boolArg(argv[i]);
-      }
-    else if(arg=="-vsm" || arg=="-rtsm") {
-      const auto method = arg == "-vsm" ? ShadowMethod::VirtualShadowMap : ShadowMethod::SoftwareRayTracing;
-      ++i;
-      if(i<argc) {
-        if(boolArg(argv[i])) {
-          shadowEnable  = shadowEnable | method;
-          shadowDisable = shadowDisable & ~method;
-          }
-        else {
-          shadowEnable  = shadowEnable & ~method;
-          shadowDisable = shadowDisable | method;
-          }
-        }
-      }
-    else {
-      Log::i("unrecognized commandline option: \"", arg, "\"");
-      }
+  Args             args(argc, argv);
+  while(args.next()) {
+    args.flag("-devmode",    devmode,   "Enable Marvin mode at startup");
+    args.flag("-window",     isWindow,  "Run in windowed debugging mode");
+    args.flag("-nomenu",     noMenu,    "Skip the main menu");
+    args.flag("-g1",         forceG1,   "Assume a Gothic 1 installation");
+    args.flag("-g2c",        forceG2,   "Assume a Gothic 2 Classic installation");
+    args.flag("-g2",         forceG2NR, "Assume a Gothic 2 Night of the Raven installation");
+    args.flag("-validation", isDebug,   "Enable graphics API validation layers");
+    args.flag("-v",          isDebug,   "Enable graphics API validation layers");
+    args.flag("-dx12",       graphics,  "Force DirectX 12 on Windows", GraphicBackend::DirectX12);
+
+    args.parameter("-g",  gpath,        "Set the path to the Gothic game data");
+    args.parameter("-w",  wrldDef,      "Set the startup world (default newworld.zen)");
+    args.parameter("-rt", isRQuery,     "Enable or disable ray queries");
+    args.parameter("-pt", isPt,         "Enable or disable in-game path tracing");
+    args.parameter("-ms", isMeshSh,     "Enable or disable meshlets");
+    args.parameter("-bl", isBindlessSh, "Enable or disable bindless rendering (debug only)");
+    args.parameter("-aa", aaPresetId,   "Set anti-aliasing (0 off, 1 medium, 2 ultra)");
+    args.parameter("-gi", isGi,         "Set global illumination (0 off, 1 probes, 2 IrrC, 3 microrendering)");
+
+    args.parameter("-benchmark", isBenchmark, "Run the benchmark with optional ci mode");
+    args.save("-save", saveDef, "Load a numbered save slot or q for the quicksave at startup");
+    args.shadow("-vsm", ShadowMethod::VirtualShadowMap, shadowEnable, shadowDisable, "Toggle virtual shadow maps");
+    args.shadow("-rtsm", ShadowMethod::SoftwareRayTracing, shadowEnable, shadowDisable, "Toggle ray-traced shadows");
+    args.prefix("-game:", mod, "Set the mod manifest file for GothicStarter compatibility");
     }
 
   if(gpath.empty()) {
@@ -215,12 +259,12 @@ CommandLine::CommandLine(int argc, const char** argv) {
   if(gpath.size()>0 && gpath.back()!='/')
     gpath.push_back('/');
 
-  gscript   = nestedPath({u"_work",u"Data",u"Scripts",   u"_compiled"},Dir::FT_Dir);
-  gcutscene = nestedPath({u"_work",u"Data",u"Scripts",   u"content",u"CUTSCENE"},Dir::FT_Dir);
+  gscript   = nestedPath({u"_work",u"Data",u"Scripts", u"_compiled"}, Dir::FT_Dir);
+  gcutscene = nestedPath({u"_work",u"Data",u"Scripts", u"content",u"CUTSCENE"}, Dir::FT_Dir);
 
-  gmod    = TextCodec::toUtf16(mod);
+  gmod = TextCodec::toUtf16(mod);
   if(!gmod.empty())
-    gmod = nestedPath({u"system",gmod.c_str()},Dir::FT_File);
+    gmod = nestedPath({u"system", gmod.c_str()}, Dir::FT_File);
 
   if(!validateGothicPath()) {
     if(gpath.empty()) {

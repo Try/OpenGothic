@@ -528,7 +528,7 @@ enum class AaPreset : uint32_t {
   OFF,
   MEDIUM,
   ULTRA,
-  PRESETS_COUNT
+  Count
   };
 
 enum class Benchmark : uint8_t {

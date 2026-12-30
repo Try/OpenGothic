@@ -282,6 +282,7 @@ class Npc final {
 
     bool      isEnemy(const Npc& other) const;
     bool      isDead() const;
+    bool      isInStateDead() const;
     bool      isLie() const;
     bool      isUnconscious() const;
     bool      isDown() const;
@@ -408,6 +409,8 @@ class Npc final {
 
     bool      doAttack(Anim anim, BodyState bs);
     void      commitSpell();
+    void      startSpellTargetEffect(bool assessMagic);
+    void      stopSpellTargetEffect();
     void      takeDamage(Npc& other, const Bullet* b);
     void      takeDamage(Npc& other, const Bullet* b, const VisualFx* vfx, int32_t splId);
     bool      isTargetableBySpell(TargetType t) const;
@@ -591,6 +594,9 @@ class Npc final {
     size_t                         currentSpellCast = size_t(-1);
     uint64_t                       castNextTime     = 0;
     int32_t                        spellInfo        = 0;
+
+    Npc*                           spellEffectTarget   = nullptr;
+    const VisualFx*                spellEffectTargetFx = nullptr;
 
     // transform-backshape
     struct TransformBack;

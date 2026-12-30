@@ -1,0 +1,71 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "microrendering.glsl"
+#include "common.glsl"
+
+layout(local_size_x = SurfelTile, local_size_y = SurfelTile) in;
+
+const uint HalfTile = SurfelTile / 2;
+const float MinCoverage = 0.55;
+
+layout(push_constant) uniform Push { uint frame; };
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 2) uniform usampler2D gbufNormal;
+layout(binding = 3) uniform sampler2D depth;
+layout(binding = 5, std430) readonly buffer b5 { uint surfelBins[]; };
+layout(binding = 6, std430) buffer b6 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
+
+#include "surfel_query.glsl"
+
+shared uint winners[4];
+
+float coverageAt(vec2 pixel, vec3 pos, vec3 normal) {
+  float coverage = 0.0;
+  uint link = firstSurfelLink(pixel);
+  while(link != NULL && coverage < MinCoverage) {
+    const uint id = nextSurfel(link);
+    coverage += surfelWeight(pixel, pos, normal, id);
+    }
+  return coverage;
+  }
+
+void main() {
+  const uint lane = gl_LocalInvocationIndex;
+  if(lane < 4u)
+    winners[lane] = 0u;
+  barrier();
+
+  const ivec2 frag = ivec2(gl_GlobalInvocationID.xy);
+  const uint quadrant = gl_LocalInvocationID.x / HalfTile + 2u * (gl_LocalInvocationID.y / HalfTile);
+  // Rotate through the four samples of each 2x2 block. New seeds compete only next frame.
+  const uint phase = (gl_LocalInvocationID.x & 1u) | ((gl_LocalInvocationID.y & 1u) << 1u);
+  if(phase == (frame & 3u) && all(lessThan(frag, scene.screenRes))) {
+    const float z = texelFetch(depth, frag, 0).r;
+    if(z < SKY_DEPTH) {
+      const vec3 pos = surfacePosition(scene, frag, z);
+      const vec3 normal = normalFetch(gbufNormal, frag);
+      const float coverage = coverageAt(frag + 0.5, pos, normal);
+      if(coverage < MinCoverage) {
+        uint seed = uint(frag.y * scene.screenRes.x + frag.x) ^ (frame * 0x9e3779b9u);
+        const uint score = uint((1.0 - coverage) * 255.0);
+        atomicMax(winners[quadrant], (score << 24u) | (wangHash(seed) & 0x00ffff00u) | lane);
+        }
+      }
+    }
+  barrier();
+
+  if(winners[quadrant] == 0u || (winners[quadrant] & 255u) != lane)
+    return;
+  const uint id = atomicAdd(surfelHeader.count, 1u) + 1u;
+  if(id >= surfels.length())
+    return;
+  const vec3 pos = surfacePosition(scene, frag, texelFetch(depth, frag, 0).r);
+  surfels[id].pos = pos;
+  surfels[id].normal = normalFetch(gbufNormal, frag);
+  surfels[id].refineLod = lastCoreLod;
+  surfels[id].pixel = frag + 0.5;
+  surfels[id].radius = surfelRadius(scene, pos);
+  surfels[id].flags = SurfelFresh;
+  }

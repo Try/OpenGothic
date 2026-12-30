@@ -343,6 +343,7 @@ World *Gothic::world() {
 
 void Gothic::setGame(std::unique_ptr<GameSession> &&w) {
   clearGame();
+  pendingCmd.clear();
   game = std::move(w);
   }
 
@@ -591,20 +592,25 @@ void Gothic::implStartLoadSave(std::string_view banner,
   }
 
 void Gothic::cancelLoading() {
-  if(loadingFlag.load()!=LoadState::Idle){
+  if(loadingFlag.load()!=LoadState::Idle) {
     loaderTh.join();
     loadingFlag.store(LoadState::Idle);
     }
   }
 
-void Gothic::tick(uint64_t dt) {
-  if(pendingChapter){
-    if(!isInDialog()) {
-      onIntroChapter(chapter);
-      pendingChapter=false;
-      }
-    }
+auto Gothic::takePendingCmd() -> std::optional<PendingCmd> {
+  if(game == nullptr || pendingCmd.empty()) [[likely]]
+    return std::nullopt;
+  if(pendingCmd.front().type == PendingCmd::IntroChapter && isInDialog())
+    return std::nullopt;
 
+  // World loading can enqueue commands from the loader thread.
+  auto cmd = std::move(pendingCmd.front());
+  pendingCmd.pop_front();
+  return cmd;
+  }
+
+void Gothic::tick(uint64_t dt) {
   if(game)
     game->tick(dt);
   if(game && game->world())
@@ -613,6 +619,35 @@ void Gothic::tick(uint64_t dt) {
 
 void Gothic::tickGlobalSounds() {
   sndFx->tick(nullptr);
+  }
+
+void Gothic::changeWorld(std::string_view world, std::string_view wayPoint) {
+  const auto cut = world.rfind('\\');
+  if(cut != std::string_view::npos)
+    world.remove_prefix(cut + 1);
+  if(world.empty())
+    return;
+
+  auto zen = std::string(world);
+  for(auto& c : zen)
+    c = char(std::tolower(static_cast<unsigned char>(c)));
+  if(!Resources::hasFile(zen)) {
+    Log::i("World not found[", world, "]");
+    return;
+    }
+
+  std::erase_if(pendingCmd, [](const PendingCmd& cmd) {
+    return cmd.type == PendingCmd::ChangeWorld;
+    });
+  auto& cmd    = pendingCmd.emplace_back();
+  cmd.type     = PendingCmd::ChangeWorld;
+  cmd.world    = std::move(zen);
+  cmd.wayPoint = wayPoint;
+  }
+
+void Gothic::exitSession() {
+  auto& cmd = pendingCmd.emplace_back();
+  cmd.type  = PendingCmd::ExitSession;
   }
 
 void Gothic::updateAnimation(uint64_t dt) {
@@ -1022,13 +1057,15 @@ bool Gothic::hlp_strcmp(std::string_view a, std::string_view b) {
   }
 
 void Gothic::introducechapter(std::string_view title, std::string_view subtitle, std::string_view img, std::string_view sound, int time) {
-  pendingChapter = true;
-  ChapterScreen::Show& s = chapter;
+  PendingCmd cmd;
+  cmd.type               = PendingCmd::IntroChapter;
+  ChapterScreen::Show& s = cmd.chapter;
   s.time     = time;
   s.sound    = sound;
   s.img      = img;
   s.subtitle = subtitle;
   s.title    = title;
+  pendingCmd.push_back(std::move(cmd));
   }
 
 bool Gothic::playvideo(std::string_view name) {
@@ -1186,7 +1223,9 @@ void Gothic::doc_setlevelcoords(int handle, int left, int top, int right, int bo
 
 void Gothic::exitgame() {
   Log::i("Exiting, by script call (`exitgame`)");
-  Tempest::SystemApi::exit();
+  PendingCmd cmd;
+  cmd.type = PendingCmd::ExitGame;
+  pendingCmd.push_back(std::move(cmd));
   }
 
 void Gothic::printdebug(std::string_view msg) {

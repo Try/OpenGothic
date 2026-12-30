@@ -26,6 +26,7 @@ struct WorldSound::WSound final {
   std::string    vobName;
   Tempest::Vec3  pos;
   float          sndRadius      = 2500;
+  float          volume         = 1.f;
 
   bool           loop           = false;
   bool           active         = false;
@@ -99,6 +100,7 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
 
   s.pos       = {vob.position.x,vob.position.y,vob.position.z};
   s.sndRadius = vob.radius;
+  s.volume    = vob.volume / 100.f;
 
   if(vob.type==zenkit::VirtualObjectType::zCVobSoundDaytime) {
     auto& prDay = (const zenkit::VSoundDaytime&) vob;
@@ -231,7 +233,7 @@ void WorldSound::tick(Npc& player) {
     if(name.empty())
       continue;
 
-    i.current        = Gothic::inst().emitWorldSound(T_Vob, name, i.pos, i.sndRadius, false, 1.f, &owner);
+    i.current        = Gothic::inst().emitWorldSound(T_Vob, name, i.pos, i.sndRadius, false, i.volume, &owner);
     i.restartTimeout = owner.tickCount() + i.delay;
     if(i.delayVar>0)
       i.restartTimeout += uint64_t(std::rand())%i.delayVar;

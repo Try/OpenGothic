@@ -21,6 +21,11 @@
 
 using namespace Tempest;
 
+static bool usesG1InvestTarget(World& owner, const VisualFx* fx) {
+  return owner.version().game==1 && fx!=nullptr &&
+         !fx->emFXInvestTarget.empty();
+  }
+
 static std::string_view humansTorchOverlay = "_TORCH.MDS";
 
 std::string_view Npc::Routine::wayPointName() const {
@@ -329,7 +334,7 @@ void Npc::load(Serialize &fin, size_t id, std::string_view directory) {
   updateTransform();
   if(isUsingTorch)
     visual.setTorch(true,owner);
-  if(isDead())
+  if(isInStateDead())
     physic.setEnable(false);
   }
 
@@ -572,7 +577,7 @@ void Npc::checkHealth(bool allowUnconscious, HitSound sndMask) {
     physic.setEnable(true);
     return;
     }
-  if(isDead())
+  if(isInStateDead())
     return;
   if(isUnconscious() && allowUnconscious)
     return;
@@ -582,6 +587,8 @@ void Npc::checkHealth(bool allowUnconscious, HitSound sndMask) {
   }
 
 void Npc::onNoHealth(bool death, HitSound sndMask) {
+  if(death)
+    visual.stopPersistentEffects();
   invent.switchActiveWeapon(*this,Item::NSLOT);
   visual.dropWeapon(*this);
   visual.dropShield(*this);
@@ -753,21 +760,16 @@ float Npc::qDistTo(const Item& p) const {
   }
 
 Tempest::Vec3 Npc::fightDistanceTo(const Npc& tg) const {
-  //NOTE: game script decribe comabt distance as distance between BIP01
-  // however, in practice, it's easier and more relieble to use rootTr
-  Vec3 cen, tgCen;
-  if(auto sk = visual.visualSkeleton()) {
-    cen = sk->rootTr;
-    transform().project(cen);
-    }
-  cen += position();
-
-  if(auto sk = tg.visual.visualSkeleton()) {
-    tgCen = sk->rootTr;
-    transform().project(tgCen);
-    }
-  tgCen += tg.position();
-  return (cen-tgCen);
+  // Game scripts describe combat distance as the distance between BIP01 bones. Animations keep BIP01 over the model's
+  // origin, while the skeleton's bind root can sit far off it (Scavenger 78 cm, Giant bug 76 cm, Waran 110 cm),
+  // so measure from the origin at the root's height
+  auto center = [](const Npc& npc) {
+    Vec3 cen = npc.position();
+    if(auto sk = npc.visual.visualSkeleton())
+      cen.y += sk->rootTr.y;
+    return cen;
+    };
+  return center(*this)-center(tg);
   }
 
 uint8_t Npc::calcAniComb() const {
@@ -2058,7 +2060,7 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
   SpellCategory            splCat     = SpellCategory::SPELL_BAD;
   const bool               dontKill   = ((b==nullptr && splId==0) || (bMask & COLL_DONTKILL)) && !isSwim() &&
                                          owner.script().canNpcDropUnconscious(*this,other);
-  int32_t                  damageType = DamageCalculator::damageTypeMask(other);
+  int32_t                  damageType = b!=nullptr ? b->damageType() : DamageCalculator::damageTypeMask(other);
 
   if(isSpell) {
     auto& spl  = owner.script().spellDesc(splId);
@@ -2070,7 +2072,7 @@ void Npc::takeDamage(Npc& other, const Bullet* b, const CollideMask bMask, int32
     }
 
   hitResult = DamageCalculator::damageValue(other,*this,b,isSpell,dmg,bMask);
-  if(!isSpell && !isDown() && hitResult.hasHit)
+  if(!isSpell && !isDown() && hitResult.hasHit && (b == nullptr || !b->isEffect()))
     owner.addWeaponHitEffect(other,b,*this);
 
   if(hitResult.hasHit) {
@@ -2331,6 +2333,7 @@ void Npc::tick(uint64_t dt) {
     tickRegen(hnpc->attribute[ATR_MANA],hnpc->attribute[ATR_MANAMAX],
               hnpc->attribute[ATR_REGENERATEMANA],dt);
     }
+
   // npc could be killed by script e.g. swampdrone explosion
   checkHealth(false,HS_NoSound);
 
@@ -3150,6 +3153,46 @@ bool Npc::isTargetableBySpell(TargetType t) const {
   return false;
   }
 
+void Npc::startSpellTargetEffect(bool assessMagic) {
+  Npc* target = assessMagic ? currentTarget : spellEffectTarget;
+  if(target==nullptr)
+    return;
+
+  auto active = invent.getItem(currentSpellCast);
+  if(active==nullptr || !active->isSpellOrRune())
+    return;
+
+  const VisualFx* spellFx = owner.script().spellVfx(active->spellId());
+  if(!usesG1InvestTarget(owner,spellFx))
+    return;
+
+  if(assessMagic) {
+    spellEffectTarget = target;
+    spellEffectTargetFx = Gothic::inst().loadVisualFx(spellFx->emFXInvestTarget);
+    target->lastHitSpell = active->spellId();
+    target->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
+
+    if(spellEffectTargetFx!=nullptr) {
+      Effect targetEffect(*spellEffectTargetFx,owner,*target,SpellFxKey::Invest);
+      targetEffect.setActive(true);
+      targetEffect.setLooped(true);
+      target->visual.startEffect(owner,std::move(targetEffect),-1,true,true);
+      }
+    }
+  }
+
+void Npc::stopSpellTargetEffect() {
+  if(spellEffectTarget==nullptr)
+    return;
+
+  if(spellEffectTargetFx!=nullptr)
+    spellEffectTarget->visual.stopEffect(*spellEffectTargetFx);
+
+  spellEffectTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSSTOPMAGIC);
+  spellEffectTarget = nullptr;
+  spellEffectTargetFx = nullptr;
+  }
+
 void Npc::commitSpell() {
   auto active = invent.getItem(currentSpellCast);
   if(active==nullptr || !active->isSpellOrRune())
@@ -3170,14 +3213,15 @@ void Npc::commitSpell() {
         }
 
     auto& b = owner.shootSpell(*active, *this, currentTarget);
-    b.setDamage(dmg);
+    b.setDamage(dmg, spl.damage_type);
     b.setOrigin(this);
     b.setTarget(nullptr);
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
     } else {
     // NOTE: use pfx_ppsIsLoopingChg ?
-    const VisualFx* vfx = owner.script().spellVfx(splId);
-    if(vfx!=nullptr) {
+    const VisualFx* vfx             = owner.script().spellVfx(splId);
+    const bool      hasInvestTarget = usesG1InvestTarget(owner,vfx);
+    if(vfx!=nullptr && !hasInvestTarget) {
       auto e = Effect(*vfx,owner,Vec3(x,y,z),SpellFxKey::Cast);
       e.setOrigin(this);
       e.setTarget((currentTarget==nullptr) ? this : currentTarget);
@@ -3188,7 +3232,8 @@ void Npc::commitSpell() {
     visual.setMagicWeaponKey(owner,SpellFxKey::Init);
     if(currentTarget!=nullptr) {
       currentTarget->lastHitSpell = splId;
-      currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
+      if(!hasInvestTarget)
+        currentTarget->perceptionProcess(*this,nullptr,0,PERC_ASSESSMAGIC);
       }
     }
 
@@ -3287,13 +3332,6 @@ gtime Npc::endTime(const Npc::Routine &r) const {
   }
 
 BodyState Npc::bodyState() const {
-  if(isDead())
-    return BS_DEAD;
-  if(isUnconscious())
-    return BS_UNCONSCIOUS;
-  if(isFalling())
-    return BS_FALL;
-
   uint32_t s = visual.pose().bodyState();
   if(auto i = interactive())
     s = i->stateMask();
@@ -3893,6 +3931,7 @@ Npc::BeginCastResult Npc::beginCastSpell() {
     case SPL_RECEIVEINVEST:
     case SPL_NEXTLEVEL: {
       ++manaInvested;
+      startSpellTargetEffect(true);
       auto ani = owner.script().spellCastAnim(*this,*active);
       if(!visual.startAnimSpell(*this,ani,true))
         Log::d("Couldn't start animation for spell '",currentSpellCast,"'");
@@ -3920,7 +3959,8 @@ bool Npc::tickCast(uint64_t dt) {
 
   if(currentSpellCast!=size_t(-1)) {
     if(active==nullptr || !active->isSpellOrRune() || isDown()) {
-      // canot cast spell
+      // cannot cast spell
+      stopSpellTargetEffect();
       castLevel        = CS_NoCast;
       currentSpellCast = size_t(-1);
       castNextTime     = 0;
@@ -3994,6 +4034,7 @@ bool Npc::tickCast(uint64_t dt) {
       auto& spl = owner.script().spellDesc(active->spellId());
       castNextTime += uint64_t(spl.time_per_mana);
       ++manaInvested;
+      startSpellTargetEffect(false);
       return true;
       }
     case SpellCode::SPL_DONTINVEST:
@@ -4014,6 +4055,7 @@ bool Npc::tickCast(uint64_t dt) {
 void Npc::endCastSpell(bool playerCtrl) {
   if(castLevel<CS_Invest_0 || castLevel>CS_Invest_Last)
     return;
+  stopSpellTargetEffect();
   int32_t castLvl = int(castLevel)-int(CS_Invest_0);
   if(!playerCtrl) {
     castLevel = CastState(castLvl+CS_Cast_0);
@@ -4078,7 +4120,7 @@ bool Npc::shootBow(Interactive* focOverride) {
 
   invent.delItem(size_t(munition),1,*this);
   b.setOrigin(this);
-  b.setDamage(DamageCalculator::rangeDamageValue(*this));
+  b.setDamage(DamageCalculator::rangeDamageValue(*this), DamageCalculator::damageTypeMask(*this));
 
   auto rgn = currentRangedWeapon();
   if(Gothic::inst().version().game==1) {
@@ -4110,6 +4152,12 @@ bool Npc::isEnemy(const Npc &other) const {
   }
 
 bool Npc::isDead() const {
+  // https://github.com/Try/OpenGothic/pull/1113#issuecomment-8163277032
+  // monsters (perceptions?) care about HP and ignore ai-state/bs
+  return attribute(ATR_HITPOINTS)<=0;
+  }
+
+bool Npc::isInStateDead() const {
   return owner.script().isDead(*this);
   }
 

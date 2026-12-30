@@ -13,6 +13,7 @@
 #include "world/objects/item.h"
 #include "world/objects/interactive.h"
 #include "world/triggers/abstracttrigger.h"
+#include "world/bullet.h"
 #include "graphics/visualfx.h"
 #include "utils/fileutil.h"
 #include "commandline.h"
@@ -1053,6 +1054,17 @@ void GameScript::printMobMissingLockpick(Npc& npc) {
   vm.call_function<void>(id);
   }
 
+void GameScript::printMobNeverOpen(Npc& npc) {
+  auto id = vm.find_symbol_by_name("player_mob_never_open");
+  if(id==nullptr) {
+    if(owner.version().game==1)
+      owner.player()->playAnimByName("T_DONTKNOW", BS_NONE);
+    return;
+    }
+  ScopeVar self(*vm.global_self(), npc.handlePtr());
+  vm.call_function<void>(id);
+  }
+
 void GameScript::printMobTooFar(Npc& npc) {
   auto id = vm.find_symbol_by_name("player_mob_too_far_away");
   if(id==nullptr) {
@@ -1654,7 +1666,8 @@ void GameScript::wld_playeffect(std::string_view visual, std::shared_ptr<zenkit:
   if(aiProcessPolicy>=NpcProcessPolicy::AiFar2)
     return;
 
-  if(isProjectile!=0 || damageType!=0 || damage!=0 || effectLevel!=0) {
+  // TODO: effectLevel
+  if(isProjectile==0 && (damageType!=0 || damage!=0)) {
     // TODO
     Log::i("effect not implemented [",visual.data(),"]");
     return;
@@ -1667,6 +1680,21 @@ void GameScript::wld_playeffect(std::string_view visual, std::shared_ptr<zenkit:
 
   auto dstNpc = findNpcById(targetId);
   auto srcNpc = findNpcById(sourceId);
+
+  if(isProjectile!=0) {
+    // G1: the Sleeper's fireball (ZS_Sleeper_Loop)
+    if(srcNpc == nullptr)
+      return;
+    DamageCalculator::Damage dmg = {};
+    for(size_t i = 0; i < zenkit::DamageType::NUM; ++i)
+      if((damageType & (1 << i)) != 0)
+        dmg[i] = damage;
+    auto& b = world().shootEffect(*vfx, *srcNpc, dstNpc);
+    b.setDamage(dmg, damageType);
+    b.setOrigin(srcNpc);
+    b.setTarget(nullptr);
+    return;
+    }
 
   auto dstItm = findItemById(targetId);
   auto srcItm = findItemById(sourceId);
@@ -2086,7 +2114,7 @@ void GameScript::npc_exchangeroutine(std::shared_ptr<zenkit::INpc> npcRef, std::
 
 bool GameScript::npc_isdead(std::shared_ptr<zenkit::INpc> npcRef) {
   auto npc = findNpc(npcRef);
-  return npc==nullptr || npc->attribute(ATR_HITPOINTS)<=0;
+  return npc==nullptr || npc->isDead();
   }
 
 bool GameScript::npc_knowsinfo(std::shared_ptr<zenkit::INpc> npcRef, int infoinstance) {
@@ -3413,7 +3441,7 @@ void GameScript::snd_play3d(std::shared_ptr<zenkit::INpc> npcRef, std::string_vi
   }
 
 void GameScript::exitsession() {
-  owner.exitSession();
+  Gothic::inst().exitSession();
   }
 
 void GameScript::sort(std::vector<GameScript::DlgChoice> &dlg) {
