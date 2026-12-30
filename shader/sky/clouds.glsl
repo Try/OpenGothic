@@ -56,6 +56,8 @@ vec3 applyClouds(vec3 skyColor, in sampler2D skyLUT, vec3 plPos, vec3 sunDir, ve
   lum += textureSkyLUT(skyLUT, plPos, vec3(-view.x, view.y*0.0, view.z), sunDir);
   lum += textureSkyLUT(skyLUT, plPos, vec3(-view.x, view.y*0.0,-view.z), sunDir);
   lum += textureSkyLUT(skyLUT, plPos, vec3( view.x, view.y*0.0,-view.z), sunDir);
+  // at clouds height sun sets later, than on the ground: sunDir.y ~ -0.03
+  lum *= smoothstep(-0.06, 0.0, sunDir.y);
   //return lum;
 
   vec4 cloud = clouds((plPos + view*L)*0.01, nightPhase, lum,
