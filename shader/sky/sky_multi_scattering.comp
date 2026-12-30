@@ -38,7 +38,7 @@ void mulScattValues(vec3 pos, vec3 sunDir) {
   const float theta  = M_PI * (float(gl_LocalInvocationID.x) + 0.5) / float(gl_WorkGroupSize.x);
   const float phi    = safeacos(1.0 - 2.0*(float(gl_LocalInvocationID.y) + 0.5) / float(gl_WorkGroupSize.y));
   const vec3  rayDir = sphericalDir(theta, phi);
-  const float clouds = textureLod(cloudsLUT, vec2(scene.isNight, 0), 0).a;
+  const float clouds = textureLod(cloudsLUT, vec2(scene.isNight*0.5+0.25, 0), 0).a;
 
   float atmoDist   = rayIntersect(pos, rayDir, RAtmos);
   float groundDist = rayIntersect(pos, rayDir, RPlanet);

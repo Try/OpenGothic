@@ -21,7 +21,7 @@ vec3 sunTransmittance(vec3 pos, vec3 sunDir) {
   if(rayIntersect(pos, sunDir, RPlanet) > 0.0)
     return vec3(0.0);
 
-  const float clouds = textureLod(cloudsLUT, vec2(scene.isNight, 0), 0).a;
+  const float clouds = textureLod(cloudsLUT, vec2(scene.isNight*0.5+0.25, 0), 0).a;
 
   float atmoDist = rayIntersect(pos, sunDir, RAtmos);
   float t = 0.0;

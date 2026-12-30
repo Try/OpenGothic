@@ -97,7 +97,7 @@ void main() {
 
     const vec3  pos      = vec3(0, RPlanet+1, 0);
     const vec3  tr       = textureLUT(tLUT, pos, scene.sunDir).rgb;
-    const float cldVal   = textureLod(cloudsLUT, vec2(scene.isNight,0), 0).a;
+    const float cldVal   = textureLod(cloudsLUT, vec2(scene.isNight*0.5+0.25, 0), 0).a;
     const float clouds   = (1.0 - pow(cldVal, 4));
     // const float clouds   = max(1.0 - exp(-cldVal*2), 0.01);
 
