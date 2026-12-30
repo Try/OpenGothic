@@ -211,6 +211,8 @@ void WorldSound::tick(Npc& player) {
   game.updateListenerPos(cx);
 
   for(auto& i:worldEff) {
+    if(i.loop && !isInListenerRange(i.pos, i.sndRadius))
+      i.current.stop();
     if(!i.active || !i.current.isFinished())
       continue;
     i.current.setLooping(false);
@@ -256,7 +258,9 @@ bool WorldSound::execTriggerEvent(const TriggerEvent& e) {
   bool emitted=false;
   for(auto& i:worldEff)
     if(i.vobName==e.target) {
-      i.active = true;
+      i.active = e.type != TriggerEvent::T_Untrigger;
+      if(!i.active)
+        i.current.stop();
       emitted = true;
       }
   return emitted;
