@@ -114,9 +114,7 @@ bool projectInstance(const Cluster cluster, out vec4 aabb, out float depthMin) {
     const vec3 pos = vec3(b[bitfieldExtract(i,0,1)].x,
                           b[bitfieldExtract(i,1,1)].y,
                           b[bitfieldExtract(i,2,1)].z);
-    vec4 trPos = vec4(pos,1.0);
-    trPos = vec4(obj.mat*trPos, 1.0);
-    trPos = scene.viewProject*trPos;
+    const vec4 trPos = projectPosition(scene, obj.mat*vec4(pos,1.0));
     if(trPos.w<znear) {
       depthMin = 0;
       aabb     = vec4(0,0,1,1);

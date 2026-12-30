@@ -110,6 +110,7 @@ void SceneGlobals::setViewLwc(const Tempest::Matrix4x4& view, const Tempest::Mat
 
   auto m = proj;
   m.mul(viewLwc);
+  uboGlobalCpu.viewProjectLwc = m;
   m.inverse();
   uboGlobalCpu.viewProjectLwcInv = m;
   for(size_t i=0; i<Resources::ShadowLayers; ++i)
@@ -169,6 +170,8 @@ void SceneGlobals::setTime(uint64_t time) {
   }
 
 void SceneGlobals::commitUbo(uint8_t fId) {
+  uboGlobalCpu.originLwc = originLwc;
+
   UboGlobal perView[V_Count];
   uboGlobalPf[fId][V_Main].update(&uboGlobalCpu);
 
@@ -179,6 +182,10 @@ void SceneGlobals::commitUbo(uint8_t fId) {
       ubo.viewProject = uboGlobalCpu.viewShadow[i-V_Shadow0];
     if(i==V_Vsm)
       ubo.viewProject = uboGlobalCpu.viewVirtualShadow;
+    if(isShadowView(VisCamera(i))) {
+      ubo.viewProjectLwc = ubo.viewProject;
+      ubo.originLwc      = Tempest::Vec3();
+      }
     std::memcpy(ubo.frustrum, frustrum[i].f, sizeof(ubo.frustrum));
     }
 

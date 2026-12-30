@@ -6,6 +6,7 @@ struct SceneDesc {
   mat4  viewProject;
   mat4  viewProjectInv;
   mat4  viewShadow[2];
+  mat4  viewProjectLwc;
   mat4  viewProjectLwcInv;
   mat4  viewShadowLwc[2];
   mat4  viewVirtualShadow;
@@ -37,6 +38,7 @@ struct SceneDesc {
   ivec2 hiZTileSize;
   ivec2 screenRes;
   vec4  cloudsDir;
+  vec3  originLwc;
   float probeGridBias;
   };
 
@@ -92,5 +94,10 @@ struct Bucket {
   float envMapping;
   uint  flags;
   };
+
+// World coordinates are too large for a precise depth: position is made relative to the camera first
+vec4 projectPosition(const SceneDesc scene, const vec3 pos) {
+  return scene.viewProjectLwc*vec4(pos - scene.originLwc, 1.0);
+  }
 
 #endif
