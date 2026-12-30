@@ -55,8 +55,8 @@ struct ConsoleWidget::Overlay : public Tempest::UiOverlay {
     }
   };
 
-ConsoleWidget::ConsoleWidget(const MainWindow& owner)
-  :mainWindow(owner) {
+ConsoleWidget::ConsoleWidget(const MainWindow& owner, PlayerControl& player)
+  :mainWindow(owner), player(player) {
   updateSizeHint();
 
   setMargins(Margin(8,8,8,8));
@@ -65,16 +65,16 @@ ConsoleWidget::ConsoleWidget(const MainWindow& owner)
   log.emplace_back(appBuild);
   log.emplace_back("");
 
-  closeSk = Shortcut(*this,Event::M_NoModifier,Event::K_F2);
-  closeSk.onActivated.bind(this,&ConsoleWidget::close);
+  closeSk = Shortcut(*this, Event::M_NoModifier, Event::K_F2);
+  closeSk.onActivated.bind(this, &ConsoleWidget::close);
 
   background = Resources::loadTexture("CONSOLE.TGA");
 
-  marvin.print.bind(this,&ConsoleWidget::printLine);
+  marvin.print.bind(this, &ConsoleWidget::printLine);
   marvin.onInstanceEdit = [this](ScriptInstanceEditor&& editor, std::string&& title) {
                           openInstanceView(std::move(editor), std::move(title));
                           };
-  marvin.playerFocus = [this]() { return mainWindow.playerFocus(); };
+  marvin.playerFocus = [this]() { return this->player.focus(); };
   }
 
 ConsoleWidget::~ConsoleWidget() {

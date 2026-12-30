@@ -7,10 +7,11 @@
 #include "marvin.h"
 
 class MainWindow;
+class PlayerControl;
 
 class ConsoleWidget : public Tempest::Widget {
   public:
-    ConsoleWidget(const MainWindow& owner);
+    ConsoleWidget(const MainWindow& owner, PlayerControl& player);
     ~ConsoleWidget();
 
     void printLine(std::string_view s);
@@ -56,6 +57,7 @@ class ConsoleWidget : public Tempest::Widget {
     void                      keyDownEvent(Tempest::KeyEvent& e, std::string& text);
 
     const MainWindow&         mainWindow;
+    PlayerControl&            player;
     Tempest::UiOverlay*       overlay    = nullptr;
     const Tempest::Texture2d* background = nullptr;
     Tempest::Shortcut         closeSk;
