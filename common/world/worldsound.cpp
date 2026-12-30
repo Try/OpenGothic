@@ -29,6 +29,7 @@ struct WorldSound::WSound final {
   float          volume         = 1.f;
 
   bool           loop           = false;
+  bool           once           = false;
   bool           active         = false;
   uint64_t       delay          = 0;
   uint64_t       delayVar       = 0;
@@ -93,9 +94,10 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
   WSound s;
   s.vobName   = vob.vob_name;
   s.loop      = vob.mode==zenkit::SoundMode::LOOP;
+  s.once      = vob.mode == zenkit::SoundMode::ONCE;
   s.active    = vob.initially_playing;
-  s.delay     = uint64_t(vob.random_delay * 1000);
-  s.delayVar  = uint64_t(vob.random_delay_var * 1000);
+  s.delay     = uint64_t(std::max(0.f, vob.random_delay - vob.random_delay_var) * 1000);
+  s.delayVar  = uint64_t(vob.random_delay_var * 2000);
   s.eff0      = vob.sound_name;
 
   s.pos       = {vob.position.x,vob.position.y,vob.position.z};
@@ -236,9 +238,9 @@ void WorldSound::tick(Npc& player) {
     i.current        = Gothic::inst().emitWorldSound(T_Vob, name, i.pos, i.sndRadius, false, i.volume, &owner);
     i.restartTimeout = owner.tickCount() + i.delay;
     if(i.delayVar>0)
-      i.restartTimeout += uint64_t(std::rand())%i.delayVar;
+      i.restartTimeout += owner.script().rand(uint32_t(i.delayVar));
 
-    if(!i.loop)
+    if(i.once)
       i.active = false;
 
     if(i.current.isEmpty())
