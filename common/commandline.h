@@ -8,6 +8,7 @@
 #include <string>
 
 #include "game/constants.h"
+#include "game/gametime.h"
 
 class VersionInfo;
 class GothicNotFoundException : std::logic_error {
@@ -47,9 +48,12 @@ class CommandLine {
     bool                doForceG2()         const { return forceG2;      }
     bool                doForceG2NR()       const { return forceG2NR;    }
     AaPreset            aaPreset()          const { return aaPresetId;   }
+    bool                isMusicDisabled()   const { return noMusic;      }
+    bool                isSoundDisabled()   const { return noSound;      }
     std::string_view    defaultSave()       const { return saveDef;      }
+    gtime               startTime()         const { return startTimeDef; }
 
-    std::string         wrldDef;
+    std::string         wrldDef, plDef;
 
   private:
     struct Args;
@@ -61,8 +65,11 @@ class CommandLine {
     std::u16string      gscript;
     std::u16string      gcutscene;
     std::string         saveDef;
+    gtime               startTimeDef  = gtime(8,0);
     bool                devmode       = false;
     bool                noMenu        = false;
+    bool                noMusic       = false;
+    bool                noSound       = false;
     Benchmark           isBenchmark   = Benchmark::None;
     bool                isWindow      = false;
     bool                isDebug       = false;

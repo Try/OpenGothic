@@ -66,6 +66,8 @@ GameModDescriptor::GameModDescriptor(std::u16string_view mod, std::u16string_vie
     // commandline override
     wrldDef = CommandLine::inst().wrldDef;
     }
+  if(!CommandLine::inst().plDef.empty())
+    plDef = CommandLine::inst().plDef;
 
   detectVdf(vdf, std::u16string(root), [&modvdfs, modFilter](std::u16string_view file) {
       if(FileExt::hasExt(file, u"vdf")) {
@@ -871,7 +873,7 @@ void Gothic::settingsSetF(std::string_view sec, std::string_view name, float val
   }
 
 float Gothic::settingsSoundVolume() {
-  const bool  soundEnabled = settingsGetI("SOUND","soundEnabled")!=0;
+  const bool  soundEnabled = settingsGetI("SOUND","soundEnabled")!=0 && !CommandLine::inst().isSoundDisabled();
   const float soundVolume  = settingsGetF("SOUND","soundVolume");
 
   return soundEnabled ? soundVolume : 0.f;

@@ -12,6 +12,7 @@
 #include "world/world.h"
 #include "serialize.h"
 #include "camera.h"
+#include "commandline.h"
 #include "gothic.h"
 
 using namespace Tempest;
@@ -70,7 +71,7 @@ GameSession::GameSession(std::string file) {
 
   Gothic::inst().setLoadingProgress(0);
   setupSettings();
-  setTime(gtime(8,0));
+  setTime(CommandLine::inst().startTime());
 
   vm.reset(new GameScript(*this));
   initPerceptions();

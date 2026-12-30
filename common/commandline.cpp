@@ -16,6 +16,8 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
+#include <charconv>
 
 #include "utils/installdetect.h"
 #include "utils/fileutil.h"
@@ -198,6 +200,58 @@ struct CommandLine::Args {
     ret = std::string_view(argv[current++]).substr(name.size());
     }
 
+  // arguments of original game: '-name' or '-name:value', case-insensitive
+  bool vanilla(std::string_view name, std::string_view& ret, std::string_view description, std::string_view suffix = {}) {
+    if(descriptions) {
+      describe(string_frm(name, suffix), description);
+      return false;
+      }
+    if(current >= argc)
+      return false;
+    const std::string_view arg = argv[current];
+    const size_t           sep = arg.find(':');
+    const auto             eq  = [](char a, char b) { return std::tolower(uint8_t(a)) == std::tolower(uint8_t(b)); };
+    if(!std::ranges::equal(arg.substr(0, sep), name, eq))
+      return false;
+    ret = sep != std::string_view::npos ? arg.substr(sep + 1) : std::string_view();
+    ++current;
+    return true;
+    }
+
+  void vanilla(std::string_view name, bool& ret, std::string_view description) {
+    std::string_view v;
+    if(vanilla(name, v, description))
+      ret = true;
+    }
+
+  void world(std::string_view name, std::string& ret, std::string_view description) {
+    std::string_view v;
+    if(vanilla(name, v, description, ":<world.zen>"))
+      ret = v.substr(v.find_last_of("\\/") + 1);
+    }
+
+  void player(std::string_view name, std::string& ret, std::string_view description) {
+    std::string_view v;
+    if(vanilla(name, v, description, ":<instance>"))
+      ret = v;
+    }
+
+  void time(std::string_view name, gtime& ret, std::string_view description) {
+    std::string_view v;
+    if(!vanilla(name, v, description, ":<hh>:<mm>"))
+      return;
+    int32_t    hour = 0, min = 0;
+    const auto end  = v.data() + v.size();
+    const auto h    = std::from_chars(v.data(), end, hour);
+    const bool sep  = h.ec == std::errc() && h.ptr != end && *h.ptr == ':';
+    const auto m    = std::from_chars(sep ? h.ptr + 1 : end, end, min);
+    if(m.ec != std::errc() || m.ptr != end || hour < 0 || hour > 23 || min < 0 || min > 59) {
+      Log::e("failed to read ", name, ": \"", v, "\" (", description, ")");
+      return;
+      }
+    ret = gtime(hour, min);
+    }
+
   void shadow(std::string_view name, ShadowMethod method, ShadowMethod& enable, ShadowMethod& disable,
               std::string_view description) {
     bool enabled = false;
@@ -235,10 +289,17 @@ CommandLine::CommandLine(int argc, const char** argv) {
     args.parameter("-gi", isGi,         "Set global illumination (0 off, 1 probes, 2 IrrC, 3 microrendering)");
 
     args.parameter("-benchmark", isBenchmark, "Run the benchmark with optional ci mode");
-    args.save("-save", saveDef, "Load a numbered save slot or q for the quicksave at startup");
-    args.shadow("-vsm", ShadowMethod::VirtualShadowMap, shadowEnable, shadowDisable, "Toggle virtual shadow maps");
-    args.shadow("-rtsm", ShadowMethod::SoftwareRayTracing, shadowEnable, shadowDisable, "Toggle ray-traced shadows");
-    args.prefix("-game:", mod, "Set the mod manifest file for GothicStarter compatibility");
+    args.save     ("-save", saveDef, "Load a numbered save slot or q for the quicksave at startup");
+    args.shadow   ("-vsm",  ShadowMethod::VirtualShadowMap, shadowEnable, shadowDisable, "Toggle virtual shadow maps");
+    args.shadow   ("-rtsm", ShadowMethod::SoftwareRayTracing, shadowEnable, shadowDisable, "Toggle ray-traced shadows");
+    args.prefix   ("-game:", mod, "Set the mod manifest file for GothicStarter compatibility");
+
+    args.world  ("-3d",       wrldDef,      "Same as -w, for original game compatibility");
+    args.player ("-player",   plDef,        "Set the script instance of the player (default PC_HERO)");
+    args.time   ("-time",     startTimeDef, "Set the start time of a new game (default 8:00)");
+    args.vanilla("-zWindow",  isWindow,     "Same as -window, for original game compatibility");
+    args.vanilla("-zNoMusic", noMusic,      "Disable music");
+    args.vanilla("-zNoSound", noSound,      "Disable sound effects and speech");
     }
 
   if(gpath.empty()) {
