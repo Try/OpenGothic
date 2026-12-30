@@ -100,7 +100,9 @@ void WorldSound::addSound(const zenkit::VSound &vob) {
 
   s.pos       = {vob.position.x,vob.position.y,vob.position.z};
   s.sndRadius = vob.radius;
-  s.volume    = vob.volume / 100.f;
+  // Gothic 2 ignores the volume of the object
+  if(owner.version().game==1)
+    s.volume  = vob.volume / 100.f;
 
   if(vob.type==zenkit::VirtualObjectType::zCVobSoundDaytime) {
     auto& prDay = (const zenkit::VSoundDaytime&) vob;
