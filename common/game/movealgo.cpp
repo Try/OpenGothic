@@ -929,14 +929,14 @@ void MoveAlgo::onMoveFailed(const Tempest::Vec3& dp, const DynamicWorld::Collisi
   const float stp     = speed*float(dt)/1000.f;
   const float val     = Tempest::Vec3::dotProduct(ortho,info.normal);
   const bool  forward = isForward(dp);
-  const bool  bump    = checkLastBounce() && (npc.processPolicy()!=NpcProcessPolicy::AiFar2 || npc.moveHint()!=Npc::GT_No);
+  const bool  bump    = checkLastBounce() && (npc.processPolicy() != NpcProcessPolicy::AiFar || npc.moveHint() != Npc::GT_No);
 
   if(info.vob!=nullptr && forward && npc.interactive()!=info.vob) {
     npc.setDetectedMob(info.vob);
     npc.perceptionProcess(npc,nullptr,0,PERC_MOVEMOB);
     }
 
-  if(npc.moveHint() == Npc::GT_No && npc.processPolicy() > NpcProcessPolicy::AiNormal) {
+  if(npc.moveHint() == Npc::GT_No && npc.processPolicy() == NpcProcessPolicy::AiFar) {
     // far away interactions. Normally causes issues if npc's have spawns close to one another
     return;
     }

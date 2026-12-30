@@ -128,6 +128,7 @@ enum Guild: uint32_t {
 enum {
   MAX_AI_USE_DISTANCE   = 165,
   MOBSI_SEARCH_DISTANCE = 100*10,
+  AI_FAR_DISTANCE       = 5000,
   };
 
 enum {
@@ -498,7 +499,6 @@ enum class NpcProcessPolicy : uint8_t {
   Player,
   AiNormal,
   AiFar,
-  AiFar2
   };
 
 enum AiStateCode : int32_t {
