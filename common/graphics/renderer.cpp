@@ -526,6 +526,7 @@ void Renderer::prepareSky(Tempest::Encoder<Tempest::CommandBuffer>& cmd, WorldVi
     auto sz = Vec2(float(sky.transLut.w()), float(sky.transLut.h()));
     cmd.setFramebuffer({{sky.transLut, Tempest::Discard, Tempest::Preserve}});
     cmd.setBinding(0, sky.cloudsLut, Sampler::bilinear(ClampMode::ClampToEdge));
+    cmd.setBinding(1, scene.uboGlobal[SceneGlobals::V_Main]);
     cmd.setPushData(&sz, sizeof(sz));
     cmd.setPipeline(shaders.skyTransmittance);
     cmd.draw(nullptr, 0, 3);

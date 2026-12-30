@@ -2,12 +2,16 @@
 #extension GL_ARB_separate_shader_objects : enable
 #extension GL_GOOGLE_include_directive : enable
 
+#include "scene.glsl"
 #include "sky_common.glsl"
 
 layout(std140, push_constant) uniform Push {
   vec2 viewportSize;
   };
 layout(binding = 0) uniform sampler2D cloudsLUT;
+layout(binding = 1, std140) uniform UboScene {
+  SceneDesc scene;
+  };
 
 layout(location = 0) out vec4 outColor;
 
@@ -17,7 +21,7 @@ vec3 sunTransmittance(vec3 pos, vec3 sunDir) {
   if(rayIntersect(pos, sunDir, RPlanet) > 0.0)
     return vec3(0.0);
 
-  const float clouds = textureLod(cloudsLUT, vec2(0), 0).a;
+  const float clouds = textureLod(cloudsLUT, vec2(scene.isNight, 0), 0).a;
 
   float atmoDist = rayIntersect(pos, sunDir, RAtmos);
   float t = 0.0;
