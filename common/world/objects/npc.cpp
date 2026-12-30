@@ -485,23 +485,19 @@ bool Npc::resetPositionToTA() {
     return false;
 
   invent.clearSlot(*this,"",currentInteract!=nullptr);
-  if(!isPlayer())
-    setInteraction(nullptr,true);
 
-  // return monsters to their way-points
-  // if(routines.empty() && !isPlayer())
-  //   return currentTaPoint()!=nullptr;
+  if(isPlayer())
+    return true;
 
+  setInteraction(nullptr, true);
   attachToPoint(nullptr);
   clearAiQueue();
 
   if(!isDead) {
-    visual.stopAnim(*this,"");
+    if(currentInteract != nullptr)
+      visual.stopAnim(*this, "");
     clearState(true);
     }
-
-  if(isPlayer())
-    return true;
 
   auto at = currentTaPoint();
   if(at==nullptr)
@@ -4307,7 +4303,7 @@ bool Npc::setInteraction(Interactive *id, bool quick) {
     currentInteract = id;
     attachToPoint(nullptr); //NOTE: Fajeth campfire
     if(!quick) {
-      visual.stopAnim(*this,"");
+      visual.stopAnim(*this, "");
       setAnimRotate(0);
       }
     return true;
