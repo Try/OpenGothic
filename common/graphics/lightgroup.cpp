@@ -19,6 +19,15 @@ static float clampRange(float r) {
   //return r;
   }
 
+static float intensity(const LightSource& l, float range) {
+  if(l.isStatic())
+    return 1.f;
+  // in vanilla, range of a dynamic light is only a cut-off and doesn't make it brighter
+  // 550 is range of a street lamp in Khorinis
+  const float r = 550.f / std::max(range, 1.f);
+  return std::min(r * r, 1.f);
+  }
+
 LightGroup::Light::Light(LightGroup::Light&& oth):owner(oth.owner), id(oth.id) {
   oth.owner = nullptr;
   }
@@ -67,7 +76,9 @@ void LightGroup::Light::setRange(float r) {
   data.setRange(r);
 
   auto& ssbo = owner->lightSourceData[id];
-  ssbo.range = data.isEnabled() ? clampRange(r) : 0;
+  ssbo.range     = data.isEnabled() ? clampRange(r) : 0;
+  ssbo.intensity = intensity(data, ssbo.range);
+  ssbo.color     = data.currentColor() * ssbo.intensity;
   owner->markAsDurty(id);
   }
 
@@ -78,7 +89,7 @@ void LightGroup::Light::setColor(const Vec3& c) {
   data.setColor(c);
 
   auto& ssbo = owner->lightSourceData[id];
-  ssbo.color = c;
+  ssbo.color = c * ssbo.intensity;
   owner->markAsDurty(id);
   }
 
@@ -89,7 +100,7 @@ void LightGroup::Light::setColor(const std::vector<Vec3>& c, float fps, bool smo
   data.setColor(c,fps,smooth);
 
   auto& ssbo = owner->lightSourceData[id];
-  ssbo.color = data.currentColor();
+  ssbo.color = data.currentColor() * ssbo.intensity;
   owner->markAsDurty(id);
   }
 
@@ -136,6 +147,7 @@ LightGroup::Light LightGroup::add(const zenkit::LightPreset& vob) {
   LightSource l;
   l.setPosition(Vec3(0, 0, 0));
   l.setDebugName(vob.preset);
+  l.setStatic(vob.is_static);
 
   if(!vob.is_static && !vob.range_animation_scale.empty()) {
     l.setRange(vob.range_animation_scale,vob.range,vob.range_animation_fps,vob.range_animation_smooth);
@@ -143,8 +155,7 @@ LightGroup::Light LightGroup::add(const zenkit::LightPreset& vob) {
     l.setRange(vob.range);
     }
 
-  // if(!vob.color_animation_list.empty()) {
-  if(!vob.is_static) {
+  if(!vob.is_static && !vob.color_animation_list.empty()) {
     l.setColor(vob.color_animation_list,vob.color_animation_fps,vob.color_animation_smooth);
     } else {
     l.setColor(Vec3(vob.color.r / 255.f, vob.color.g / 255.f, vob.color.b / 255.f));
@@ -155,9 +166,10 @@ LightGroup::Light LightGroup::add(const zenkit::LightPreset& vob) {
   auto   lx = Light(*this, id);
 
   auto& ssbo = lightSourceData[lx.id];
-  ssbo.pos   = l.position();
-  ssbo.range = l.isEnabled() ? clampRange(l.range()) : 0;
-  ssbo.color = l.color();
+  ssbo.pos       = l.position();
+  ssbo.range     = l.isEnabled() ? clampRange(l.range()) : 0;
+  ssbo.intensity = intensity(l, ssbo.range);
+  ssbo.color     = l.color() * ssbo.intensity;
 
   auto& data = lightSourceDesc[lx.id];
   data = std::move(l);
@@ -312,9 +324,10 @@ void LightGroup::tick(uint64_t time) {
     light.update(time);
 
     LightSsbo ssbo;
-    ssbo.pos   = light.position();
-    ssbo.color = light.currentColor();
-    ssbo.range = light.isEnabled() ? clampRange(light.currentRange()) : 0;
+    ssbo.pos       = light.position();
+    ssbo.range     = light.isEnabled() ? clampRange(light.currentRange()) : 0;
+    ssbo.intensity = intensity(light, ssbo.range);
+    ssbo.color     = light.currentColor() * ssbo.intensity;
 
     auto& dst = lightSourceData[i];
     if(std::memcmp(&dst, &ssbo, sizeof(ssbo))==0)

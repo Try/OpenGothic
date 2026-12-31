@@ -66,9 +66,9 @@ class LightGroup final {
 
     struct LightSsbo {
       Tempest::Vec3 pos;
-      float         range  = 0;
+      float         range     = 0;
       Tempest::Vec3 color;
-      float         pading = 0;
+      float         intensity = 1;
       };
 
     struct VsmSsbo {
