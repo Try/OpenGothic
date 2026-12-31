@@ -33,6 +33,8 @@ class PfxBucket {
       bool          isLoop       = false;
 
       const Npc*    targetNpc    = nullptr;
+      Tempest::Vec3 targetPos    = {};
+      bool          hasTargetPos = false;
 
       const PfxEmitterMesh* mesh = nullptr;
       const Pose*           pose = nullptr;

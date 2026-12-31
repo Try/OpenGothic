@@ -34,6 +34,7 @@ class PfxEmitter {
     void     setMesh(const MeshObjects::Mesh* mesh, const Pose* pose);
 
     void     setTarget(const Npc* tg);
+    void     setTarget(const Tempest::Vec3& pos);
 
     void     setPhysicsEnable (World& physic, std::function<void(Npc& npc)> cb);
     void     setPhysicsDisable();
