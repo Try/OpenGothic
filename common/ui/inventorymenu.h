@@ -61,6 +61,9 @@ class InventoryMenu : public Tempest::Widget {
     void  paintEvent     (Tempest::PaintEvent& e) override;
 
     void  mouseDownEvent (Tempest::MouseEvent& event) override;
+#if defined(__MOBILE_PLATFORM__)
+    void  mouseDragEvent (Tempest::MouseEvent& event) override;
+#endif
     void  mouseUpEvent   (Tempest::MouseEvent& event) override;
     void  mouseWheelEvent(Tempest::MouseEvent& event) override;
 
@@ -99,12 +102,21 @@ class InventoryMenu : public Tempest::Widget {
     size_t                    columsCount = 5;
     int32_t                   scrollDelta = 0;
 
+#if defined(__MOBILE_PLATFORM__)
+    Tempest::Point            touchStart;
+    size_t                    touchScroll   = 0;
+    bool                      touchGrid     = false;
+    bool                      touchTap      = false;
+    bool                      touchSelected = false;
+#endif
+
     size_t                    rowsCount() const;
 
     Tempest::Size             slotSize() const;
     int                       headerHeight() const;
     int                       infoHeight() const;
     size_t                    pagesCount() const;
+    Tempest::Rect             gridRect(bool other) const;
 
     const Page&               activePage();
     PageLocal&                activePageSel();
@@ -115,6 +127,9 @@ class InventoryMenu : public Tempest::Widget {
     void          moveUp();
     void          moveDown();
 
+#if defined(__MOBILE_PLATFORM__)
+    size_t        slotAt(const Tempest::Point& pos);
+#endif
     void          onItemAction(uint8_t slotHint);
     void          onTakeStuff();
     void          adjustScroll();

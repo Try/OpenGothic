@@ -185,7 +185,7 @@ Vulkan headers come from the host SDK; Android links the NDK's Vulkan loader.
 cmake -S . -B build/android -G Ninja -DCMAKE_TOOLCHAIN_FILE=/path/to/ndk/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
 cmake --build build/android --target OpenGothic-apk
 ```
-Details on APK build and ADB game-file setup are documented in [android/README.md](android/README.md).
+Details on APK build and game-file setup are documented in [android/README.md](android/README.md).
 
 
 ## Video

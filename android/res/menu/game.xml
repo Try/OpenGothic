@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/edit" android:title="@string/edit" />
+    <item android:id="@+id/export_saves" android:title="@string/export_saves" />
+    <item android:id="@+id/import_saves" android:title="@string/import_saves" />
+    <item android:id="@+id/delete" android:title="@string/delete" />
+</menu>

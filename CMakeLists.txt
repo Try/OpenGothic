@@ -226,7 +226,10 @@ if(ANDROID)
   add_android_apk(OpenGothic-apk
     PACKAGE_NAME org.opengothic.app
     CODE Gothic2Notr
-    MANIFEST android/AndroidManifest.xml)
+    MANIFEST android/AndroidManifest.xml
+    JAVA_DIRS android/java
+    RESOURCE_DIRS android/res
+    DEPENDENCIES com.google.android.material:material:1.14.0)
 endif()
 
 # installation

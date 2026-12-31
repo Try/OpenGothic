@@ -25,6 +25,14 @@ if(NOT GLSLANGVALIDATOR)
   message(FATAL_ERROR "glslangValidator required")
 endif()
 
+if(ANDROID)
+  file(GLOB NDK_SHADER_TOOLS "${CMAKE_ANDROID_NDK}/shader-tools/*")
+  find_program(SPIRV_OPT spirv-opt HINTS ${NDK_SHADER_TOOLS} NO_CMAKE_FIND_ROOT_PATH)
+  if(NOT SPIRV_OPT)
+    message(FATAL_ERROR "spirv-opt required")
+  endif()
+endif()
+
 function(add_shader OUTPUT SOURCE)
   set(OUTPUT_FILE "${PROJECT_BINARY_DIR}/sprv/${OUTPUT}.sprv")
   set(SOURCE_FILE "${CMAKE_SOURCE_DIR}/shader/${SOURCE}")
@@ -73,11 +81,18 @@ function(add_shader OUTPUT SOURCE)
   list(APPEND GLSL_CMD "-o")
   list(APPEND GLSL_CMD ${OUTPUT_FILE})
 
+  if(ANDROID)
+    # Some Mali drivers crash when textureLod uses a sampler that was passed as function argument
+    set(OPT_CMD COMMAND ${SPIRV_OPT} --merge-return --inline-entry-points-exhaustive --eliminate-dead-functions
+                        ${OUTPUT_FILE} -o ${OUTPUT_FILE})
+  endif()
+
   add_custom_command(
     OUTPUT     ${OUTPUT_FILE}
     DEPENDS    ${SOURCE_FILE} ${GLSL_SOURCES}
     COMMAND    ${CMAKE_COMMAND} -E make_directory "${PROJECT_BINARY_DIR}/sprv/"
     COMMAND    ${GLSL_CMD}
+    ${OPT_CMD}
     VERBATIM
     )
 endfunction(add_shader)

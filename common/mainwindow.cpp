@@ -35,7 +35,7 @@ MainWindow::MainWindow(Device& device)
     dialogs(inventory),document(keycodec),
     console(*this, player),
 #if defined(__MOBILE_PLATFORM__)
-    mobileUi(player),
+    mobileUi(player,dialogs,inventory,document,rootMenu,video),
 #endif
     player(dialogs,inventory) {
   Gothic::inst().onSettingsChanged.bind(this,&MainWindow::onSettings);
@@ -144,10 +144,12 @@ void MainWindow::setupUi() {
   addWidget(&inventory);
   addWidget(&chapter);
   addWidget(&video);
+  addWidget(&rootMenu);
 #if defined(__MOBILE_PLATFORM__)
   addWidget(&mobileUi);
+  mobileUi.onMenu.bind(this,&MainWindow::openMenu);
+  mobileUi.onLook.bind(this,&MainWindow::onTouchLook);
 #endif
-  addWidget(&rootMenu);
 
   rootMenu.setMainMenu();
 
@@ -367,11 +369,13 @@ void MainWindow::tickMouse(uint64_t dt) {
     return;
     }
 
+#if !defined(__MOBILE_PLATFORM__)
   const bool enableMouse = Gothic::inst().settingsGetI("GAME","enableMouse");
   if(enableMouse==0) {
     dMouse = Point();
     return;
     }
+#endif
 
   if(dMouse==Point())
     return;
@@ -426,6 +430,15 @@ void MainWindow::keyDownEvent(KeyEvent &event) {
       return;
       }
     }
+
+#if defined(__MOBILE_PLATFORM__)
+  if(mobileUi.isModal()) {
+    event.accept();
+    mobileUi.keyDownEvent(event);
+    uiKeyUp=&mobileUi;
+    return;
+    }
+#endif
 
   if(rootMenu.isActive()) {
     event.accept();
@@ -524,6 +537,10 @@ void MainWindow::keyUpEvent(KeyEvent &event) {
     if(event.isAccepted())
       return;
     }
+#if defined(__MOBILE_PLATFORM__)
+  if(uiKeyUp==&mobileUi)
+    return;
+#endif
   if(uiKeyUp==&chapter){
     chapter.keyUpEvent(event);
     if(event.isAccepted())
@@ -549,6 +566,11 @@ void MainWindow::keyUpEvent(KeyEvent &event) {
   auto act     = keycodec.tr(event);
   auto mapping = keycodec.mapping(event);
 
+  openMenu(act);
+  player.onKeyReleased(act, mapping);
+  }
+
+void MainWindow::openMenu(KeyCodec::Action act) {
   std::string_view menuEv;
   if(act==KeyCodec::Escape)
     menuEv = Gothic::inst().menuMain();
@@ -574,8 +596,13 @@ void MainWindow::keyUpEvent(KeyEvent &event) {
       }
     clearInput();
     }
-  player.onKeyReleased(act, mapping);
   }
+
+#if defined(__MOBILE_PLATFORM__)
+void MainWindow::onTouchLook(Point delta) {
+  dMouse += delta;
+  }
+#endif
 
 void MainWindow::focusEvent(FocusEvent &event) {
   if(!event.in)
@@ -972,6 +999,9 @@ uint64_t MainWindow::tick() {
   dialogs.tick(dt);
   inventory.tick(dt);
   Gothic::inst().tick(dt);
+#if defined(__MOBILE_PLATFORM__)
+  mobileUi.tick(dt);
+#endif
   player.tickFocus();
 
   if(dialogs.isActive())

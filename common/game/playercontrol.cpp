@@ -21,11 +21,16 @@ PlayerControl::~PlayerControl() {
   }
 
 void PlayerControl::setupSettings() {
+#if defined(__MOBILE_PLATFORM__)
+  // Touch controls have separate attack and parade buttons, Gothic 1 controls need key combinations
+  g2Ctrl = true;
+#else
   if(Gothic::inst().version().game==2) {
     g2Ctrl = Gothic::inst().settingsGetI("GAME","USEGOTHIC1CONTROLS")==0;
     } else {
     g2Ctrl = false;
     }
+#endif
   }
 
 void PlayerControl::setTarget(Npc *other) {

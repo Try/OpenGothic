@@ -13,6 +13,7 @@
 #if defined(__ANDROID__)
 #include <cstdint>
 #include <dlfcn.h>  // dladdr
+#include <signal.h> // sigaction
 #include <unwind.h> // _Unwind_Backtrace
 #endif
 
@@ -75,8 +76,17 @@ static LONG WINAPI exceptionHandler(PEXCEPTION_POINTERS) {
   }
 #endif
 
+#if defined(__ANDROID__)
+static struct sigaction systemHandler[NSIG] = {};
+#endif
+
 static void signalHandler(int sig) {
+#if defined(__ANDROID__)
+  // Android writes tombstones from a signal handler; default action would skip it
+  sigaction(sig, &systemHandler[sig], nullptr);
+#else
   std::signal(sig, SIG_DFL);
+#endif
   const char* sname = nullptr;
   char buf[16]={};
   if(sig==SIGSEGV)
@@ -142,6 +152,11 @@ static void terminateHandler() {
 void CrashLog::setup() {
 #ifdef __WINDOWS__
   SetUnhandledExceptionFilter(exceptionHandler);
+#endif
+
+#if defined(__ANDROID__)
+  for(int sig:{SIGSEGV, SIGABRT, SIGFPE})
+    sigaction(sig, nullptr, &systemHandler[sig]);
 #endif
 
   std::signal(SIGSEGV, &signalHandler);

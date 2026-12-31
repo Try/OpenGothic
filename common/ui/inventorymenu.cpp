@@ -368,15 +368,87 @@ void InventoryMenu::mouseDownEvent(MouseEvent &e) {
   if(state==State::LockPicking)
     return;
 
+#if defined(__MOBILE_PLATFORM__)
+  if(e.mouseID!=0)
+    return;
+  const bool other = pageOth!=nullptr && gridRect(true).contains(e.pos());
+  touchGrid = other || (state!=State::Ransack && gridRect(false).contains(e.pos()));
+  if(!touchGrid)
+    return;
+  const uint8_t prevPage = page;
+  page          = (other || pageOth==nullptr) ? 0 : 1;
+  touchStart    = e.pos();
+  touchScroll   = activePageSel().scroll;
+  touchTap      = true;
+  touchSelected = page==prevPage && slotAt(e.pos())==activePageSel().sel;
+  takeCount     = 0;
+  if(state!=State::Equip && touchSelected) {
+    lootMode = LootMode::Normal;
+    takeTimer.start(300);
+    }
+#else
   if (e.button==MouseEvent::ButtonLeft)
     onItemAction(Item::NSLOT);
   else if (e.button==MouseEvent::ButtonRight)
     close();
+#endif
 
   adjustScroll();
   }
 
-void InventoryMenu::mouseUpEvent(MouseEvent&) {
+#if defined(__MOBILE_PLATFORM__)
+void InventoryMenu::mouseDragEvent(MouseEvent& e) {
+  if(e.mouseID!=0 || !touchGrid || state==State::Closed || state==State::LockPicking)
+    return;
+
+  const int  slotH = std::max(1,slotSize().h);
+  const auto delta = touchStart-e.pos();
+  if(touchTap && std::max(std::abs(delta.x),std::abs(delta.y))<slotH/3)
+    return;
+  touchTap = false;
+  takeTimer.stop();
+
+  auto&        sel    = activePageSel();
+  const size_t size   = activePage().size();
+  const size_t rows   = (size+columsCount-1)/columsCount;
+  const size_t vis    = std::max<size_t>(rowsCount(),1);
+  const int    last   = int(rows>vis ? rows-vis : 0);
+  const size_t scroll = size_t(std::clamp(int(touchScroll)+delta.y/slotH,0,last));
+  const size_t row    = std::clamp(sel.sel/columsCount,scroll,scroll+vis-1);
+
+  sel.sel    = row*columsCount+sel.sel%columsCount;
+  sel.scroll = scroll;
+  adjustScroll();
+  update();
+  }
+
+size_t InventoryMenu::slotAt(const Point& pos) {
+  const auto   grid = gridRect(pageOth!=nullptr && page==0);
+  const auto   sz   = slotSize();
+  const size_t x    = size_t((pos.x-grid.x)/sz.w);
+  const size_t y    = size_t((pos.y-grid.y)/sz.h);
+  return (activePageSel().scroll+y)*columsCount+x;
+  }
+#endif
+
+void InventoryMenu::mouseUpEvent(MouseEvent& e) {
+#if defined(__MOBILE_PLATFORM__)
+  if(e.mouseID!=0)
+    return;
+  if(touchGrid && touchTap && state!=State::Closed && state!=State::LockPicking) {
+    auto&        sel = activePageSel();
+    const size_t id  = slotAt(touchStart);
+    if(touchSelected)
+      onItemAction(Item::NSLOT);
+    else if(id<activePage().size())
+      sel.sel = id;
+    adjustScroll();
+    update();
+    }
+  touchGrid = false;
+#else
+  (void)e;
+#endif
   takeTimer.stop();
   takeCount=0;
   }
@@ -406,6 +478,15 @@ void InventoryMenu::mouseWheelEvent(MouseEvent &e) {
 size_t InventoryMenu::rowsCount() const {
   const int iy=std::max(headerTop,margins().top)+headerHeight()+headerSpacing;
   return size_t((h()-iy-infoHeight()-std::max(20,margins().bottom))/slotSize().h);
+  }
+
+Rect InventoryMenu::gridRect(bool other) const {
+  const int padd = 43;
+  const int y    = std::max(headerTop,margins().top)+headerHeight()+headerSpacing;
+  const int gw   = int(columsCount)*slotSize().w;
+  const int gh   = int(rowsCount())*slotSize().h;
+  const int x    = other ? std::max(padd,margins().left) : w()-std::max(padd,margins().right)-gw;
+  return Rect(x,y,gw,gh);
   }
 
 int InventoryMenu::headerHeight() const {
@@ -489,6 +570,9 @@ void InventoryMenu::onItemAction(uint8_t slotHint) {
   }
 
 void InventoryMenu::onTakeStuff() { 
+#if defined(__MOBILE_PLATFORM__)
+  touchTap = false;
+#endif
   size_t itemCount = 0;
   auto& page = activePage();
   auto& sel  = activePageSel();
@@ -566,7 +650,7 @@ void InventoryMenu::drawAll(Painter &p, Npc &player, DrawPass pass) {
   const int top   = std::max(headerTop,margins().top);
   const int left  = std::max(padd,margins().left);
   const int right = w() - std::max(padd,margins().right);
-  const int iy    = top + headerHeight() + headerSpacing;
+  const int iy    = gridRect(false).y;
 
   if(state==State::LockPicking)
     return;
@@ -589,7 +673,7 @@ void InventoryMenu::drawAll(Painter &p, Npc &player, DrawPass pass) {
   if(state!=State::Ransack) {
     if(pass==DrawPass::Back)
       drawGold (p,player,right-2*slotSize().w,top);
-    drawItems(p,pass,*pagePl,pageLocal[1],right-wcount*slotSize().w,iy,wcount,hcount);
+    drawItems(p,pass,*pagePl,pageLocal[1],gridRect(false).x,iy,wcount,hcount);
     }
 
   if(pass==DrawPass::Back)
