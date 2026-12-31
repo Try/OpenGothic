@@ -24,6 +24,8 @@ class StaticMesh {
       Material                       material;
       size_t                         iboOffset = 0;
       size_t                         iboLength = 0;
+      size_t                         bvhOffset = 0;
+      size_t                         bvhLength = 0;
       std::string                    texName;
       Tempest::AccelerationStructure blas;
       };

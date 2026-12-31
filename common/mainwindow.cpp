@@ -1103,16 +1103,15 @@ void MainWindow::startGame(std::string_view slot) {
   }
 
 void MainWindow::loadGame(std::string_view slot) {
-  if(Gothic::inst().checkLoading()==Gothic::LoadState::Idle) {
-    setGameImpl(nullptr);
-    }
-
   Gothic::inst().setBenchmarkMode(Benchmark::None);
   Gothic::inst().startLoad("LOADING.TGA",[slot=std::string(slot)](std::unique_ptr<GameSession>&& game){
+    WorldLand land;
+    if(game!=nullptr)
+      land = game->takeLand();
     game = nullptr; // clear world-memory now
     Tempest::RFile file(slot);
     Serialize      s(file);
-    std::unique_ptr<GameSession> w(new GameSession(s));
+    std::unique_ptr<GameSession> w(new GameSession(s,std::move(land)));
     return w;
     });
 

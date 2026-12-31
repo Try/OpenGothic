@@ -18,6 +18,8 @@ StaticMesh::StaticMesh(const PackedMesh& mesh) {
     sub[i].material  = Resources::loadMaterial(mesh.subMeshes[i].material,mesh.isUsingAlphaTest);
     sub[i].iboOffset = mesh.subMeshes[i].iboOffset;
     sub[i].iboLength = mesh.subMeshes[i].iboLength;
+    sub[i].bvhOffset = mesh.subMeshes[i].bvhOffset;
+    sub[i].bvhLength = mesh.subMeshes[i].bvhLength;
     }
   bbox.assign(mesh.bbox());
 
