@@ -20,7 +20,7 @@ class Landscape final {
       Item mesh;
       };
 
-    std::vector<Block>     blocks;
     StaticMesh             mesh;
+    std::vector<Block>     blocks;
     Tempest::StorageBuffer meshletDesc;
   };
