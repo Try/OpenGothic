@@ -62,9 +62,11 @@ class WorldSound final {
       bool                 loop    = false;
       bool                 active  = true;
       bool                 ambient = false;
+      bool                 fade    = false;
 
       void setOcclusion(float occ);
       void setVolume(float v);
+      float distanceFade(const Tempest::Vec3& listener) const;
       };
 
     using PEffect = std::shared_ptr<Effect>;
