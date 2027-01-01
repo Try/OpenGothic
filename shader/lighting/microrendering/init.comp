@@ -13,6 +13,7 @@ layout(binding = 3, std430) buffer b3 { uint count, one1, one2, padd; uint tiles
 
 layout(binding = 4, std430) buffer b4 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
 layout(binding = 5, std430) buffer b5 { uint surfelBins[]; };
+layout(binding = 6, std430) writeonly buffer b6 { uint splatHeads[]; };
 
 void main() {
   const uint id = gl_GlobalInvocationID.x;
@@ -29,6 +30,8 @@ void main() {
 
   if(id < surfelBins.length())
     surfelBins[id] = NULL;
+  if(id < splatHeads.length())
+    splatHeads[id] = NULL;
   if(id < reuseBit.length())
     reuseBit[id] = 0u;
   }

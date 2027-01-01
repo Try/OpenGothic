@@ -16,25 +16,13 @@ layout(binding  = 1) uniform texture2D  gbufDiffuse;
 layout(binding  = 2) uniform usampler2D gbufNormal;
 #if defined(SURFEL_GI)
 layout(binding  = 3) uniform sampler2D  surfGi;
-#elif !defined(MICRORENDERING)
+#elif defined(MICRORENDERING)
+layout(binding  = 3) uniform sampler2D  splatResult;
+#else
 layout(binding  = 3) uniform texture2D  irradiance;
 #endif
 #if defined(SSAO)
 layout(binding  = 4) uniform sampler2D  ssao;
-#endif
-
-#if defined(MICRORENDERING)
-#include "lighting/microrendering/samples.glsl"
-
-layout(binding = 3, std430) readonly buffer b3 { uint numProbes; probe probes[]; };
-layout(binding = 5, std430) readonly buffer b5 { uint surfelBins[]; };
-layout(binding = 6, std430) readonly buffer b6 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
-layout(binding = 7) uniform sampler2D depth;
-layout(binding = 8, std430) readonly buffer b8 { uint hashTable[]; };
-layout(binding = 9) uniform sampler2D probeDepth;
-
-#include "lighting/microrendering/probe_interpolation.glsl"
-#include "lighting/microrendering/final_gather.glsl"
 #endif
 
 layout(location = 0) out vec4 outColor;
@@ -65,18 +53,13 @@ vec3 skyIrradiance(vec3 n) {
   }
 #endif
 
-float grayscale(vec3 color) {
-  return dot(color, vec3(0.2125, 0.7154, 0.0721));
-  }
-
-vec3 luminance(ivec2 fragCoord, vec3 norm) {
+vec3 luminance(ivec2 fragCoord) {
 #if defined(SURFEL_GI)
-  vec3 ambient = textureLod(surfGi, uv, 0).rgb;
-  return ambient;
+  return textureLod(surfGi, uv, 0).rgb;
 #elif defined(MICRORENDERING)
-  vec3 ambient = finalGather(fragCoord, norm);
-  return ambient;
+  return texelFetch(splatResult, fragCoord, 0).rgb;
 #else
+  const vec3 norm = normalFetch(gbufNormal, fragCoord);
   vec3 ambient = scene.ambient;
   vec3 sky     = skyIrradiance(norm);
 
@@ -90,26 +73,10 @@ vec3 luminance(ivec2 fragCoord, vec3 norm) {
 
 void main() {
   const ivec2 fragCoord = ivec2(gl_FragCoord.xy);
-
-  const vec3  diff = texelFetch(gbufDiffuse, fragCoord, 0).rgb;
-  const vec3  norm = normalFetch(gbufNormal, fragCoord);
-
-  // const vec3  linear = vec3(1);
-  const vec3  linear = textureAlbedo(diff);
-  const float ao     = textureSsao();
-
-  vec3 color = linear;
-  color *= luminance(fragCoord, norm);
-#if defined(SURFEL_GI)
-  //NOTE: pre-exposed already
-  color *= ao;
-#else
-  color *= ao;
+  const vec3 diff = texelFetch(gbufDiffuse, fragCoord, 0).rgb;
+  vec3 color = textureAlbedo(diff) * luminance(fragCoord) * textureSsao();
+#if !defined(SURFEL_GI) && !defined(MICRORENDERING)
   color *= scene.exposure;
 #endif
-
   outColor = vec4(color, 1);
-  // outColor = vec4(vec3(ao), 0);
-  // outColor = vec4(linear, 0);
-  // outColor = vec4(srgbEncode(linear), 0);
   }

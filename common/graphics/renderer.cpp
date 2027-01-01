@@ -244,6 +244,10 @@ void Renderer::onWorldChanged() {
   microrendering.frame = 0;
   Resources::recycle(std::move(microrendering.surfels));
   Resources::recycle(std::move(microrendering.surfelBins));
+  Resources::recycle(std::move(microrendering.splatHeads));
+  Resources::recycle(std::move(microrendering.splatLinks));
+  Resources::recycle(std::move(microrendering.splatTiles));
+  Resources::recycle(std::move(microrendering.splatResult));
   Resources::recycle(std::move(microrendering.surfelHistory));
   Resources::recycle(std::move(microrendering.probes));
   Resources::recycle(std::move(microrendering.hashTable));
@@ -698,12 +702,12 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
   prepareSSAO(cmd, wview);
   prepareFog (cmd, wview);
   prepareGi  (cmd, wview);
-  prepareMicrorendering(cmd, wview);
+  const bool microrenderingReady = prepareMicrorendering(cmd, wview);
   prepareSurfels(cmd, wview);
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Discard, Tempest::Preserve}}, {zbuffer, Tempest::Readonly});
   drawShadowResolve(cmd, wview);
-  drawAmbient(cmd, wview);
+  drawAmbient(cmd, wview, microrenderingReady);
   drawLights(cmd, wview);
   drawSky(cmd, wview);
   drawLightTreeDbg(sceneLinear, cmd, wview);
@@ -715,6 +719,7 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
 
   stashSceneAux(cmd);
 
+  drawMicrorenderingDbg(cmd, wview, true);
   drawGWater(cmd, wview);
 
   cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}}, {zbuffer, Tempest::Preserve, Tempest::Preserve});
@@ -725,7 +730,7 @@ void Renderer::draw(Attachment& result, Encoder<CommandBuffer>& cmd, uint8_t fId
 
   //drawHashDbg(sceneLinear, cmd, wview);
   drawProbesDbg(cmd, wview);
-  drawMicrorenderingDbg(cmd, wview);
+  drawMicrorenderingDbg(cmd, wview, false);
   drawProbesHitDbg(cmd);
   drawSurfelsDbg(cmd, wview);
   drawVsmDbg(cmd, wview);
@@ -2391,13 +2396,13 @@ void Renderer::prepareIrradiance(Encoder<CommandBuffer>& cmd, WorldView& wview) 
   cmd.dispatch(1);
   }
 
-void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
+bool Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
   if(settings.giMethod!=GiMethod::Microrendering)
-    return;
+    return false;
 
   static bool freezeProbes = false;
   if(freezeProbes && !microrendering.probes.isEmpty())
-    return;
+    return false;
 
   static bool dbgRendering = false;
   static bool hqLighting   = true;
@@ -2413,7 +2418,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
   const auto& bvh     = wview.landscapeBvh();
   const auto& buckets = wview.drawBuckets();
   if(bvh.isEmpty())
-    return;
+    return false;
 
   auto& hashTable   = usesSsboInit(microrendering.hashTable, 2'097'152 * sizeof(uint32_t)); // 8MB
   auto& voteTable   = usesSsboInit(microrendering.voteTable,  microrendering.hashTable.byteSize());
@@ -2432,6 +2437,10 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   auto& surfelBins    = usesSsbo(microrendering.surfelBins, size_t(bins.w) * size_t(bins.h) * sizeof(uint32_t));
   auto& surfels       = usesSsboInit(microrendering.surfels, reproject.sizeofBuffer(6, maxSurfels));
+  auto& splatHeads    = usesSsbo(microrendering.splatHeads, surfelBins.byteSize());
+  auto& splatLinks    = usesSsbo(microrendering.splatLinks, size_t(maxSurfels) * sizeof(uint32_t));
+  auto& splatTiles    = usesSsbo(microrendering.splatTiles,
+                                 shaders.microrendering.splatExpand.sizeofBuffer(4, size_t(tiles.w) * size_t(tiles.h)));
   auto& surfelHistory = usesSsboInit(microrendering.surfelHistory, reproject.sizeofBuffer(7, maxSurfels));
 
   cmd.setFramebuffer({});
@@ -2443,6 +2452,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setBinding(3, lightTasks);
     cmd.setBinding(4, surfels);
     cmd.setBinding(5, surfelBins);
+    cmd.setBinding(6, splatHeads);
     cmd.setPipeline(shaders.microrendering.init);
     cmd.dispatchThreads(std::max(surfelBins.byteSize(), reuseBit.byteSize()) / sizeof(uint32_t));
   }
@@ -2545,6 +2555,39 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.dispatchThreads(maxSurfels);
   }
 
+  cmd.setDebugMarker("GI-SplatBin");
+  {
+    cmd.setBinding(0, scene);
+    cmd.setBinding(1, splatHeads);
+    cmd.setBinding(2, splatLinks);
+    cmd.setBinding(6, surfels);
+    cmd.setPipeline(shaders.microrendering.splatBin);
+    cmd.dispatchThreads(maxSurfels);
+  }
+
+  cmd.setDebugMarker("GI-SplatExpand");
+  {
+    cmd.setBinding(4, splatTiles);
+    cmd.setPipeline(shaders.microrendering.splatExpand);
+    cmd.dispatchThreads(tiles);
+  }
+
+  cmd.setDebugMarker("GI-SurfelSplat");
+  {
+    auto& result = usesImage2d(microrendering.splatResult, TextureFormat::R11G11B10UF, zbuffer.size());
+    cmd.setBinding(0, scene);
+    cmd.setBinding(1, result);
+    cmd.setBinding(2, gbufNormal, Sampler::nearest());
+    cmd.setBinding(3, zbuffer, Sampler::nearest());
+    cmd.setBinding(4, splatTiles);
+    cmd.setBinding(5, probes);
+    cmd.setBinding(6, surfels);
+    cmd.setBinding(7, hashTable);
+    cmd.setBinding(8, gbufDepth, Sampler::nearest());
+    cmd.setPipeline(shaders.microrendering.splat);
+    cmd.dispatch(size_t(tiles.w), size_t(tiles.h));
+  }
+
   cmd.setDebugMarker("GI-SurfelGC");
   {
     cmd.setBinding(0, scene);
@@ -2555,6 +2598,7 @@ void Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
     cmd.setPipeline(shaders.microrendering.gcSurfels);
     cmd.dispatchThreads(maxSurfels);
   }
+  return true;
   }
 
 void Renderer::prepareGi(Encoder<CommandBuffer>& cmd, WorldView& wview) {
@@ -2876,15 +2920,35 @@ void Renderer::drawProbesDbg(Encoder<CommandBuffer>& cmd, const WorldView& wview
   cmd.draw(nullptr, 0, 36, 0, gi.maxProbes);
   }
 
-void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldView& wview) {
-  if(settings.giMethod!=GiMethod::Microrendering || microrendering.probes.isEmpty())
+void Renderer::drawMicrorenderingDbg(Encoder<CommandBuffer>& cmd, const WorldView& wview, bool beforeWater) {
+  if(settings.giMethod != GiMethod::Microrendering || microrendering.probes.isEmpty())
     return;
 
   static bool enable = false;
   if(!enable)
     return;
 
-  static int viewMode = 2; // 0: probe G-buffer, 1: surfel points, 2: probe SH2
+  // 0: probe G-buffer, 1: surfel points, 2: probe SH2, 3: surfels per bin
+  // 4: radial/full counts at bin center, 5: radial heatmap, 6: full weight heatmap
+  static int viewMode = 4;
+  // Water replaces the opaque G-buffer normals needed for the weight test.
+  if(beforeWater != (viewMode >= 4))
+    return;
+  if(viewMode >= 3) {
+    if(microrendering.surfelBins.isEmpty() || microrendering.surfels.isEmpty())
+      return;
+    cmd.setDebugMarker("GI-SurfelBins");
+    cmd.setFramebuffer({{sceneLinear, Tempest::Preserve, Tempest::Preserve}});
+    cmd.setBinding(0, wview.sceneGlobals().uboGlobal[SceneGlobals::V_Main]);
+    cmd.setBinding(2, gbufNormal, Sampler::nearest());
+    cmd.setBinding(5, microrendering.surfelBins);
+    cmd.setBinding(6, microrendering.surfels);
+    cmd.setBinding(7, zbuffer, Sampler::nearest());
+    cmd.setPushData(int32_t(viewMode));
+    cmd.setPipeline(shaders.microrendering.surfelDbgBins);
+    cmd.draw(nullptr, 0, 3);
+    return;
+    }
 
   const bool drawLinks = viewMode != 0 && !microrendering.surfels.isEmpty() && !wview.landscapeBvh().isEmpty();
 
@@ -2944,7 +3008,7 @@ void Renderer::drawProbesHitDbg(Encoder<CommandBuffer>& cmd) {
   //cmd.draw(nullptr, 0, 36, 0, 1024);
   }
 
-void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
+void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view, bool microrenderingReady) {
   static bool enable = true;
   if(!enable)
     return;
@@ -2966,18 +3030,14 @@ void Renderer::drawAmbient(Encoder<CommandBuffer>& cmd, const WorldView& view) {
     cmd.setBinding(7, gi.probesLighting);
     cmd.setPipeline(shaders.probeAmbient);
     }
-  else if(settings.giMethod == GiMethod::Microrendering && !microrendering.probes.isEmpty()) {
-    cmd.setBinding(3, microrendering.probes);
+  else if(microrenderingReady) {
+    cmd.setBinding(3, microrendering.splatResult, Sampler::nearest());
     if(settings.zCloudShadowScale)
       cmd.setBinding(4, ssao.ssaoBlur, Sampler::nearest(ClampMode::ClampToEdge));
     else
       cmd.setBinding(4, Resources::fallbackTexture(), Sampler::nearest(ClampMode::ClampToEdge));
-    cmd.setBinding(5, microrendering.surfelBins);
-    cmd.setBinding(6, microrendering.surfels);
-    cmd.setBinding(7, zbuffer, Sampler::nearest());
-    cmd.setBinding(8, microrendering.hashTable);
-    cmd.setBinding(9, microrendering.gbufDepth, Sampler::nearest());
-    cmd.setPipeline(shaders.microrendering.finalGather);
+
+    cmd.setPipeline(shaders.microrendering.ambient);
     }
   else if(settings.zCloudShadowScale) {
     cmd.setBinding(3, sky.irradianceLut);
