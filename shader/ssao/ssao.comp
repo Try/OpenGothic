@@ -36,6 +36,7 @@ ivec2 screenSize;
 mat3  tangent;
 
 float occlusionAll = 0;
+float extraWeight  = 0;
 
 vec2 pyramidUV(vec3 direction) {
   // https://gamedev.stackexchange.com/questions/169508/octahedral-impostors-octahedral-mapping
@@ -54,21 +55,20 @@ uint pyramidId(vec3 direction) {
   return uv.x + uv.y*gridSize;
   }
 
-uint  hits   = 0;
 uint  anySmp = 0;
 float hitV[gridQSize];
 
 void addHit(vec3 dir, float v) {
   uint uv = pyramidId(dir);
 
-  hits   = hits   | (1u << uv);
   anySmp = anySmp | (1u << uv);
 
-  float value   = hitV[uv];
-  occlusionAll -= value;
-  occlusionAll += max(value,v);
+  const float prev = hitV[uv];
+  const float next = max(prev, v);
 
-  hitV[uv] = max(value, v);
+  occlusionAll += next - prev;
+  extraWeight  += max(next, 1.0) - max(prev, 1.0);
+  hitV[uv] = next;
   }
 
 void addMis(vec3 dir) {
@@ -113,7 +113,8 @@ int estimateMaxSteps(float z) {
   }
 
 float resolveOcclusion() {
-  float weights = occlusionAll + bitCount(anySmp & (~hits));
+  // weight of a direction is at least 1: otherwise distant hits in all directions add up to full occlusion
+  float weights = bitCount(anySmp) + extraWeight;
   return weights>0 ? (occlusionAll/weights) : 0.0;
   }
 
