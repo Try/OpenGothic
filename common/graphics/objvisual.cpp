@@ -268,8 +268,7 @@ bool ObjVisual::hasAnim(std::string_view name) const {
 
 bool ObjVisual::updateAnimation(Npc* npc, Interactive* mobsi, World& world, uint64_t dt, bool force) {
   if(type==M_Mdl) {
-    const auto mode = force ? AnimationUpdate::ForceAll : AnimationUpdate::Normal;
-    bool       ret  = mdl.view.updateAnimation(npc, mobsi, world, dt, mode);
+    bool ret = mdl.view.updateAnimation(npc,mobsi,world,dt,force);
     if(ret)
       mdl.view.syncAttaches();
     return ret;

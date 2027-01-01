@@ -314,13 +314,7 @@ void Pose::processLayers(AnimationSolver& solver, uint64_t tickCount) {
     }
   }
 
-bool Pose::update(uint64_t tickCount, AnimationUpdate animUpdateMode) {
-  if(animUpdateMode == AnimationUpdate::EffectsOnly){
-    lastUpdate = tickCount;
-    return false;
-    }
-
-  bool force = animUpdateMode == AnimationUpdate::ForceAll;
+bool Pose::update(uint64_t tickCount, bool force) {
   if(lay.size()==0) {
     const bool ret = needToUpdate;
     if(needToUpdate || lastUpdate==0)
