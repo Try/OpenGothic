@@ -252,7 +252,8 @@ add_shader(underwater_s.frag         water/underwater.frag -DSCATTERING)
 # https://sebh.github.io/publications/egsr2020.pdf
 # https://www.shadertoy.com/view/slSXRW
 add_shader(sky_transmittance.frag    sky/sky_transmittance.frag)
-add_shader(sky_multi_scattering.frag sky/sky_multi_scattering.frag)
+add_shader(sky_multi_scattering.comp sky/sky_multi_scattering.comp)
+add_shader(sky_multi_scattering_rgba8.comp sky/sky_multi_scattering.comp -DMLUT_RGBA8)
 add_shader(sky_view_lut.frag         sky/sky_view_lut.frag)
 add_shader(sky_view_clouds_lut.frag  sky/sky_view_clouds_lut.frag)
 
