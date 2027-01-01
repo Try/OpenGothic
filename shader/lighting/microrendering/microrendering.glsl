@@ -29,6 +29,14 @@ struct FreeListHeader {
   uint probeCount;
   };
 
+// One 128-byte record per tile. All candidates fit in a single 32-bit region mask.
+const uint SplatCapacity = 31u;
+
+struct SplatTile {
+  uint count;
+  uint ids[SplatCapacity];
+  };
+
 struct SurfelArrayHeader {
   uint count;
   uint selected;
@@ -83,6 +91,22 @@ uint surfelBin(ivec2 tile, int width) {
 
 ivec2 surfelBinCorner(vec2 pixel, int i) {
   return ivec2(pixel) / SurfelTile + ivec2(i & 1, i >> 1);
+  }
+
+float surfelRadialWeight(vec2 pixel, vec2 center) {
+  const vec2 offset = (pixel - center) / SurfelRadius;
+  return 1.0 - dot(offset, offset);
+  }
+
+float surfelWeight(vec2 pixel, vec3 pos, vec3 normal, vec2 center, vec3 origin, vec3 n, float radius) {
+  const float radial = surfelRadialWeight(pixel, center);
+  const float alignment = dot(normal, n);
+  if(radial <= 0.0 || alignment <= 0.6)
+    return 0.0;
+  const vec3 delta = (pos - origin) / max(radius, 0.001);
+  const float plane = max(abs(dot(n, delta)), abs(dot(normal, delta)));
+  return radial * smoothstep(0.6, 1.0, alignment) * (1.0 - smoothstep(0.08, 0.3, plane))
+         * (1.0 - smoothstep(4.0, 16.0, dot(delta, delta)));
   }
 
 float surfelRadius(const SceneDesc scene, vec3 pos) {

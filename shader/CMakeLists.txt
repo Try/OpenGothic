@@ -325,6 +325,9 @@ add_shader(microrendering_request.comp           lighting/microrendering/request
 add_shader(microrendering_reproject_surfels.comp lighting/microrendering/bin_surfels.comp -DREPROJECT)
 add_shader(microrendering_alloc_surfels.comp     lighting/microrendering/alloc_surfels.comp)
 add_shader(microrendering_bin_surfels.comp       lighting/microrendering/bin_surfels.comp)
+add_shader(microrendering_splat_bin.comp         lighting/microrendering/splat_bin.comp)
+add_shader(microrendering_splat_expand.comp      lighting/microrendering/splat_expand.comp)
+add_shader(microrendering_splat.comp             lighting/microrendering/splat.comp)
 add_shader(microrendering_gc_surfels.comp        lighting/microrendering/gc_surfels.comp)
 add_shader(microrendering_interpolate.comp       lighting/microrendering/interpolate.comp)
 add_shader(microrendering_interpolate_dbg.comp   lighting/microrendering/interpolate.comp -DDBG_REPLAY)
@@ -338,12 +341,13 @@ add_shader(microrendering_lighting.comp          lighting/microrendering/lightin
 add_shader(microrendering_lighting_hq.comp       lighting/microrendering/lighting.comp -DHQ)
 add_shader(microrendering_lighting_task.comp     lighting/microrendering/lighting_task.comp)
 
-add_shader(microrendering_final_gather.frag        lighting/ambient_light.frag -DSSAO -DMICRORENDERING)
+add_shader(microrendering_ambient.frag             lighting/ambient_light.frag -DSSAO -DMICRORENDERING)
 add_shader(microrendering_probe_dbg.vert           lighting/microrendering/probe_dbg.vert)
 add_shader(microrendering_probe_dbg.frag           lighting/microrendering/probe_dbg.frag)
 add_shader(microrendering_pick_surfel.comp       lighting/microrendering/pick_surfel.comp)
 add_shader(microrendering_surfel_dbg_links.vert    lighting/microrendering/surfel_dbg_links.vert)
 add_shader(microrendering_surfel_dbg_links.frag    lighting/microrendering/surfel_dbg_links.frag)
+add_shader(microrendering_surfel_dbg_bins.frag     lighting/microrendering/surfel_dbg_bins.frag)
 
 # Surfels
 add_shader(surf_dbg.vert             lighting/surfels/surf_dbg.vert)

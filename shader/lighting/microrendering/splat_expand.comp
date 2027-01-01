@@ -1,0 +1,52 @@
+#version 450
+
+#extension GL_GOOGLE_include_directive : enable
+
+#include "microrendering.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
+layout(binding = 1, std430) readonly buffer b1 { uint heads[]; };
+layout(binding = 2, std430) readonly buffer b2 { uint links[]; };
+layout(binding = 4, std430) writeonly buffer b4 { SplatTile tiles[]; };
+layout(binding = 6, std430) readonly buffer b6 { SurfelArrayHeader surfelHeader; surfel surfels[]; };
+
+void main() {
+  const ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = (scene.screenRes + SurfelTile - 1) / SurfelTile;
+  if(any(greaterThanEqual(tile, size)))
+    return;
+
+  const int index = tile.y * size.x + tile.x;
+  const ivec2 origin = tile * SurfelTile;
+  const vec2 lo = origin + 0.5;
+  const vec2 hi = min(origin + SurfelTile, scene.screenRes) - 0.5;
+  uint ids[SplatCapacity];
+  uint count = 0u;
+
+  for(int i = 0; i < 4; ++i) {
+    const ivec2 bin = tile + ivec2(i & 1, i >> 1);
+    for(uint id = heads[surfelBin(bin, scene.screenRes.x)]; id != NULL; id = links[id]) {
+      const vec2 center = surfels[id].pixel;
+      const vec2 closest = clamp(floor(center) + 0.5, lo, hi);
+      if(surfelRadialWeight(closest, center) <= 0.0)
+        continue;
+
+      // Keep the lowest IDs in stable order regardless of atomic insertion order.
+      if(count == SplatCapacity && id >= ids[SplatCapacity - 1u])
+        continue;
+      uint j = min(count, SplatCapacity - 1u);
+      while(j > 0u && ids[j - 1u] > id) {
+        ids[j] = ids[j - 1u];
+        --j;
+        }
+      ids[j] = id;
+      count = min(count + 1u, SplatCapacity);
+      }
+    }
+
+  tiles[index].count = count;
+  for(uint i = 0u; i < count; ++i)
+    tiles[index].ids[i] = ids[i];
+  }
