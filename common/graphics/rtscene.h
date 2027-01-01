@@ -14,7 +14,6 @@ struct VisualObject;
 class RtScene {
   public:
     struct SkinPart {
-      uint32_t            poseId   = 0;
       uint32_t            bucketId = 0;
       uint32_t            vboId    = 0;
       Tempest::RtGeometry geometry;

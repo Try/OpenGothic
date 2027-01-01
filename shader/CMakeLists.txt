@@ -370,7 +370,7 @@ add_shader(surf_lighting.comp        lighting/surfels/surf_lighting.comp)
 # Pathtracing
 add_shader(rt_skinning.comp          lighting/rt/skinning.comp        -DMESH_TYPE=2)
 add_shader(rt_morph.comp             lighting/rt/skinning.comp        -DMESH_TYPE=3)
-add_shader(pathtrace.frag            lighting/pt/pathtrace.frag        -DRAY_QUERY -DRAY_QUERY_AT -DPT_REFERENCE)
+add_shader(pathtrace.frag            lighting/pt/pathtrace.frag        -DRAY_QUERY -DRAY_QUERY_AT)
 if(OPENGOTHIC_ENABLE_PT)
   add_geom_shader(main_ani_pt "-DMESH_TYPE=2" -DPT_MOTION)
   add_geom_shader(main_mph_pt "-DMESH_TYPE=3" -DPT_MOTION)

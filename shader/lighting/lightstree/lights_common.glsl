@@ -8,18 +8,10 @@ const uint BVH_BoxNode   = 0x10000000;
 const uint BVH_LightNode = 0x50000000;
 
 struct PTreeNode {
-#ifdef PT_REFERENCE
-  vec3  centerL; float weightL;
-  uvec3 padd0;   uint  ptrL;
-  vec3  centerR; float weightR;
-  uvec3 padd1;   uint  ptrR;
-#else
-  // Store the bounds of the light positions in the reference node's padding.
   vec3  centerL; float weightL;
   uvec3 boundsL; uint  ptrL;
   vec3  centerR; float weightR;
   uvec3 boundsR; uint  ptrR;
-#endif
   };
 
 struct BVHNode {

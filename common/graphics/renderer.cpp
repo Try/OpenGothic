@@ -9,7 +9,6 @@
 #include "ui/inventorymenu.h"
 #include "ui/videowidget.h"
 #include "camera.h"
-#include "commandline.h"
 #include "gothic.h"
 #include "utils/string_frm.h"
 
