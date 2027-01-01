@@ -12,7 +12,7 @@ const uint RegionsPerRow = gl_WorkGroupSize.x / uint(RegionSize.x);
 const uint RegionCount = gl_WorkGroupSize.x * gl_WorkGroupSize.y / RegionPixels;
 
 layout(binding = 0, std140) uniform UboScene { SceneDesc scene; };
-layout(binding = 1, rgba32f) uniform writeonly image2D result;
+layout(binding = 1, r11f_g11f_b10f) uniform writeonly image2D result;
 layout(binding = 2) uniform usampler2D gbufNormal;
 layout(binding = 3) uniform sampler2D depth;
 layout(binding = 4, std430) readonly buffer b4 { SplatTile tiles[]; };
@@ -68,22 +68,23 @@ vec3 probeFallback(vec3 pos, vec3 normal) {
       return cage.ambientFallback ? scene.ambient : vec3(0.0);
       }
     }
+  //return scene.ambient;
   }
 
 void main() {
-  const uint lane = gl_LocalInvocationIndex;
-  const uint region = lane / RegionPixels;
-  const uint slot = lane % RegionPixels;
-  const ivec2 tile = ivec2(gl_WorkGroupID.xy);
-  const int index = tile.y * ((scene.screenRes.x + SurfelTile - 1) / SurfelTile) + tile.x;
-  const uint count = tiles[index].count;
+  const uint  lane     = gl_LocalInvocationIndex;
+  const uint  region   = lane / RegionPixels;
+  const uint  slot     = lane % RegionPixels;
+  const ivec2 tile     = ivec2(gl_WorkGroupID.xy);
+  const int   index    = tile.y * ((scene.screenRes.x + SurfelTile - 1) / SurfelTile) + tile.x;
+  const uint  count    = tiles[index].count;
   const ivec2 regionId = ivec2(region % RegionsPerRow, region / RegionsPerRow);
-  const ivec2 origin = tile * SurfelTile + regionId * RegionSize;
-  const ivec2 pixel = origin + ivec2(int(slot) % RegionSize.x, int(slot) / RegionSize.x);
-  const bool inside = all(lessThan(pixel, scene.screenRes));
-  const float z = inside ? texelFetch(depth, pixel, 0).r : 1.0;
-  const vec3 normal = z < 1.0 ? normalFetch(gbufNormal, pixel) : vec3(0);
-  const vec3 pos = z < SKY_DEPTH ? surfacePosition(scene, pixel, z) : vec3(0);
+  const ivec2 origin   = tile * SurfelTile + regionId * RegionSize;
+  const ivec2 pixel    = origin + ivec2(int(slot) % RegionSize.x, int(slot) / RegionSize.x);
+  const bool  inside   = all(lessThan(pixel, scene.screenRes));
+  const float z        = inside ? texelFetch(depth, pixel, 0).r : 1.0;
+  const vec3  normal   = z < 1.0 ? normalFetch(gbufNormal, pixel) : vec3(0);
+  const vec3  pos      = z < SKY_DEPTH ? surfacePosition(scene, pixel, z) : vec3(0);
 
   if(lane < RegionCount)
     masks[lane] = 0u;
@@ -105,7 +106,7 @@ void main() {
   if(z == 1.0)
     return;
   if(z >= SKY_DEPTH) {
-    imageStore(result, pixel, vec4(skyProbe(normal), 0.0));
+    imageStore(result, pixel, vec4(skyProbe(normal) * scene.exposure, 0.0));
     return;
     }
 
@@ -124,5 +125,5 @@ void main() {
     }
 
   const vec3 rgb = weight > 0.0 ? evaluateSH(sh, normal, weight) : probeFallback(pos, normal);
-  imageStore(result, pixel, vec4(rgb, weight));
+  imageStore(result, pixel, vec4(rgb * scene.exposure, 0.0));
   }

@@ -2574,7 +2574,7 @@ bool Renderer::prepareMicrorendering(Encoder<CommandBuffer>& cmd, const WorldVie
 
   cmd.setDebugMarker("GI-SurfelSplat");
   {
-    auto& result = usesImage2d(microrendering.splatResult, TextureFormat::RGBA32F, zbuffer.size());
+    auto& result = usesImage2d(microrendering.splatResult, TextureFormat::R11G11B10UF, zbuffer.size());
     cmd.setBinding(0, scene);
     cmd.setBinding(1, result);
     cmd.setBinding(2, gbufNormal, Sampler::nearest());

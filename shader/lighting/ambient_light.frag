@@ -75,7 +75,7 @@ void main() {
   const ivec2 fragCoord = ivec2(gl_FragCoord.xy);
   const vec3 diff = texelFetch(gbufDiffuse, fragCoord, 0).rgb;
   vec3 color = textureAlbedo(diff) * luminance(fragCoord) * textureSsao();
-#if !defined(SURFEL_GI)
+#if !defined(SURFEL_GI) && !defined(MICRORENDERING)
   color *= scene.exposure;
 #endif
   outColor = vec4(color, 1);
