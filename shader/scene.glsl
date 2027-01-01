@@ -43,8 +43,8 @@ struct SceneDesc {
 struct LightSource {
   vec3  pos;
   float range;
-  vec3  color;
-  float padd0;
+  vec3  color;     // multiplied by intensity
+  float intensity;
   };
 
 struct MorphDesc {

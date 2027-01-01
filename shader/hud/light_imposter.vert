@@ -35,6 +35,6 @@ void main() {
   clipPos.xy += ndcOffset * clipPos.w;
 
   uv          = vert*0.5 + 0.5;
-  color       = lights[gl_InstanceIndex].color;
+  color       = lights[gl_InstanceIndex].color / lights[gl_InstanceIndex].intensity;
   gl_Position = clipPos;
   }

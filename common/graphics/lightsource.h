@@ -27,6 +27,8 @@ class LightSource final {
     void                 setRange(const std::vector<float>& rangeAniScale, float base, float fps, bool smooth);
 
     void                 setEnabled(bool e);
+    void                 setStatic(bool s) { stat = s; }
+    bool                 isStatic() const { return stat; }
 
     void                 update(uint64_t time);
     bool                 isDynamic() const;
@@ -65,5 +67,6 @@ class LightSource final {
     float              curRgn = 0;
 
     bool               enable = true;
+    bool               stat   = false;
   };
 
