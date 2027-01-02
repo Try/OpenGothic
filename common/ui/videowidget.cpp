@@ -1,4 +1,5 @@
 #include "videowidget.h"
+#include "safearea.h"
 
 #include <Tempest/Painter>
 #include <Tempest/TextCodec>
@@ -367,14 +368,14 @@ void VideoWidget::paint(Tempest::Device& device, uint8_t fId) {
 void VideoWidget::paintEvent(PaintEvent& e) {
   if(ctx==nullptr || frame==nullptr)
     return;
-  float k  = float(w())/float(frame->w());
-  int   vh = int(k*float(frame->h()));
+  const auto ui   = SafeArea::ui(size());
+  const int  vh   = int(float(w()) / float(frame->w()) * float(frame->h()));
+  const auto area = ui.x > 0 ? SafeArea::fit(ui, frame->size()) : Rect(0, (h() - vh) / 2, w(), vh);
 
   Painter p(e);
   p.setBrush(Color(0,0,0,1));
   p.drawRect(0,0,w(),h());
 
   p.setBrush(Brush(*frame,Painter::NoBlend,ClampMode::ClampToEdge));
-  p.drawRect(0,(h()-vh)/2,w(),vh,
-             0,0,p.brush().w(),p.brush().h());
+  p.drawRect(area.x, area.y, area.w, area.h, 0, 0, p.brush().w(), p.brush().h());
   }

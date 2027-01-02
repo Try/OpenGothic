@@ -364,7 +364,7 @@ Tempest::Texture2d* Resources::implLoadTexture(std::string_view cname, bool forc
   return nullptr;
   }
 
-Texture2d Resources::implLoadTextureUncached(std::string_view name, bool forceMips) {
+Texture2d Resources::implLoadTextureUncached(std::string_view name, bool forceMips, Size* reference) {
   if(name.empty())
     return Texture2d();
 
@@ -378,6 +378,8 @@ Texture2d Resources::implLoadTextureUncached(std::string_view name, bool forceMi
 
       auto reader = entry->open_read();
       tex.load(reader.get());
+      if(reference && uint64_t(tex.width()) * tex.ref_height() != uint64_t(tex.height()) * tex.ref_width())
+        *reference = Size(int(tex.ref_width()), int(tex.ref_height()));
 
       if(tex.format() == zenkit::TextureFormat::DXT1 ||
          tex.format() == zenkit::TextureFormat::DXT2 ||
@@ -397,6 +399,8 @@ Texture2d Resources::implLoadTextureUncached(std::string_view name, bool forceMi
           return dev.texture(pm);
           }
         catch (...) {
+          if(reference)
+            *reference = Size();
           }
         }
       }
@@ -766,8 +770,10 @@ GthFont &Resources::implLoadFont(std::string_view name, FontType type, const flo
   return *f;
   }
 
-Texture2d Resources::loadTextureUncached(std::string_view name, bool forceMips) {
-  return inst->implLoadTextureUncached(name, forceMips);
+Texture2d Resources::loadTextureUncached(std::string_view name, bool forceMips, Size* reference) {
+  if(reference)
+    *reference = Size();
+  return inst->implLoadTextureUncached(name, forceMips, reference);
   }
 
 const Texture2d* Resources::loadTexture(std::string_view name, bool forceMips) {
