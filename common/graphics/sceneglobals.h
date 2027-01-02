@@ -88,6 +88,7 @@ class SceneGlobals final {
       Tempest::Matrix4x4              viewProject;
       Tempest::Matrix4x4              viewProjectInv;
       Tempest::Matrix4x4              viewShadow[Resources::ShadowLayers];
+      Tempest::Matrix4x4              viewProjectLwc;
       Tempest::Matrix4x4              viewProjectLwcInv;
       Tempest::Matrix4x4              viewShadowLwc[Resources::ShadowLayers];
       Tempest::Matrix4x4              viewVirtualShadow;
@@ -119,6 +120,7 @@ class SceneGlobals final {
       Tempest::Point                  screenRes = {};
       Tempest::Vec2                   cloudsDir[2] = {};
 
+      Tempest::Vec3                   originLwc;
       float                           probeGridBias = 3;
       };
 

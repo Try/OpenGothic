@@ -168,7 +168,7 @@ vec4 processVertex(out Varyings shOut, in Vertex v, uint instanceId, uint vboOff
   shOut.color = unpackUnorm4x8(v.color);
 #endif
 
-  return scene.viewProject*vec4(v.pos,1.0);
+  return projectPosition(scene, v.pos);
   }
 
 void main() {

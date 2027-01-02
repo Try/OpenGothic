@@ -158,12 +158,11 @@ vec3 processVertexCommon(out Varyings shOut, in Vertex v, uint bucketId, uint in
 #endif
 
   return pos;
-  // return scene.viewProject*vec4(pos,1.0);
   }
 
 vec4 processVertex(out Varyings shOut, in Vertex v, uint bucketId, uint instanceId, uint vboOffset) {
   vec3 pos = processVertexCommon(shOut, v, bucketId, instanceId, vboOffset);
-  return scene.viewProject*vec4(pos,1.0);
+  return projectPosition(scene, pos);
   }
 
 #endif
